@@ -37,6 +37,7 @@ const MODULES = [
   { name: "bun",          core: true,  desc: "Bun runtime" },
   { name: "pi",           core: true,  desc: "pi.dev coding agent CLI" },
   { name: "dotenv",       core: true,  desc: "darkrei08/dotenv dotfiles (Linux only: clones + runs setup_env.sh)" },
+  { name: "ai-memory",    core: true,  desc: "ai-memory-kit aimem CLI, templates, and project-memory skill" },
   { name: "pi-packages",  core: true,  desc: "Extra Pi packages from a declarative manifest (pi-packages.txt)" },
   { name: "go",           core: true,  desc: "Go toolchain" },
   { name: "ee",           core: true,  desc: "Engineering Excellence skill (npx skills add, all detected agents)" },

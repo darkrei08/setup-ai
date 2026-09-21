@@ -8,7 +8,7 @@ The order below is the execution order (`MODULE_ORDER` in `setup-ai.sh`,
 stay identical):
 
 ```
-base node bun pi dotenv pi-packages go ee skills pi-workflows herdr codex antigravity opencode gentle-ai [cockpit] [rotator]
+base node bun pi dotenv ai-memory pi-packages go ee skills pi-workflows herdr codex antigravity opencode gentle-ai [cockpit] [rotator]
 ```
 
 ## base
@@ -47,6 +47,14 @@ git clone https://github.com/darkrei08/dotenv.git ~/git/personale/dotenv
 directory, not a symlink, and it never deletes runtime state (`auth.json`,
 `sessions/`, pi-managed installs), so re-runs are idempotent. Any other distro
 exits 1 with an explicit message, and on Windows the module logs `skipped_non_linux`.
+
+## ai-memory
+
+Installs `ai-memory-kit` v0.1.0 and verifies the exact `${AIMEM_PREFIX}/bin/aimem`
+path. Override the release ref, expected version, or prefix with `AIMEM_REF`,
+`AIMEM_VERSION`, and `AIMEM_PREFIX`. Existing missing or mismatched installs are
+repaired; the known v0.1.0 tagged codeload URL bug is patched before installation.
+On Windows, Git Bash, WSL, or MSYS must provide `sh`.
 
 ## pi-packages
 

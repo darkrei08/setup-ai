@@ -1017,7 +1017,7 @@ function Get-PiPackagesManifest {
 # Module registry
 # ==============================================================================
 
-$ModuleOrder = @('base','node','bun','pi','dotenv','pi-packages','go','ee','skills','pi-workflows','herdr','codex','antigravity','opencode','gentle-ai','cockpit','rotator')
+$ModuleOrder = @('base','node','bun','pi','dotenv','ai-memory','pi-packages','go','ee','skills','pi-workflows','herdr','codex','antigravity','opencode','gentle-ai','cockpit','rotator')
 
 $ModuleDesc = [ordered]@{
     'base'         = 'System packages (build tools, git, gh, python, neovim, jq, imagemagick, go, clipboard)'
@@ -1027,6 +1027,7 @@ $ModuleDesc = [ordered]@{
     'pi-packages'  = 'Extra Pi packages from a declarative manifest (pi-packages.txt)'
     'go'           = 'Go toolchain'
     'dotenv'       = 'darkrei08/dotenv dotfiles (Linux only: clones + runs setup_env.sh)'
+    'ai-memory'    = 'ai-memory-kit aimem CLI, templates, and project-memory skill'
     'ee'           = 'Engineering Excellence skill (npx skills add, all detected agents)'
     'skills'       = 'Upstream agent skills (herdr, grilling, research, typescript-advanced, show-me, ...) via npx skills add'
     'pi-workflows' = 'pi-extensible-workflows (published release + npm 12 remote sources for pi installs)'
@@ -1171,6 +1172,71 @@ function Mod-Go {
 
 function Mod-Dotenv {
     Write-Log WARN "dotenv" "skipped_non_linux" "dotenv/setup_env.sh targets Linux package managers; skipped on Windows"
+}
+
+function Mod-AiMemory {
+    Write-Log INFO "ai-memory" "start" "ai-memory-kit"
+    if (-not (Test-Cmd sh)) {
+        throw "sh is required to run ai-memory-kit on Windows; install Git Bash, WSL, or MSYS and ensure sh is on PATH"
+    }
+
+    $aimemRef = if ($env:AIMEM_REF) { $env:AIMEM_REF } else { 'v0.1.0' }
+    $aimemVersion = if ($env:AIMEM_VERSION) { $env:AIMEM_VERSION } else { '0.1.0' }
+    $aimemPrefix = if ($env:AIMEM_PREFIX) { $env:AIMEM_PREFIX } else { Join-Path $HOME '.local' }
+    $aimemBin = Join-Path $aimemPrefix 'bin\aimem'
+    $aimemCmd = Join-Path $aimemPrefix 'bin\aimem.cmd'
+    $installer = Join-Path ([IO.Path]::GetTempPath()) ("setup-ai-aimem-" + [guid]::NewGuid().ToString('N') + '.ps1')
+    $installerUrl = "https://raw.githubusercontent.com/darkrei08/ai-memory-kit/$aimemRef/install.ps1"
+    $env:AIMEM_REF = $aimemRef
+    $env:AIMEM_PREFIX = $aimemPrefix
+
+    $needsRepair = $true
+    $versionText = ''
+    if ((Test-Path -LiteralPath $aimemBin -PathType Leaf) -and (Test-Path -LiteralPath $aimemCmd -PathType Leaf)) {
+        $probeOk = Invoke-Step -Phase "ai-memory" -Optional -Verify -Action {
+            $script:SetupAiAimemVersion = (& sh $aimemBin version | Out-String).Trim()
+        }
+        if ($probeOk -and $script:SetupAiAimemVersion -eq "aimem $aimemVersion") {
+            $versionText = $script:SetupAiAimemVersion
+            $needsRepair = $false
+            Write-Log INFO "ai-memory" "cli_verified" "Verified ai-memory-kit CLI at its exact install paths" 0 "version=$versionText;path=$aimemBin;cmd=$aimemCmd"
+        } elseif ($probeOk) {
+            Write-Log INFO "ai-memory" "repair_required" "Existing aimem version differs from the pin; repairing" 0 "expected=aimem $aimemVersion;actual=$($script:SetupAiAimemVersion);path=$aimemBin"
+        } else {
+            Write-Log INFO "ai-memory" "repair_required" "Existing aimem version could not be read; repairing" 0 "path=$aimemBin"
+        }
+    } else {
+        Write-Log INFO "ai-memory" "install_required" "aimem or aimem.cmd is missing at the exact install paths; installing" 0 "aimem=$aimemBin;cmd=$aimemCmd"
+    }
+    if (-not $needsRepair) { return }
+
+    Invoke-Step -Phase "ai-memory" -Action {
+        Invoke-WebRequest -Uri $installerUrl -OutFile $installer
+    }
+    Invoke-Step -Phase "ai-memory" -Action {
+        $text = Get-Content -Raw -LiteralPath $installer
+        $text = $text.Replace('/tar.gz/refs/heads/$REF', '/tar.gz/$REF')
+        [IO.File]::WriteAllText($installer, $text, [System.Text.UTF8Encoding]::new($false))
+    }
+    Invoke-Step -Phase "ai-memory" -Action {
+        $pwshPath = (Get-Process -Id $PID).Path
+        & $pwshPath -NoProfile -ExecutionPolicy Bypass -File $installer --no-skill
+    }
+
+    if (-not (Test-Path -LiteralPath $aimemBin -PathType Leaf) -or
+        -not (Test-Path -LiteralPath $aimemCmd -PathType Leaf)) {
+        Write-Log ERROR "ai-memory" "install_missing" "aimem or aimem.cmd is missing after installation" 1 "aimem=$aimemBin;cmd=$aimemCmd"
+        throw "ai-memory-kit did not create both exact binaries ($aimemBin and $aimemCmd)"
+    }
+    $finalProbe = Invoke-Step -Phase "ai-memory" -Verify -Action {
+        $script:SetupAiAimemVersion = (& sh $aimemBin version | Out-String).Trim()
+    }
+    if (-not $finalProbe -or $script:SetupAiAimemVersion -ne "aimem $aimemVersion") {
+        $actual = if ($script:SetupAiAimemVersion) { $script:SetupAiAimemVersion } else { '<unreadable>' }
+        Write-Log ERROR "ai-memory" "version_mismatch" "aimem version mismatch after repair" 1 "expected=aimem $aimemVersion;actual=$actual;path=$aimemBin"
+        throw "ai-memory-kit version mismatch after repair (expected aimem $aimemVersion, actual $actual)"
+    }
+    Write-Log INFO "ai-memory" "cli_verified" "Verified ai-memory-kit CLI at its exact install paths" 0 "version=$($script:SetupAiAimemVersion);path=$aimemBin;cmd=$aimemCmd"
 }
 
 function Mod-Ee {
@@ -2186,7 +2252,7 @@ function Mod-Rotator {
 
 $ModuleFn = @{
     'base' = ${function:Mod-Base}; 'node' = ${function:Mod-Node}; 'bun' = ${function:Mod-Bun}
-    'pi' = ${function:Mod-Pi}; 'pi-packages' = ${function:Mod-PiPackages}; 'go' = ${function:Mod-Go}; 'dotenv' = ${function:Mod-Dotenv}; 'ee' = ${function:Mod-Ee}
+    'pi' = ${function:Mod-Pi}; 'pi-packages' = ${function:Mod-PiPackages}; 'go' = ${function:Mod-Go}; 'dotenv' = ${function:Mod-Dotenv}; 'ai-memory' = ${function:Mod-AiMemory}; 'ee' = ${function:Mod-Ee}
     'skills' = ${function:Mod-Skills}
     'pi-workflows' = ${function:Mod-PiWorkflows}; 'herdr' = ${function:Mod-Herdr}
     'gentle-ai' = ${function:Mod-GentleAi}
