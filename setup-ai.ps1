@@ -432,19 +432,24 @@ function Invoke-Step {
         return $true
     } catch {
         $nativeExitCode = $global:LASTEXITCODE
-        if ($ExpectedExitCodes -contains $nativeExitCode) {
-            Write-Log INFO $Phase "step_expected" "Step returned expected exit code $nativeExitCode" $nativeExitCode
-            Write-StepResult -Phase $Phase -Status $kind -ReturnCode 0 -Step $step
-            return $null
-        }
         # Keep the real code, including a negative HRESULT-style one; only a missing code
         # (a wrapped exception rather than a native failure) falls back to 1.
         $rc = if ($null -ne $nativeExitCode) { [int]$nativeExitCode } else { 1 }
         if ($rc -eq 0) { $rc = 1 }
         if ($Optional) {
+            if ($ExpectedExitCodes -contains $rc) {
+                Write-Log INFO $Phase "expected_exit" "Expected exit code $rc (no installed package matches); continuing" $rc
+                Write-StepResult -Phase $Phase -Status 'skipped' -ReturnCode $rc -Step $step
+                return $null
+            }
             Write-Log WARN $Phase "step_failed_optional" "$($_.Exception.Message); continuing" 1
             Write-StepResult -Phase $Phase -Status 'skipped' -ReturnCode $rc -Step $step
             return $false
+        }
+        if ($ExpectedExitCodes -contains $nativeExitCode) {
+            Write-Log INFO $Phase "step_expected" "Step returned expected exit code $nativeExitCode" $nativeExitCode
+            Write-StepResult -Phase $Phase -Status $kind -ReturnCode 0 -Step $step
+            return $null
         }
         Write-Log ERROR $Phase "step_failed" "$($_.Exception.Message)" 1
         Write-StepResult -Phase $Phase -Status 'failed' -ReturnCode $rc -Step $step
