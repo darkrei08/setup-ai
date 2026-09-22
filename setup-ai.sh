@@ -71,6 +71,9 @@ VERBOSE="${VERBOSE:-0}"
 # so the non-interactive value also changes which vendor path runs.
 NONINTERACTIVE="${NONINTERACTIVE:-0}"
 PI_WORKFLOW_VERSION="${PI_WORKFLOW_VERSION:-}"
+AIMEM_REF="${AIMEM_REF:-v0.1.0}"
+AIMEM_VERSION="${AIMEM_VERSION:-0.1.0}"
+AIMEM_PREFIX="${AIMEM_PREFIX:-${HOME}/.local}"
 
 DOTENV_REPO="${DOTENV_REPO:-https://github.com/darkrei08/dotenv.git}"
 
@@ -774,21 +777,24 @@ EOF
 # unsupported" when a runtime it targets is still absent.
 # ==============================================================================
 
-MODULE_ORDER=(base node bun pi dotenv pi-packages go ee skills pi-workflows herdr codex antigravity opencode gentle-ai cockpit rotator)
+MODULE_ORDER=(base node bun pi dotenv ai-memory lazyvim pi-packages go ee skills pi-workflows herdr claude-code codex antigravity opencode gentle-ai cockpit rotator)
 
 module_desc() {
     case "$1" in
         base) printf '%s\n' "System packages (build tools, git, gh, python, neovim, jq, imagemagick, go, clipboard)" ;;
+        lazyvim) printf '%s\n' "Neovim x86_64 tarball and LazyVim starter (headless sync)" ;;
         node) printf '%s\n' "Node.js v22 + npm@latest (nvm on Unix, winget on Windows)" ;;
         bun) printf '%s\n' "Bun runtime" ;;
         pi) printf '%s\n' "pi.dev coding agent CLI" ;;
         pi-packages) printf '%s\n' "Extra Pi packages from a declarative manifest (pi-packages.txt)" ;;
         go) printf '%s\n' "Go toolchain" ;;
         dotenv) printf '%s\n' "darkrei08/dotenv dotfiles (Linux only: clones + runs setup_env.sh)" ;;
+        ai-memory) printf '%s\n' "ai-memory-kit aimem CLI, templates, and project-memory skill" ;;
         ee) printf '%s\n' "Engineering Excellence skill (npx skills add, all detected agents)" ;;
         skills) printf '%s\n' "Upstream agent skills (herdr, grilling, research, typescript-advanced, show-me, ...) via npx skills add" ;;
         pi-workflows) printf '%s\n' "pi-extensible-workflows (published release + npm 12 remote sources for pi installs)" ;;
         herdr) printf '%s\n' "herdr terminal multiplexer" ;;
+        claude-code) printf '%s\n' "Anthropic Claude Code CLI" ;;
         gentle-ai) printf '%s\n' "gentle-ai / gga ecosystem configurator (per-agent select + MCP) + gentle-pi" ;;
         codex) printf '%s\n' "OpenAI Codex CLI" ;;
         antigravity) printf '%s\n' "Google Antigravity CLI (agy)" ;;
@@ -1344,6 +1350,90 @@ mod_base() {
     esac
 
     require_command python3
+}
+
+# --- ai-memory --------------------------------------------------------------
+mod_ai_memory() {
+    section "ai-memory"
+    local aimem_bin="${AIMEM_PREFIX}/bin/aimem"
+    local installer="${TMP_DIR}/ai-memory-install.sh"
+    if (( DRY_RUN == 1 )); then
+        dry_run_note "ai-memory" "install ai-memory-kit ${AIMEM_REF} into ${AIMEM_PREFIX} and verify ${aimem_bin}"
+        return 0
+    fi
+    local installed_version=""
+    if [[ -x "${aimem_bin}" ]] && capture_cmd installed_version "ai-memory" --optional "${aimem_bin}" version && [[ "${installed_version}" == "aimem ${AIMEM_VERSION}" ]]; then
+        log_event "INFO" "ai-memory" "cli_verified" "Verified ai-memory-kit CLI at its exact install path" 0 "version=${installed_version};path=${aimem_bin}"
+        return 0
+    fi
+    require_command curl
+    run_cmd "ai-memory" curl -fsSL "https://raw.githubusercontent.com/darkrei08/ai-memory-kit/${AIMEM_REF}/install.sh" -o "${installer}"
+    if [[ "${OS_FAMILY}" == "macos" ]]; then
+        run_cmd "ai-memory" sed -i '' 's|/tar.gz/refs/heads/\$REF|/tar.gz/\$REF|g' "${installer}"
+    else
+        run_cmd "ai-memory" sed -i 's|/tar.gz/refs/heads/\$REF|/tar.gz/\$REF|g' "${installer}"
+    fi
+    run_cmd "ai-memory" env AIMEM_REF="${AIMEM_REF}" AIMEM_PREFIX="${AIMEM_PREFIX}" bash "${installer}" --no-skill
+    if [[ ! -x "${aimem_bin}" ]]; then
+        log_event "ERROR" "ai-memory" "install_missing" "aimem binary missing after installation" 1 "expected=${aimem_bin}"
+        return 1
+    fi
+    capture_cmd installed_version "ai-memory" "${aimem_bin}" version || return 1
+    if [[ "${installed_version}" != "aimem ${AIMEM_VERSION}" ]]; then
+        log_event "ERROR" "ai-memory" "version_mismatch" "aimem version mismatch after repair" 1 "expected=aimem ${AIMEM_VERSION};actual=${installed_version};path=${aimem_bin}"
+        return 1
+    fi
+    log_event "INFO" "ai-memory" "cli_verified" "Verified ai-memory-kit CLI at its exact install path" 0 "version=${installed_version};path=${aimem_bin}"
+}
+
+# --- lazyvim ----------------------------------------------------------------
+mod_lazyvim() {
+    section "Neovim + LazyVim"
+    local config_dir="${XDG_CONFIG_HOME:-${HOME}/.config}/nvim"
+    local nvim_bin=""
+    local arch
+    arch="$(uname -m)"
+    if (( DRY_RUN == 1 )); then
+        dry_run_note "lazyvim" "install Neovim x86_64 tarball when applicable, preserve ${config_dir} or clone LazyVim, then run nvim --headless +Lazy! sync +qa"
+        return 0
+    fi
+
+    if [[ "${OS_FAMILY}" == "linux" ]] && [[ "${arch}" == "x86_64" || "${arch}" == "amd64" ]]; then
+        nvim_bin="/opt/nvim-linux-x86_64/bin"
+        if [[ ! -x "${nvim_bin}/nvim" ]]; then
+            local archive="${TMP_DIR}/nvim-linux-x86_64.tar.gz"
+            run_cmd "lazyvim" curl -fsSL \
+                https://github.com/neovim/neovim/releases/latest/download/nvim-linux-x86_64.tar.gz \
+                -o "${archive}"
+            run_cmd "lazyvim" sudo rm -rf /opt/nvim-linux-x86_64
+            run_cmd "lazyvim" sudo tar -C /opt -xzf "${archive}"
+        fi
+        [[ -x "${nvim_bin}/nvim" ]] || {
+            log_event "ERROR" "lazyvim" "nvim_missing" "Neovim tarball did not install the expected binary" 1 "expected=${nvim_bin}/nvim"
+            return 1
+        }
+        export PATH="${nvim_bin}:${PATH}"
+        log_event "INFO" "lazyvim" "nvim_path_refreshed" \
+            "Using the official Neovim x86_64 binary ahead of the distro package" 0 "dir=${nvim_bin}"
+    else
+        require_command nvim
+        log_event "INFO" "lazyvim" "nvim_fallback" \
+            "Using the platform Neovim package because the Linux x86_64 tarball is unavailable" 0
+    fi
+
+    require_command nvim
+    if [[ -d "${config_dir}" ]]; then
+        log_event "INFO" "lazyvim" "config_present" \
+            "Preserving the existing Neovim configuration" 0 "path=${config_dir}"
+        return 0
+    fi
+    require_command git
+    mkdir -p "$(dirname -- "${config_dir}")"
+    run_cmd "lazyvim" git clone --depth=1 https://github.com/LazyVim/starter "${config_dir}"
+    run_cmd "lazyvim" rm -rf -- "${config_dir}/.git"
+    run_cmd "lazyvim" nvim --headless "+Lazy! sync" +qa
+    log_event "INFO" "lazyvim" "config_verified" \
+        "LazyVim starter cloned and synchronized headlessly" 0 "path=${config_dir}"
 }
 
 # --- node -------------------------------------------------------------------
@@ -1983,6 +2073,40 @@ mod_herdr() {
         run_cmd "herdr" sh "${installer}"
     fi
     require_command herdr
+}
+
+# --- claude-code ------------------------------------------------------------
+mod_claude_code() {
+    section "Claude Code"
+    export PATH="${HOME}/.local/bin:${PATH}"
+    if (( DRY_RUN == 1 )); then
+        dry_run_note "claude-code" "curl https://claude.ai/install.sh | bash (no-prompt vendor helper), then verify claude --version"
+        return 0
+    fi
+    if command -v claude >/dev/null 2>&1; then
+        local claude_version
+        if capture_cmd claude_version "claude-code" claude --version; then
+            log_event "INFO" "claude-code" "already_present" "Claude Code already installed" 0 "version=${claude_version}"
+            return 0
+        fi
+        return 1
+    fi
+    if [[ "${OS_FAMILY}" == "linux" || "${OS_FAMILY}" == "macos" ]]; then
+        local installer="${TMP_DIR}/install-claude.sh"
+        run_cmd "claude-code" curl -fsSL https://claude.ai/install.sh -o "${installer}"
+        [[ -s "${installer}" ]] || {
+            log_event "ERROR" "claude-code" "installer_missing" "Claude Code installer is empty" 1 "path=${installer}"
+            return 1
+        }
+        run_vendor_installer "claude-code" bash "${installer}"
+    else
+        log_event "ERROR" "claude-code" "unsupported_os" "Claude Code's Unix installer is not supported on this platform" 1 "os=${OS_FAMILY}"
+        return 1
+    fi
+    export PATH="${HOME}/.local/bin:${PATH}"
+    require_command claude
+    capture_cmd claude_version "claude-code" claude --version
+    log_event "INFO" "claude-code" "cli_ready" "Claude Code CLI detected" 0 "version=${claude_version}"
 }
 
 # --- gentle-ai --------------------------------------------------------------
@@ -3076,6 +3200,7 @@ export NVM_DIR="$HOME/.nvm"
 export BUN_INSTALL="$HOME/.bun"
 export GOPATH="$HOME/go"
 
+[ -d "/opt/nvim-linux-x86_64/bin" ] && export PATH="/opt/nvim-linux-x86_64/bin:$PATH"
 export PATH="$BUN_INSTALL/bin:$HOME/.pi/bin:$HOME/.local/bin:$GOPATH/bin:$HOME/.cargo/bin:$PATH"'
 
 configure_shell_env() {
@@ -3116,6 +3241,14 @@ quality_gates() {
     if is_selected pi; then
         require_command pi
         run_cmd "quality" --verify pi --no-extensions --version
+    fi
+    if is_selected claude-code; then
+        require_command claude
+        run_cmd "quality" --verify claude --version
+    fi
+    if is_selected lazyvim; then
+        require_command nvim
+        run_cmd "quality" --verify nvim --headless "+Lazy! sync" +qa
     fi
 
     if is_selected node || is_selected pi-workflows; then
@@ -3558,6 +3691,7 @@ uninstall_print_not_covered() {
         "${PI_AGENT_DIR}" "${DOTENV_DIR}"
     printf '  - cockpit .deb/.rpm installs and macOS brew --cask installs belong to their package manager; only the AppImage is catalogued.\n'
     printf '  - the opencode vendor installer shell-rc line belongs to the vendor, not this catalog.\n'
+    printf "  - Claude Code's vendor installer owns its native launcher and user configuration under %s; setup-ai never removes that auth/config state.\\n" "${HOME}/.claude"
     printf '  - %s/settings.json, %s/skills, %s/auth.json and %s/sessions are never removed.\n' \
         "${PI_AGENT_DIR}" "${PI_AGENT_DIR}" "${PI_AGENT_DIR}" "${PI_AGENT_DIR}"
 }
