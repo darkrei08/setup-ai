@@ -1017,20 +1017,23 @@ function Get-PiPackagesManifest {
 # Module registry
 # ==============================================================================
 
-$ModuleOrder = @('base','node','bun','pi','dotenv','pi-packages','go','ee','skills','pi-workflows','herdr','codex','antigravity','opencode','gentle-ai','cockpit','rotator')
+$ModuleOrder = @('base','node','bun','pi','dotenv','ai-memory','lazyvim','pi-packages','go','ee','skills','pi-workflows','herdr','claude-code','codex','antigravity','opencode','gentle-ai','cockpit','rotator')
 
 $ModuleDesc = [ordered]@{
     'base'         = 'System packages (build tools, git, gh, python, neovim, jq, imagemagick, go, clipboard)'
     'node'         = 'Node.js v22 + npm@latest (nvm on Unix, winget on Windows)'
     'bun'          = 'Bun runtime'
     'pi'           = 'pi.dev coding agent CLI'
+    'lazyvim'      = 'Neovim x86_64 tarball and LazyVim starter (headless sync)'
     'pi-packages'  = 'Extra Pi packages from a declarative manifest (pi-packages.txt)'
     'go'           = 'Go toolchain'
     'dotenv'       = 'darkrei08/dotenv dotfiles (Linux only: clones + runs setup_env.sh)'
+    'ai-memory'    = 'ai-memory-kit aimem CLI, templates, and project-memory skill'
     'ee'           = 'Engineering Excellence skill (npx skills add, all detected agents)'
     'skills'       = 'Upstream agent skills (herdr, grilling, research, typescript-advanced, show-me, ...) via npx skills add'
     'pi-workflows' = 'pi-extensible-workflows (published release + npm 12 remote sources for pi installs)'
     'herdr'        = 'herdr terminal multiplexer'
+    'claude-code'  = 'Anthropic Claude Code CLI'
     'gentle-ai'    = 'gentle-ai / gga ecosystem configurator (per-agent select + MCP) + gentle-pi'
     'codex'        = 'OpenAI Codex CLI'
     'antigravity'  = 'Google Antigravity CLI (agy)'
@@ -1171,6 +1174,75 @@ function Mod-Go {
 
 function Mod-Dotenv {
     Write-Log WARN "dotenv" "skipped_non_linux" "dotenv/setup_env.sh targets Linux package managers; skipped on Windows"
+}
+
+function Mod-AiMemory {
+    $phase = "ai-memory"
+    Write-Log INFO $phase "start" "ai-memory-kit"
+    if (-not (Test-Cmd sh)) {
+        throw "sh not found; install Git Bash, WSL, or MSYS2 and ensure sh is on PATH"
+    }
+    $aimemRef = if ($env:AIMEM_REF) { $env:AIMEM_REF.Trim() } else { "v0.1.0" }
+    $aimemVersion = if ($env:AIMEM_VERSION) { $env:AIMEM_VERSION.Trim().TrimStart('v') } else { "0.1.0" }
+    $aimemPrefix = if ($env:AIMEM_PREFIX) { $env:AIMEM_PREFIX.Trim() } else { Join-Path $HOME ".local" }
+    $aimemBin = Join-Path $aimemPrefix "bin\aimem"
+    $aimemCmd = Join-Path $aimemPrefix "bin\aimem.cmd"
+    $needsRepair = -not (Test-Path -LiteralPath $aimemBin -PathType Leaf) -or -not (Test-Path -LiteralPath $aimemCmd -PathType Leaf)
+    if (-not $needsRepair) {
+        $probe = (& sh $aimemBin version 2>&1 | Out-String).Trim()
+        $needsRepair = $LASTEXITCODE -ne 0 -or $probe -ne "aimem $aimemVersion"
+        if (-not $needsRepair) {
+            Write-Log INFO $phase "already_present" "ai-memory-kit $aimemVersion already installed" 0 "bin=$aimemBin;cmd=$aimemCmd"
+            return
+        }
+        Write-Log INFO $phase "repair_required" "ai-memory-kit version differs from the pinned version; repairing" 0 "expected=$aimemVersion;actual=$probe"
+    } else {
+        Write-Log INFO $phase "install_required" "ai-memory-kit files are missing; installing" 0 "bin=$aimemBin;cmd=$aimemCmd"
+    }
+    $installer = Join-Path ([IO.Path]::GetTempPath()) ("setup-ai-aimem-" + [guid]::NewGuid().ToString("N") + ".ps1")
+    try {
+        Invoke-Step -Phase $phase -Action {
+            Invoke-WebRequest -Uri "https://raw.githubusercontent.com/darkrei08/ai-memory-kit/$aimemRef/install.ps1" -OutFile $installer
+            $text = Get-Content -LiteralPath $installer -Raw
+            $text = $text.Replace('/tar.gz/refs/heads/$Ref', '/tar.gz/$Ref')
+            Set-Content -LiteralPath $installer -Value $text -Encoding utf8
+        }
+        $env:AIMEM_REF = $aimemRef
+        $pwshPath = (Get-Process -Id $PID).Path
+        Invoke-Step -Phase $phase -Action {
+            & $pwshPath -NoProfile -ExecutionPolicy Bypass -File $installer -NoSkill -Prefix $aimemPrefix
+        }
+    } finally {
+        if (Test-Path -LiteralPath $installer) { Remove-Item -LiteralPath $installer -Force -ErrorAction SilentlyContinue }
+    }
+    if (-not (Test-Path -LiteralPath $aimemBin -PathType Leaf) -or -not (Test-Path -LiteralPath $aimemCmd -PathType Leaf)) {
+        throw "ai-memory-kit install incomplete: expected $aimemBin and $aimemCmd"
+    }
+    $final = (& sh $aimemBin version 2>&1 | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or $final -ne "aimem $aimemVersion") {
+        Write-Log ERROR $phase "version_mismatch" "ai-memory-kit version mismatch after repair" 1 "expected=aimem $aimemVersion;actual=$final"
+        throw "ai-memory-kit version mismatch after repair"
+    }
+    Write-Log INFO $phase "verified" "ai-memory-kit $aimemVersion installed" 0 "bin=$aimemBin;cmd=$aimemCmd"
+}
+
+function Mod-LazyVim {
+    Write-Log INFO "lazyvim" "start" "Neovim + LazyVim"
+    if (-not (Test-Cmd nvim)) { throw "nvim not found; lazyvim cannot be installed" }
+    if (-not (Test-Cmd git)) { throw "git not found; lazyvim cannot be installed" }
+    $configRoot = if ($env:XDG_CONFIG_HOME) { Join-Path $env:XDG_CONFIG_HOME "nvim" } else { Join-Path $env:LOCALAPPDATA "nvim" }
+    if (Test-Path -LiteralPath $configRoot -PathType Container) {
+        Write-Log INFO "lazyvim" "config_present" "Preserving the existing Neovim configuration" 0 "path=$configRoot"
+        return
+    }
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $configRoot) | Out-Null
+    Invoke-Step -Phase "lazyvim" -Action { git clone --depth=1 https://github.com/LazyVim/starter $configRoot }
+    Remove-Item -LiteralPath (Join-Path $configRoot ".git") -Recurse -Force
+    Invoke-Step -Phase "lazyvim" -Action { nvim --headless "+Lazy! sync" +qa }
+    if (-not (Test-Path -LiteralPath $configRoot -PathType Container)) {
+        throw "LazyVim configuration was not created at $configRoot"
+    }
+    Write-Log INFO "lazyvim" "config_verified" "LazyVim starter cloned and synchronized headlessly" 0 "path=$configRoot"
 }
 
 function Mod-Ee {
@@ -1340,6 +1412,30 @@ function Mod-Herdr {
         Write-Log ERROR "herdr" "install_missing" "herdr not found on PATH after remote installer"
         throw "herdr not found on PATH after remote installer"
     }
+}
+
+function Mod-ClaudeCode {
+    Write-Log INFO "claude-code" "start" "Claude Code CLI"
+    $npmAvailable = Test-Cmd npm
+    $allowScripts = @()
+    if ($npmAvailable -and (Test-NpmInstallScriptsSupport -Phase "claude-code")) {
+        $allowScripts = @('--allow-scripts=@anthropic-ai/claude-code')
+    }
+    if (-not (Test-Cmd claude)) {
+        if (-not $npmAvailable) { throw "npm not found; claude-code cannot be installed" }
+        Invoke-Step -Phase "claude-code" -Action { npm install -g @anthropic-ai/claude-code @allowScripts }
+        Update-SessionPath
+        if (-not (Test-Cmd claude)) {
+            Write-Log ERROR "claude-code" "install_missing" "claude not found on PATH after npm install"
+            throw "claude not found on PATH after npm install"
+        }
+    } else {
+        Write-Log INFO "claude-code" "already_present" "Claude Code already installed"
+    }
+    if ($npmAvailable) {
+        $null = Invoke-Step -Phase "claude-code" -Optional -Action { npm rebuild -g @anthropic-ai/claude-code @allowScripts --foreground-scripts }
+    }
+    Invoke-Step -Phase "claude-code" -Verify -Action { claude --version }
 }
 
 # An earlier setup-ai version persisted GENTLE_PI_QUIET_TOOLS=0 next to
@@ -2186,9 +2282,9 @@ function Mod-Rotator {
 
 $ModuleFn = @{
     'base' = ${function:Mod-Base}; 'node' = ${function:Mod-Node}; 'bun' = ${function:Mod-Bun}
-    'pi' = ${function:Mod-Pi}; 'pi-packages' = ${function:Mod-PiPackages}; 'go' = ${function:Mod-Go}; 'dotenv' = ${function:Mod-Dotenv}; 'ee' = ${function:Mod-Ee}
+    'pi' = ${function:Mod-Pi}; 'ai-memory' = ${function:Mod-AiMemory}; 'pi-packages' = ${function:Mod-PiPackages}; 'go' = ${function:Mod-Go}; 'dotenv' = ${function:Mod-Dotenv}; 'lazyvim' = ${function:Mod-LazyVim}; 'ee' = ${function:Mod-Ee}
     'skills' = ${function:Mod-Skills}
-    'pi-workflows' = ${function:Mod-PiWorkflows}; 'herdr' = ${function:Mod-Herdr}
+    'pi-workflows' = ${function:Mod-PiWorkflows}; 'herdr' = ${function:Mod-Herdr}; 'claude-code' = ${function:Mod-ClaudeCode}
     'gentle-ai' = ${function:Mod-GentleAi}
     'codex' = ${function:Mod-Codex}; 'antigravity' = ${function:Mod-Antigravity}
     'opencode' = ${function:Mod-Opencode}; 'cockpit' = ${function:Mod-Cockpit}; 'rotator' = ${function:Mod-Rotator}
