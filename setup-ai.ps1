@@ -2091,6 +2091,48 @@ function Get-RotatorExecutable {
     return $binPath
 }
 
+# Stable marker embedded in every scheduled task this installer creates, so a later run (or
+# the npm removal work unit) can tell an installer-owned task apart from one a user created
+# or edited under the same name. The fingerprint that travels with it binds the marker to
+# the exact command line registered, so an edited task reads as unowned rather than trusted.
+$RotatorTaskMarker = "setup-ai-rotator-task-v1"
+
+# Fingerprint the exact command line a scheduled task action runs, used both to embed a
+# receipt at registration time and to recompute the expected value at verification time.
+function Get-RotatorTaskFingerprint {
+    param([string]$Execute, [string]$Arguments)
+    $sha256 = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes("$Execute|$Arguments")
+        return [System.BitConverter]::ToString($sha256.ComputeHash($bytes)).Replace("-", "").Substring(0, 16).ToLowerInvariant()
+    } finally {
+        $sha256.Dispose()
+    }
+}
+
+# Read back the marker and fingerprint embedded in a scheduled task's description. Returns
+# $null when the receipt is missing or malformed; callers treat that the same as "not ours"
+# and leave the task untouched rather than guess at ownership.
+function Get-RotatorTaskReceipt {
+    param($Task)
+    if (-not $Task -or -not $Task.Description) { return $null }
+    if ($Task.Description -notmatch '\[(?<marker>[\w.-]+):fp=(?<fp>[0-9a-f]{16})\]\s*$') { return $null }
+    return [pscustomobject]@{ Marker = $Matches.marker; Fingerprint = $Matches.fp }
+}
+
+# Roll back a task this run registered moments ago. Only ever called on a task this
+# function's own Register-RotatorTask just created: the pre-existing-task guard there
+# already returns before any registration otherwise, so this never touches a task the
+# current install did not create.
+function Remove-RotatorTaskRollback {
+    try {
+        Unregister-ScheduledTask -TaskName "tuxevil-rotator" -Confirm:$false -ErrorAction Stop
+        Write-Log WARN "rotator" "task_rolled_back" "Removed the scheduled task this run just created after it failed verification" 0 "task=tuxevil-rotator"
+    } catch {
+        Write-Log WARN "rotator" "task_rollback_failed" "Could not remove the scheduled task this run just created after it failed verification; it may be left in a partial, unowned state" 0 "error=$($_.Exception.Message)"
+    }
+}
+
 # Register the gateway with the machine's own autostart so it survives a reboot: a logon
 # scheduled task, which runs hidden and needs no console. Registering only, not starting:
 # the process is started by its own step and only when nothing answers its port, so an
@@ -2101,8 +2143,17 @@ function Get-RotatorExecutable {
 # 51200 yet. IgnoreNew skips the tick while the gateway it started is still running, and
 # the tick's own probe skips it while a gateway started elsewhere holds the port.
 function Register-RotatorTask {
+    # A task under this name already existing means this run did not create it: it is left
+    # exactly as found, never overwritten and never claimed, whether it is a user's own task
+    # or one an earlier install owns. Reconciling a pre-existing installer-owned task is the
+    # npm removal work unit's concern, not this one's.
+    if (Get-ScheduledTask -TaskName "tuxevil-rotator" -ErrorAction SilentlyContinue) {
+        Write-Log INFO "rotator" "task_preexisting" "A 'tuxevil-rotator' scheduled task already exists; this run did not create it and will not overwrite it or claim it" 0 "task=tuxevil-rotator"
+        return $false
+    }
     $binPath = Get-RotatorExecutable
     $watchdogMinutes = 5
+    $created = $false
     try {
         # The tick probes before it starts anything, because a manual or installer-detached
         # gateway owns the port without owning this task instance, and IgnoreNew alone cannot
@@ -2126,12 +2177,20 @@ function Register-RotatorTask {
         # at the scheduler's default three days.
         $taskSettings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
             -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
+        # The fingerprint and marker are the receipt: embedding them in the task's own
+        # Description is what lets a later run (or the npm removal work unit) tell this
+        # installer's task apart from one a user created or edited under the same name,
+        # without a side file that could drift from the task it describes.
+        $fingerprint = Get-RotatorTaskFingerprint -Execute $action.Execute -Arguments $action.Arguments
+        $description = "tuxevil-rotator multi-account Gemini/Antigravity gateway on http://localhost:51200 [$($RotatorTaskMarker):fp=$fingerprint]"
         Register-ScheduledTask -TaskName "tuxevil-rotator" -Action $action -Trigger @($atLogon, $watchdog) -Settings $taskSettings `
-            -Description "tuxevil-rotator multi-account Gemini/Antigravity gateway on http://localhost:51200" -Force | Out-Null
+            -Description $description | Out-Null
+        $created = $true
         # A registration can half-apply, and the promise is about the next logon rather than about
         # this run, so the task is read back and checked: what it runs, that it still starts at
-        # logon for this user, and the two settings the supervision rests on. This also covers the
-        # trap above, where a repetition attached to the wrong trigger reads back as no watchdog.
+        # logon for this user, the settings the supervision rests on, and the receipt this run
+        # just embedded. This also covers the trap above, where a repetition attached to the
+        # wrong trigger reads back as no watchdog.
         $registered = Get-ScheduledTask -TaskName "tuxevil-rotator" -ErrorAction Stop
         $actions = @($registered.Actions)
         $actionOk = $actions.Count -eq 1 -and $actions[0].Execute -eq $action.Execute -and $actions[0].Arguments -eq $action.Arguments
@@ -2155,15 +2214,19 @@ function Register-RotatorTask {
         $enabledOk = [bool]$registered.Settings.Enabled
         $instancesOk = $registered.Settings.MultipleInstances -eq "IgnoreNew"
         $limitOk = [System.Xml.XmlConvert]::ToTimeSpan($registered.Settings.ExecutionTimeLimit) -eq [TimeSpan]::Zero
-        if (-not ($actionOk -and $logonOk -and $watchdogOk -and $enabledOk -and $instancesOk -and $limitOk)) {
-            $flags = "task=tuxevil-rotator;action=$actionOk;logon=$logonOk;watchdog=$watchdogOk;enabled=$enabledOk;ignoreNew=$instancesOk;noTimeLimit=$limitOk"
-            Write-Log WARN "rotator" "task_unverified" "Scheduled task registered without the action, logon trigger, or watchdog settings this module relies on; the gateway may stay down until the next setup-ai run" 0 $flags
+        $receipt = Get-RotatorTaskReceipt -Task $registered
+        $receiptOk = $receipt -and $receipt.Marker -eq $RotatorTaskMarker -and $receipt.Fingerprint -eq $fingerprint
+        if (-not ($actionOk -and $logonOk -and $watchdogOk -and $enabledOk -and $instancesOk -and $limitOk -and $receiptOk)) {
+            $flags = "task=tuxevil-rotator;action=$actionOk;logon=$logonOk;watchdog=$watchdogOk;enabled=$enabledOk;ignoreNew=$instancesOk;noTimeLimit=$limitOk;receipt=$receiptOk"
+            Write-Log WARN "rotator" "task_unverified" "Scheduled task registered without the action, logon trigger, watchdog, or receipt this module relies on; rolling it back so an unowned, half-verified task is not left behind" 0 $flags
+            Remove-RotatorTaskRollback
             return $false
         }
-        Write-Log INFO "rotator" "task_registered" "tuxevil-rotator starts at logon and is watched every $watchdogMinutes minutes by a scheduled task" 0 "task=tuxevil-rotator;exe=$binPath;watchdog=${watchdogMinutes}m"
+        Write-Log INFO "rotator" "task_registered" "tuxevil-rotator starts at logon and is watched every $watchdogMinutes minutes by a scheduled task" 0 "task=tuxevil-rotator;exe=$binPath;watchdog=${watchdogMinutes}m;fp=$fingerprint"
         return $true
     } catch {
         Write-Log WARN "rotator" "task_failed" "Scheduled task registration or verification failed; the gateway is started as a detached process only" 0 "error=$($_.Exception.Message)"
+        if ($created) { Remove-RotatorTaskRollback }
         return $false
     }
 }
