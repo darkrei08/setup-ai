@@ -122,6 +122,18 @@ for (const needle of [
 ]) {
   if (!ps.includes(needle)) throw new Error(`PowerShell missing ${needle}`);
 }
+// Issue #103: every Pi package install goes through the ownership helper, both scripts
+// publish receipts under the same layout and schema, and uninstall keeps the Pi roots.
+const bashPiOwned = sh.match(/install_pi_package_owned\(\) \{([\s\S]*?)\n\}/)?.[1] ?? '';
+const psPiOwned = ps.match(/function Install-PiPackageOwned \{([\s\S]*?)\n\}/)?.[1] ?? '';
+if (!/run_cmd[^\n]*\bpi install\b/.test(bashPiOwned) || /run_cmd[^\n]*\bpi install\b/.test(sh.replace(bashPiOwned, '')) ||
+    !/\{\s*pi install\b/.test(psPiOwned) || /\{\s*pi install\b/.test(ps.replace(psPiOwned, ''))) {
+  throw new Error('Pi package installs must go through install_pi_package_owned / Install-PiPackageOwned');
+}
+if (!sh.includes('/setup-ai/ownership/pi-packages') || !ps.includes("'setup-ai' 'ownership' 'pi-packages'") ||
+    !sh.includes('schemaVersion: 1') || !ps.includes('schemaVersion = 1') || /printf 'path\|pi\|/.test(sh)) {
+  throw new Error('Pi ownership receipts must share one layout and schema, and uninstall must keep the Pi roots');
+}
 if (ps.includes('ai-memory') || mjs.includes('ai-memory')) {
   throw new Error('unrelated ai-memory module leaked into the issue branch');
 }
