@@ -21,7 +21,7 @@
    pwsh -File setup-ai.ps1 -Help
    pwsh -File setup-ai.ps1 -Verbose
    pwsh -File setup-ai.ps1 -DryRun
-   pwsh -File setup-ai.ps1 -Uninstall
+   pwsh -File setup-ai.ps1 -Uninstall [-Yes] [-Purge] [-Only <csv>]
 ==============================================================================
 #>
 
@@ -33,20 +33,13 @@ param(
     [switch]$Yes,
     [switch]$Help,
     [switch]$DryRun,
-    [switch]$Uninstall
+    [switch]$Uninstall,
+    [switch]$Purge
 )
 
 $OnlySpecified = $PSBoundParameters.ContainsKey('Only')
-if ($DryRun -or $Uninstall) {
-    $flag = if ($DryRun) { '-DryRun' } else { '-Uninstall' }
-    Write-Host ""
-    Write-Host "$flag is not implemented on Windows." -ForegroundColor Red
-    Write-Host "setup-ai.ps1 cannot plan a run or remove the Windows install yet, and it will not pretend to: run setup-ai.sh for these flags, or remove the modules by hand (see docs/modules.md)." -ForegroundColor Red
-    Write-Host ""
-    exit 2
-}
-$script:VerboseOutput = ($VerbosePreference -eq 'Continue' -or $env:VERBOSE -eq '1')
-if ($script:VerboseOutput) { $env:DEBUG = '1' }
+$script:VerboseOutput = $false
+$script:OutputInitialized = $false
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -55,22 +48,10 @@ Set-StrictMode -Version Latest
 # failed command cannot be hidden by a later successful command in the same step.
 $PSNativeCommandUseErrorActionPreference = $true
 
-# Render child-process UTF-8 output (npx skills box-drawing, banners) correctly
-# instead of mojibake on the default Windows console codepage.
-try {
-    [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-    $OutputEncoding = [System.Text.Encoding]::UTF8
-    if (Get-Command chcp -ErrorAction SilentlyContinue) { chcp 65001 | Out-Null }
-} catch {
-    # Non-fatal: child output may show mojibake, but the run can proceed.
-    Write-Warning "Could not set UTF-8 console encoding: $($_.Exception.Message)"
-}
-
 $ScriptVersion = "3.6.6"
 $ScriptPath = $PSCommandPath
 $ScriptDir = Split-Path -Parent $ScriptPath
 $LogDir = Join-Path $ScriptDir "logs"
-New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 
 $RunId = (Get-Date -AsUTC -Format "yyyyMMddTHHmmssZ")
 $HumanLog = Join-Path $LogDir "setup_$RunId.log"
@@ -82,6 +63,7 @@ $RunStartTime = Get-Date
 $EE_Slug  = "darkrei08/Engineering-Excellence"
 $EE_Skill = "engineering-excellence"
 $PiAgentDir = if ($env:PI_CODING_AGENT_DIR) { $env:PI_CODING_AGENT_DIR } else { Join-Path $HOME ".pi\agent" }
+$DotenvDir  = if ($env:DOTENV_DIR) { $env:DOTENV_DIR } else { Join-Path $HOME "git\personale\dotenv" }
 $PiExtDir   = Join-Path $PiAgentDir "extensions"
 $PiNpmDir   = Join-Path $PiAgentDir "npm"
 
@@ -139,7 +121,7 @@ $SkillAgentRoots = @{
     'claude-code' = Join-Path $HOME ".claude\skills"
     'gemini-cli' = Join-Path $HOME ".gemini\skills"
     cursor = Join-Path $HOME ".cursor\skills"
-    antigravity = Join-Path $HOME ".antigravity\skills"
+    antigravity = Join-Path $HOME ".gemini\antigravity-cli\skills"
     codex = Join-Path $HOME ".codex\skills"
     opencode = Join-Path $HOME ".config\opencode\skills"
 }
@@ -367,6 +349,14 @@ function Write-RunSummary {
 # Argument errors exit before $script:RunActive is set and stay summary-free, which is
 # also what setup-ai.sh does for `--list`, `--help` and an invalid selection.
 trap {
+    if ($DryRun -or $Uninstall) {
+        [Console]::Error.WriteLine("Lifecycle operation failed: $($_.Exception.Message)")
+        exit 1
+    }
+    if (-not $script:OutputInitialized) {
+        [Console]::Error.WriteLine("Setup failed before log initialization: $($_.Exception.Message)")
+        exit 1
+    }
     Write-Log ERROR "bootstrap" "script_failed" "Setup failed: $($_.Exception.Message)" 1
     if ($script:RunActive) {
         # setup-ai.sh names the module (or phase) that was current when the run failed;
@@ -1018,7 +1008,7 @@ function Get-PiPackagesManifest {
 # Module registry
 # ==============================================================================
 
-$ModuleOrder = @('base','node','bun','pi','dotenv','ai-memory','lazyvim','pi-packages','go','ee','skills','pi-workflows','herdr','claude-code','codex','antigravity','opencode','gentle-ai','cockpit','rotator')
+$ModuleOrder = @('base','node','bun','pi','dotenv','ai-memory','lazyvim','pi-packages','go','ee','skills','pi-workflows','herdr','claude-code','codex','antigravity','opencode','gentle-ai','cockpit','rotator','extras')
 
 $ModuleDesc = [ordered]@{
     'base'         = 'System packages (build tools, git, gh, python, neovim, jq, imagemagick, go, clipboard)'
@@ -1041,8 +1031,9 @@ $ModuleDesc = [ordered]@{
     'opencode'     = 'opencode agent CLI (opencode-ai)'
     'cockpit'      = 'cockpit-tools desktop GUI app (optional, CC BY-NC-SA)'
     'rotator'      = 'tuxevil-rotator multi-account Gemini/Antigravity gateway (installed and started in the background; optional, opt-in)'
+    'extras'       = 'Global design skills, UI tooling, HyperFrames skills, TypeScript starter, Open Code Review, and pinned CLI-Anything Pi extension (optional)'
 }
-$ModuleOptional = @{ 'cockpit' = $true; 'rotator' = $true }
+$ModuleOptional = @{ 'cockpit' = $true; 'rotator' = $true; 'extras' = $true }
 
 # ==============================================================================
 # Modules
@@ -1185,7 +1176,8 @@ function Mod-AiMemory {
     $aimemPrefix = if ($env:AIMEM_PREFIX) { $env:AIMEM_PREFIX.Trim() } else { Join-Path $HOME ".local" }
     $aimemBin = Join-Path $aimemPrefix "bin\aimem"
     $aimemCmd = Join-Path $aimemPrefix "bin\aimem.cmd"
-    $needsRepair = -not (Test-Path -LiteralPath $aimemBin -PathType Leaf) -or -not (Test-Path -LiteralPath $aimemCmd -PathType Leaf)
+    $aimemTemplates = Join-Path $aimemPrefix "share\ai-memory-kit\templates"
+    $needsRepair = -not (Test-Path -LiteralPath $aimemBin -PathType Leaf) -or -not (Test-Path -LiteralPath $aimemCmd -PathType Leaf) -or -not (Test-Path -LiteralPath $aimemTemplates -PathType Container)
     if (-not $needsRepair) {
         $script:SetupAiAiMemoryProbe = ''
         $probeOk = Invoke-Step -Phase $phase -Optional -Verify -Action {
@@ -1222,6 +1214,9 @@ function Mod-AiMemory {
                 Write-Log WARN $phase "cleanup_failed" "Could not remove temporary ai-memory installer: $($_.Exception.Message)"
             }
         }
+    }
+    if (-not (Test-Path -LiteralPath $aimemTemplates -PathType Container)) {
+        throw "ai-memory-kit templates missing after installation: expected $aimemTemplates"
     }
     if (-not (Test-Path -LiteralPath $aimemBin -PathType Leaf) -or -not (Test-Path -LiteralPath $aimemCmd -PathType Leaf)) {
         throw "ai-memory-kit install incomplete: expected $aimemBin and $aimemCmd"
@@ -2123,6 +2118,206 @@ function Mod-Opencode {
 "@ | Tee-Object -FilePath $HumanLog -Append | Out-Host
 }
 
+function Test-DirectoryContentEqual {
+    param([string]$Left, [string]$Right)
+    $leftRoot = [IO.Path]::GetFullPath($Left).TrimEnd([char[]]@('\','/'))
+    $rightRoot = [IO.Path]::GetFullPath($Right).TrimEnd([char[]]@('\','/'))
+    $leftDirs = @(Get-ChildItem -LiteralPath $leftRoot -Recurse -Directory -Force | ForEach-Object { $_.FullName.Substring($leftRoot.Length + 1) } | Sort-Object)
+    $rightDirs = @(Get-ChildItem -LiteralPath $rightRoot -Recurse -Directory -Force | ForEach-Object { $_.FullName.Substring($rightRoot.Length + 1) } | Sort-Object)
+    if (@(Compare-Object $leftDirs $rightDirs).Count -gt 0) { return $false }
+    $leftFiles = @(Get-ChildItem -LiteralPath $leftRoot -Recurse -File -Force | ForEach-Object { $_.FullName.Substring($leftRoot.Length + 1) } | Where-Object { $_ -ne '.setup-ai-owned' } | Sort-Object)
+    $rightFiles = @(Get-ChildItem -LiteralPath $rightRoot -Recurse -File -Force | ForEach-Object { $_.FullName.Substring($rightRoot.Length + 1) } | Where-Object { $_ -ne '.setup-ai-owned' } | Sort-Object)
+    if (@(Compare-Object $leftFiles $rightFiles).Count -gt 0) { return $false }
+    foreach ($file in $leftFiles) {
+        if ((Get-FileHash -LiteralPath (Join-Path $leftRoot $file)).Hash -ne (Get-FileHash -LiteralPath (Join-Path $rightRoot $file)).Hash) { return $false }
+    }
+    return $true
+}
+
+function Install-ExtrasSkill {
+    param([string]$Source, [string]$Skill)
+    $stageHome = Join-Path ([IO.Path]::GetTempPath()) ("setup-ai-extras-" + [guid]::NewGuid().ToString('N'))
+    $staged = Join-Path $stageHome ".agents\skills\$Skill"
+    $canonical = Join-Path $HOME '.agents\skills'
+    $target = Join-Path $canonical $Skill
+    $markerDir = Join-Path $canonical '.setup-ai-extras'
+    $marker = Join-Path $markerDir $Skill
+    $oldHome = $env:HOME; $oldProfile = $env:USERPROFILE
+    try {
+        New-Item -ItemType Directory -Force -Path $stageHome | Out-Null
+        $env:HOME = $stageHome; $env:USERPROFILE = $stageHome
+        try {
+            Push-Location -LiteralPath $stageHome
+            try { Invoke-Step -Phase 'extras' -Action { npx --yes skills@latest add $Source --skill $Skill --agent codex --copy --yes } }
+            finally { Pop-Location }
+        } finally { $env:HOME = $oldHome; $env:USERPROFILE = $oldProfile }
+        if (-not (Test-Path -LiteralPath (Join-Path $staged 'SKILL.md') -PathType Leaf)) { throw "Staged $Skill has no SKILL.md ($staged)" }
+        if (Test-Path -LiteralPath $canonical) {
+            $rootItem = Get-Item -Force -LiteralPath $canonical
+            if ($rootItem.LinkType -or -not $rootItem.PSIsContainer) { throw "Preserving unverified canonical skills root ($canonical)" }
+        }
+        New-Item -ItemType Directory -Force -Path $canonical | Out-Null
+        if (Test-Path -LiteralPath $target) {
+            $item = Get-Item -Force -LiteralPath $target
+            if ($item.LinkType -or -not $item.PSIsContainer -or -not (Test-DirectoryContentEqual $staged $target)) { throw "Preserving existing conflicting skill ($target)" }
+            return
+        }
+        $markerItem = Get-Item -Force -LiteralPath $marker -ErrorAction SilentlyContinue
+        if ($markerItem) { throw "Preserving existing skill ownership marker ($marker)" }
+        if (Test-Path -LiteralPath $markerDir) {
+            $markerRootItem = Get-Item -Force -LiteralPath $markerDir
+            if ($markerRootItem.LinkType -or -not $markerRootItem.PSIsContainer) { throw "Preserving unverified skill marker root ($markerDir)" }
+        }
+        Invoke-Step -Phase 'extras' -Action { Copy-Item -LiteralPath $staged -Destination $target -Recurse }
+        if (-not (Test-DirectoryContentEqual $staged $target)) { throw "Copied skill differs from staged source ($target)" }
+        New-Item -ItemType Directory -Force -Path $markerDir | Out-Null
+        $expected = "setup-ai extras $Source $Skill"
+        Set-Content -LiteralPath $marker -Value $expected -NoNewline -Encoding utf8
+        if ((Get-Content -Raw -LiteralPath $marker) -cne $expected) { throw "Could not verify skill ownership marker ($marker)" }
+    } finally {
+        $env:HOME = $oldHome; $env:USERPROFILE = $oldProfile
+        if (Test-Path -LiteralPath $stageHome) { Remove-Item -LiteralPath $stageHome -Recurse -Force -ErrorAction Stop }
+    }
+}
+
+function Link-ExtrasSkill {
+    param([string]$Skill)
+    $canonical = Join-Path $HOME ".agents\skills\$Skill"
+    $linker = Join-Path $DotenvDir 'agents/link-skills.mjs'
+    if (Test-Path -LiteralPath $linker -PathType Leaf) {
+        Invoke-Step -Phase 'extras' -Action { node $linker --apply --skill $Skill }
+    }
+    $roots = @(
+        (Join-Path $HOME '.claude\skills'), (Join-Path $HOME '.codex\skills'),
+        (Join-Path $HOME '.config\opencode\skills'), (Join-Path $HOME '.gemini\skills'),
+        (Join-Path $HOME '.gemini\antigravity-cli\skills')
+    )
+    foreach ($root in $roots) {
+        $target = Join-Path $root $Skill
+        if (Test-Path -LiteralPath $target) {
+            $item = Get-Item -Force -LiteralPath $target
+            if ($item.LinkType) {
+                $linkTarget = [IO.Path]::GetFullPath([string]@($item.Target)[0]).TrimEnd([char[]]@('\','/'))
+                if ($linkTarget -ine [IO.Path]::GetFullPath($canonical).TrimEnd([char[]]@('\','/'))) { throw "Preserving existing conflicting skill link ($target)" }
+            } elseif (-not $item.PSIsContainer -or -not (Test-DirectoryContentEqual $canonical $target)) {
+                throw "Preserving existing conflicting skill copy ($target)"
+            }
+        } else {
+            New-Item -ItemType Directory -Force -Path $root | Out-Null
+            Invoke-Step -Phase 'extras' -Action { New-Item -ItemType Junction -Path $target -Target $canonical | Out-Null }
+        }
+        if (-not (Test-Path -LiteralPath (Join-Path $target 'SKILL.md') -PathType Leaf)) { throw "Skill is not reachable from harness root ($target)" }
+    }
+}
+
+function Verify-ExtrasGlobalPackage {
+    param([string]$Package)
+    $script:SetupAiExtrasNpmRoot = ''
+    Invoke-Step -Phase 'extras' -Verify -Action { $script:SetupAiExtrasNpmRoot = (npm root -g).Trim() }
+    $packageDir = Join-Path $script:SetupAiExtrasNpmRoot ($Package.Replace('/', '\'))
+    $packageJson = Join-Path $packageDir 'package.json'
+    $packageItem = Get-Item -Force -LiteralPath $packageDir -ErrorAction SilentlyContinue
+    if (-not $packageItem) { throw "Global $Package package is missing ($packageDir)" }
+    $packageJsonItem = Get-Item -Force -LiteralPath $packageJson -ErrorAction SilentlyContinue
+    $scopeDir = if ($Package.StartsWith('@') -and $Package.Contains('/')) { Split-Path -Parent $packageDir } else { $null }
+    $scopeItem = if ($scopeDir) { Get-Item -Force -LiteralPath $scopeDir -ErrorAction SilentlyContinue } else { $null }
+    if (($packageItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -or -not $packageItem.PSIsContainer -or
+        -not $packageJsonItem -or ($packageJsonItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        ($scopeDir -and (-not $scopeItem -or ($scopeItem.Attributes -band [IO.FileAttributes]::ReparsePoint)))) {
+        throw "Global $Package package path contains an untrusted reparse point ($packageDir)"
+    }
+    if ((Get-Content -Raw -LiteralPath $packageJson | ConvertFrom-Json).name -cne $Package) { throw "Global package identity mismatch ($packageJson)" }
+    Write-Log INFO 'extras' 'package_verified' "Verified global package $Package" 0 "path=$packageJson"
+}
+
+function Install-ExtrasGlobalPackage {
+    param([string]$Package)
+    $script:SetupAiExtrasNpmRoot = ''
+    Invoke-Step -Phase 'extras' -Verify -Action { $script:SetupAiExtrasNpmRoot = (npm root -g).Trim() }
+    $packageDir = Join-Path $script:SetupAiExtrasNpmRoot ($Package.Replace('/', '\'))
+    if (Test-Path -LiteralPath $packageDir) {
+        $item = Get-Item -Force -LiteralPath $packageDir
+        $packageJson = Join-Path $packageDir 'package.json'
+        $packageJsonItem = Get-Item -Force -LiteralPath $packageJson -ErrorAction SilentlyContinue
+        $scopeDir = if ($Package.StartsWith('@') -and $Package.Contains('/')) { Split-Path -Parent $packageDir } else { $null }
+        $scopeItem = if ($scopeDir) { Get-Item -Force -LiteralPath $scopeDir -ErrorAction SilentlyContinue } else { $null }
+        if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or -not $item.PSIsContainer -or
+            -not $packageJsonItem -or ($packageJsonItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            ($scopeDir -and (-not $scopeItem -or ($scopeItem.Attributes -band [IO.FileAttributes]::ReparsePoint))) -or
+            (Get-Content -Raw -LiteralPath $packageJson | ConvertFrom-Json).name -cne $Package) {
+            throw "Preserving unverified global package $Package ($packageDir)"
+        }
+        Write-Log INFO 'extras' 'package_preserved' "Preserving existing global package $Package" 0 "path=$packageDir"
+        return
+    }
+    Invoke-Step -Phase 'extras' -Action { npm install -g $Package }
+    Verify-ExtrasGlobalPackage -Package $Package
+    $packageDir = Join-Path $script:SetupAiExtrasNpmRoot ($Package.Replace('/', '\'))
+    if (-not (Test-UninstallPathInHome -Target $packageDir)) {
+        Write-Log WARN 'extras' 'package_ownership_unavailable' "Global package is outside HOME; it will not be removed by setup-ai" 0 "path=$packageDir"
+        return
+    }
+    $marker = Join-Path $packageDir '.setup-ai-owned'
+    if (Test-Path -LiteralPath $marker) { throw "Preserving existing global package ownership marker ($marker)" }
+    $expected = "setup-ai extras npm-global $Package"
+    Set-Content -LiteralPath $marker -Value $expected -NoNewline -Encoding utf8
+    if ((Get-Content -Raw -LiteralPath $marker) -cne $expected) { throw "Could not verify global package ownership marker ($marker)" }
+}
+
+function Install-ExtrasCliAnything {
+    $ref = '34f519533bc175d2fe287ab8316b0dd99bb9cc43'
+    $repo = Join-Path ([IO.Path]::GetTempPath()) ("setup-ai-cli-anything-" + [guid]::NewGuid().ToString('N'))
+    $source = Join-Path $repo '.pi-extension\cli-anything'
+    $target = Join-Path $PiExtDir 'cli-anything'
+    $expected = "setup-ai extras CLI-Anything $ref"
+    try {
+        Invoke-Step -Phase 'extras' -Action { git clone --filter=blob:none --depth 1 --no-checkout https://github.com/HKUDS/CLI-Anything.git $repo }
+        Invoke-Step -Phase 'extras' -Action { git -C $repo fetch --depth 1 origin $ref }
+        Invoke-Step -Phase 'extras' -Action { git -C $repo checkout --detach $ref }
+        $script:SetupAiCliAnythingRevision = ''
+        Invoke-Step -Phase 'extras' -Verify -Action { $script:SetupAiCliAnythingRevision = (git -C $repo rev-parse HEAD).Trim() }
+        if ($script:SetupAiCliAnythingRevision -cne $ref) { throw "CLI-Anything revision mismatch ($script:SetupAiCliAnythingRevision)" }
+        if (-not (Test-Path -LiteralPath $source -PathType Container)) { throw "Pinned Pi extension assets are missing ($source)" }
+        if (Test-Path -LiteralPath $target) {
+            $item = Get-Item -Force -LiteralPath $target
+            if ($item.LinkType -or -not $item.PSIsContainer -or -not (Test-DirectoryContentEqual $source $target)) { throw "Preserving unverified CLI-Anything directory ($target)" }
+            return
+        }
+        New-Item -ItemType Directory -Force -Path $PiExtDir | Out-Null
+        Invoke-Step -Phase 'extras' -Action { Copy-Item -LiteralPath $source -Destination $target -Recurse }
+        if (-not (Test-DirectoryContentEqual $source $target)) { throw "Copied Pi extension assets differ from pinned source ($target)" }
+        Set-Content -LiteralPath (Join-Path $target '.setup-ai-owned') -Value $expected -NoNewline -Encoding utf8
+        if ((Get-Content -Raw -LiteralPath (Join-Path $target '.setup-ai-owned')) -cne $expected) { throw "Could not verify CLI-Anything ownership marker ($target)" }
+    } finally {
+        if (Test-Path -LiteralPath $repo) { Remove-Item -LiteralPath $repo -Recurse -Force -ErrorAction Stop }
+    }
+}
+
+function Mod-Extras {
+    Write-Log INFO 'extras' 'start' 'Optional global skills and tooling'
+    foreach ($entry in @(
+        @{ Source = 'Leonxlnx/taste-skill'; Skill = 'design-taste-frontend' },
+        @{ Source = 'blader/humanizer'; Skill = 'humanizer' },
+        @{ Source = 'heroui-inc/heroui'; Skill = 'heroui-react' }
+    )) {
+        Install-ExtrasSkill -Source $entry.Source -Skill $entry.Skill
+        Link-ExtrasSkill -Skill $entry.Skill
+    }
+    Invoke-Step -Phase 'extras' -Action { "" | npx --yes hyperframes skills update }
+    Invoke-Step -Phase 'extras' -Action { npx --yes impeccable install -y --providers=claude,codex,opencode,gemini,antigravity,pi --scope=global --no-hooks }
+    # Read back the exact skill files both installers report writing (impeccable puts
+    # codex in ~/.agents and antigravity in ~/.gemini/config, and always writes Pi skills
+    # to ~/.pi/agent: impeccable 4.1.0 ignores PI_CODING_AGENT_DIR).
+    foreach ($artifact in @('.agents\skills\hyperframes', '.claude\skills\hyperframes', '.claude\skills\impeccable', '.agents\skills\impeccable',
+        '.config\opencode\skills\impeccable', '.gemini\skills\impeccable', '.gemini\config\skills\impeccable', '.pi\agent\skills\impeccable')) {
+        $skillFile = Join-Path (Join-Path $HOME $artifact) 'SKILL.md'
+        if (-not (Test-Path -LiteralPath $skillFile -PathType Leaf)) { throw "Installer reported success but the skill file is missing ($skillFile)" }
+    }
+    Install-ExtrasGlobalPackage -Package 'typescript-express-starter'
+    Install-ExtrasGlobalPackage -Package '@alibaba-group/open-code-review'
+    Install-ExtrasCliAnything
+}
+
 function Mod-Cockpit {
     Write-Log INFO "cockpit" "start" "cockpit-tools (GUI)"
     Write-Log INFO "cockpit" "license_notice" "cockpit-tools is a desktop GUI app under CC BY-NC-SA 4.0"
@@ -2398,6 +2593,7 @@ $ModuleFn = @{
     'gentle-ai' = ${function:Mod-GentleAi}
     'codex' = ${function:Mod-Codex}; 'antigravity' = ${function:Mod-Antigravity}
     'opencode' = ${function:Mod-Opencode}; 'cockpit' = ${function:Mod-Cockpit}; 'rotator' = ${function:Mod-Rotator}
+    'extras' = ${function:Mod-Extras}
 }
 
 # ==============================================================================
@@ -2411,6 +2607,7 @@ function Show-List {
         "{0,-10} {1,-14} {2}" -f "[$tag]", $m, $ModuleDesc[$m] | Write-Host
     }
     Write-Host "`nUse: -Only csv | -All | -Verbose | (default = core)"
+    Write-Host "Lifecycle: -DryRun | -Uninstall [-Yes] [-Purge] [-Only <csv>]"
 }
 
 function Show-Help {
@@ -2426,29 +2623,326 @@ function Show-Help {
 }
 
 function Resolve-Selection {
+    $script:UninstallIncludeShell = $false
     $requested = @()
     if ($All) {
         $requested = $ModuleOrder
+        if ($Uninstall) { $script:UninstallIncludeShell = $true }
     } elseif ($OnlySpecified) {
         if ([string]::IsNullOrWhiteSpace($Only)) {
-            Write-Log ERROR "selection" "invalid_only" "-Only requires a non-empty comma-separated module list." 2
+            if ($DryRun -or $Uninstall) { [Console]::Error.WriteLine('-Only requires a non-empty comma-separated module list.') }
+            else { Write-Log ERROR "selection" "invalid_only" "-Only requires a non-empty comma-separated module list." 2 }
             exit 2
         }
         foreach ($r in ($Only -split ',')) {
             $r = $r.Trim()
             if (-not $r) { continue }
-            if (-not $ModuleDesc.Contains($r)) { Write-Log ERROR "selection" "invalid_only" "Unknown module: $r" 2; exit 2 }
+            if ($Uninstall -and $r -eq 'shell') { $script:UninstallIncludeShell = $true; continue }
+            if (-not $ModuleDesc.Contains($r)) {
+                if ($DryRun -or $Uninstall) { [Console]::Error.WriteLine("Unknown module: $r") }
+                else { Write-Log ERROR "selection" "invalid_only" "Unknown module: $r" 2 }
+                exit 2
+            }
             $requested += $r
         }
-        if ($requested.Count -eq 0) {
-            Write-Log ERROR "selection" "invalid_only" "-Only requires a non-empty comma-separated module list." 2
+        if ($requested.Count -eq 0 -and -not $script:UninstallIncludeShell) {
+            if ($DryRun -or $Uninstall) { [Console]::Error.WriteLine('-Only requires a non-empty comma-separated module list.') }
+            else { Write-Log ERROR "selection" "invalid_only" "-Only requires a non-empty comma-separated module list." 2 }
             exit 2
         }
+    } elseif ($Uninstall) {
+        $requested = $ModuleOrder
+        $script:UninstallIncludeShell = $true
     } else {
         $requested = $ModuleOrder | Where-Object { -not $ModuleOptional.ContainsKey($_) }
     }
     # Order by ModuleOrder so dependencies run first.
     return $ModuleOrder | Where-Object { $requested -contains $_ }
+}
+
+function Test-UninstallPathInHome {
+    param([string]$Target)
+    try {
+        $separators = [char[]]@([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
+        $homePath = [IO.Path]::GetFullPath($HOME).TrimEnd($separators)
+        $targetPath = [IO.Path]::GetFullPath($Target).TrimEnd($separators)
+        if (-not $homePath) { return $false }
+        $homeItem = Get-Item -Force -LiteralPath $homePath -ErrorAction Stop
+        if (-not $homeItem.PSIsContainer -or ($homeItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
+        $inside = $targetPath -ieq $homePath
+        foreach ($separator in @([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)) {
+            if ($targetPath.StartsWith(($homePath + $separator), [StringComparison]::OrdinalIgnoreCase)) { $inside = $true }
+        }
+        if (-not $inside) { return $false }
+        $relative = $targetPath.Substring($homePath.Length).TrimStart($separators)
+        $cursor = $homePath
+        foreach ($part in ($relative -split '[\\/]')) {
+            if (-not $part) { continue }
+            $cursor = Join-Path $cursor $part
+            if (Test-Path -LiteralPath $cursor) {
+                $item = Get-Item -Force -LiteralPath $cursor -ErrorAction Stop
+                if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $false }
+            }
+        }
+        return $true
+    } catch {
+        return $false
+    }
+}
+
+function Test-UninstallTreeWithoutReparsePoints {
+    param([string]$Target)
+    try {
+        $item = Get-Item -Force -LiteralPath $Target -ErrorAction Stop
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $false }
+        foreach ($child in Get-ChildItem -LiteralPath $Target -Recurse -Force -ErrorAction Stop) {
+            if ($child.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $false }
+        }
+        return $true
+    } catch {
+        return $false
+    }
+}
+
+function Get-UninstallNpmPackagePath {
+    param([string]$Package)
+    if (-not (Test-Cmd npm)) { return $null }
+    try {
+        $root = (& npm root -g 2>$null | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0 -or -not $root) { return $null }
+        return Join-Path $root ($Package.Replace([char]'/', [IO.Path]::DirectorySeparatorChar))
+    } catch {
+        return $null
+    }
+}
+
+function Get-UninstallCatalog {
+    $skillRoot = Join-Path $HOME '.agents\skills'
+    $markerRoot = Join-Path $skillRoot '.setup-ai-extras'
+    $aimemPrefix = if ($env:AIMEM_PREFIX) { $env:AIMEM_PREFIX.Trim() } else { Join-Path $HOME '.local' }
+    $catalog = @(
+        [pscustomobject]@{ Module = 'extras'; Kind = 'npm-global'; Target = 'typescript-express-starter'; Expected = 'setup-ai extras npm-global typescript-express-starter'; Marker = ''; Destructive = $false }
+        [pscustomobject]@{ Module = 'extras'; Kind = 'npm-global'; Target = '@alibaba-group/open-code-review'; Expected = 'setup-ai extras npm-global @alibaba-group/open-code-review'; Marker = ''; Destructive = $false }
+        [pscustomobject]@{ Module = 'extras'; Kind = 'owned-skill'; Target = (Join-Path $skillRoot 'design-taste-frontend'); Expected = 'setup-ai extras Leonxlnx/taste-skill design-taste-frontend'; Marker = (Join-Path $markerRoot 'design-taste-frontend'); Destructive = $true }
+        [pscustomobject]@{ Module = 'extras'; Kind = 'owned-skill'; Target = (Join-Path $skillRoot 'humanizer'); Expected = 'setup-ai extras blader/humanizer humanizer'; Marker = (Join-Path $markerRoot 'humanizer'); Destructive = $true }
+        [pscustomobject]@{ Module = 'extras'; Kind = 'owned-skill'; Target = (Join-Path $skillRoot 'heroui-react'); Expected = 'setup-ai extras heroui-inc/heroui heroui-react'; Marker = (Join-Path $markerRoot 'heroui-react'); Destructive = $true }
+        [pscustomobject]@{ Module = 'extras'; Kind = 'owned-path'; Target = (Join-Path $PiExtDir 'cli-anything'); Expected = 'setup-ai extras CLI-Anything 34f519533bc175d2fe287ab8316b0dd99bb9cc43'; Marker = ''; Destructive = $true }
+        [pscustomobject]@{ Module = 'ai-memory'; Kind = 'module-path'; Target = (Join-Path $aimemPrefix 'bin\aimem'); Expected = ''; Marker = ''; Destructive = $false }
+        [pscustomobject]@{ Module = 'ai-memory'; Kind = 'module-path'; Target = (Join-Path $aimemPrefix 'bin\aimem.cmd'); Expected = ''; Marker = ''; Destructive = $false }
+        [pscustomobject]@{ Module = 'ai-memory'; Kind = 'module-path'; Target = (Join-Path $aimemPrefix 'share\ai-memory-kit'); Expected = ''; Marker = ''; Destructive = $false }
+    )
+    foreach ($skill in @('design-taste-frontend', 'humanizer', 'heroui-react')) {
+        foreach ($root in @((Join-Path $HOME '.claude\skills'), (Join-Path $HOME '.codex\skills'), (Join-Path $HOME '.config\opencode\skills'), (Join-Path $HOME '.gemini\skills'), (Join-Path $HOME '.gemini\antigravity-cli\skills'))) {
+            $catalog += [pscustomobject]@{ Module = 'extras'; Kind = 'owned-link'; Target = (Join-Path $root $skill); Expected = (Join-Path $skillRoot $skill); Marker = ''; Destructive = $false }
+        }
+    }
+    $notCovered = @{
+        'base' = 'winget system packages and Visual Studio Build Tools have no setup-ai ownership marker.'
+        'node' = 'winget Node.js and globally installed npm are package-manager owned, not marker owned.'
+        'bun' = 'The vendor-managed Bun installation has no setup-ai ownership marker.'
+        'pi' = 'The vendor CLI, Pi settings, auth, sessions, managed npm roots, and other extensions are preserved.'
+        'dotenv' = 'The dotenv setup is Linux-only; no Windows dotenv payload is installed.'
+        'ai-memory' = 'Only the exact aimem launchers and ai-memory-kit share directory under AIMEM_PREFIX are removed; other prefix files are left in place.'
+        'lazyvim' = 'Neovim is winget-owned and the user Neovim configuration is preserved.'
+        'pi-packages' = 'Pi package registrations and package artifacts have no setup-ai ownership marker.'
+        'go' = 'The winget-managed Go installation has no setup-ai ownership marker.'
+        'ee' = 'Engineering Excellence skill copies have no per-target setup-ai ownership proof.'
+        'skills' = 'Upstream skill copies and setup-ai-created skill junctions have no removable ownership proof.'
+        'pi-workflows' = 'Pi package registrations and workflow package roots have no setup-ai ownership marker.'
+        'herdr' = 'The vendor-managed Herdr installation has no setup-ai ownership marker.'
+        'claude-code' = 'The vendor CLI and Claude authentication/configuration are preserved.'
+        'codex' = 'The vendor-managed Codex CLI and user configuration are preserved.'
+        'antigravity' = 'The vendor-managed Antigravity CLI and user configuration are preserved.'
+        'opencode' = 'The vendor/npm CLI and user OPENCODE_PI_BIN environment setting are preserved.'
+        'gentle-ai' = 'Gentle AI MCP/configuration effects, Pi registrations, and user environment settings are not removed.'
+        'cockpit' = 'The winget-installed Cockpit application is package-manager owned.'
+        'rotator' = 'Rotator data, scheduled tasks, and running processes are never inspected or changed.'
+        'extras' = 'HyperFrames skill updates, Impeccable files, and Gentle AI MCP/configuration effects are not removed.'
+        'shell' = 'Shell profile and user environment changes are not removed without an exact setup-ai ownership marker.'
+    }
+    foreach ($module in $ModuleOrder) {
+        $catalog += [pscustomobject]@{ Module = $module; Kind = 'not-covered'; Target = $notCovered[$module]; Expected = ''; Marker = ''; Destructive = $false }
+    }
+    $catalog += [pscustomobject]@{ Module = 'shell'; Kind = 'not-covered'; Target = $notCovered['shell']; Expected = ''; Marker = ''; Destructive = $false }
+    return $catalog
+}
+
+function Test-UninstallItemPresent {
+    param($Item)
+    $path = if ($Item.Kind -eq 'npm-global') { Get-UninstallNpmPackagePath -Package $Item.Target } else { $Item.Target }
+    # Get-Item also sees an extras link whose canonical skill was removed earlier in this run.
+    if ($Item.Kind -eq 'owned-link') { return [bool]($path -and (Get-Item -Force -LiteralPath $path -ErrorAction SilentlyContinue)) }
+    return [bool]($path -and (Test-Path -LiteralPath $path))
+}
+
+function Test-UninstallItemOwned {
+    param($Item)
+    $path = if ($Item.Kind -eq 'npm-global') { Get-UninstallNpmPackagePath -Package $Item.Target } else { $Item.Target }
+    if (-not $path) { return $false }
+    if ($Item.Kind -eq 'owned-link') {
+        try {
+            $link = Get-Item -Force -LiteralPath $path
+            if (-not $link.LinkType -or -not (Test-UninstallPathInHome -Target (Split-Path -Parent $path))) { return $false }
+            $linkTarget = [IO.Path]::GetFullPath([string]@($link.Target)[0]).TrimEnd([char[]]@('\','/'))
+            $expectedTarget = [IO.Path]::GetFullPath($Item.Expected).TrimEnd([char[]]@('\','/'))
+            return $linkTarget -ieq $expectedTarget -and (Test-UninstallPathInHome -Target $Item.Expected)
+        } catch {
+            return $false
+        }
+    }
+    if (-not (Test-UninstallPathInHome -Target $path)) { return $false }
+    if ($Item.Kind -eq 'module-path') {
+        return Test-UninstallTreeWithoutReparsePoints -Target $path
+    }
+    if ($Item.Kind -eq 'npm-global') {
+        if (-not (Test-UninstallTreeWithoutReparsePoints -Target $path)) { return $false }
+        $packageJson = Join-Path $path 'package.json'
+        $marker = Join-Path $path '.setup-ai-owned'
+        if (-not (Test-Path -LiteralPath $packageJson -PathType Leaf) -or -not (Test-Path -LiteralPath $marker -PathType Leaf)) { return $false }
+        try {
+            $packageItem = Get-Item -Force -LiteralPath $packageJson
+            $markerItem = Get-Item -Force -LiteralPath $marker
+            if (($packageItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -or ($markerItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
+            return ((Get-Content -Raw -LiteralPath $packageJson | ConvertFrom-Json).name -ceq $Item.Target) -and
+                ((Get-Content -Raw -LiteralPath $marker) -ceq $Item.Expected)
+        } catch {
+            return $false
+        }
+    }
+    if (-not (Test-UninstallTreeWithoutReparsePoints -Target $path)) { return $false }
+    $marker = if ($Item.Kind -eq 'owned-skill') { $Item.Marker } else { Join-Path $path '.setup-ai-owned' }
+    if (-not (Test-UninstallPathInHome -Target $marker) -or -not (Test-Path -LiteralPath $marker -PathType Leaf)) { return $false }
+    try {
+        $markerItem = Get-Item -Force -LiteralPath $marker
+        return -not ($markerItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+            ((Get-Content -Raw -LiteralPath $marker) -ceq $Item.Expected)
+    } catch {
+        return $false
+    }
+}
+
+function Remove-UninstallItem {
+    param($Item)
+    switch ($Item.Kind) {
+        'npm-global' {
+            & npm uninstall -g $Item.Target
+            if ($LASTEXITCODE -ne 0) { throw "npm uninstall exited with code $LASTEXITCODE" }
+        }
+        'owned-skill' {
+            Remove-Item -LiteralPath $Item.Target -Recurse -Force -ErrorAction Stop
+            Remove-Item -LiteralPath $Item.Marker -Force -ErrorAction Stop
+        }
+        'owned-path' { Remove-Item -LiteralPath $Item.Target -Recurse -Force -ErrorAction Stop }
+        'module-path' { Remove-Item -LiteralPath $Item.Target -Recurse -Force -ErrorAction Stop }
+        'owned-link' { Remove-Item -LiteralPath $Item.Target -Force -ErrorAction Stop }
+    }
+}
+
+function Test-UninstallItemSelected {
+    param($Item, [string[]]$Selected)
+    return ($Item.Module -eq 'shell' -and $script:UninstallIncludeShell) -or ($Selected -contains $Item.Module)
+}
+
+function Write-UninstallInventory {
+    param($Catalog, [string[]]$Selected)
+    Write-Host "`nUninstall inventory:"
+    Write-Host ('{0,-18} {1,-18} {2,-48} {3}' -f 'module', 'kind', 'item', 'destructive')
+    foreach ($item in $Catalog) {
+        if (-not (Test-UninstallItemSelected -Item $item -Selected $Selected)) { continue }
+        $destructive = if ($item.Destructive) { 'yes' } else { 'no' }
+        Write-Host ('{0,-18} {1,-18} {2,-48} {3}' -f $item.Module, $item.Kind, $item.Target, $destructive)
+    }
+}
+
+function Write-UninstallNotCovered {
+    param([string[]]$Additional = @())
+    Write-Host "`nDeclared NOT covered (left in place):"
+    Write-Host '  - Only exact setup-ai-owned targets under HOME without reparse points are eligible for removal.'
+    Write-Host '  - Pi settings, auth, sessions, managed npm roots, and extensions are preserved except the exact marked CLI-Anything target.'
+    Write-Host '  - HyperFrames skill updates and Gentle AI MCP/configuration effects are not removed.'
+    Write-Host '  - Rotator data, scheduled tasks, and running processes are never inspected or changed.'
+    foreach ($entry in $Additional) { Write-Host "  - $entry" }
+}
+
+function Invoke-Uninstall {
+    param([string[]]$Selected)
+    $catalog = @(Get-UninstallCatalog)
+    Write-UninstallInventory -Catalog $catalog -Selected $Selected
+    Write-UninstallNotCovered
+    if (-not $DryRun -and -not $Yes) {
+        Write-Host "`nRemoval needs -Yes. Destructive entries additionally need -Purge."
+        return 2
+    }
+
+    $additionalNotCovered = @()
+    $failed = $false
+    foreach ($item in $catalog) {
+        if (-not (Test-UninstallItemSelected -Item $item -Selected $Selected)) { continue }
+        if ($item.Kind -eq 'not-covered') { continue }
+        if (-not (Test-UninstallItemPresent -Item $item)) {
+            if ($item.Kind -eq 'npm-global' -and -not (Test-Cmd npm)) {
+                $additionalNotCovered += "Could not inspect global package $($item.Target) because npm is unavailable."
+            } else {
+                Write-Host "skipped (not present): $($item.Target)"
+            }
+            continue
+        }
+        if (-not (Test-UninstallItemOwned -Item $item)) {
+            Write-Host "skipped (setup-ai ownership or path containment not verified): $($item.Target)"
+            $additionalNotCovered += "$($item.Target): exact setup-ai marker/identity or safe home containment could not be proven."
+            continue
+        }
+        if ($item.Destructive -and -not $Purge) {
+            Write-Host "skipped (destructive, needs -Purge): $($item.Target)"
+            continue
+        }
+        if ($DryRun) {
+            Write-Host "would remove: $($item.Target)"
+            continue
+        }
+        try {
+            Remove-UninstallItem -Item $item
+            Write-Host "removed: $($item.Target)"
+        } catch {
+            [Console]::Error.WriteLine("ERROR: could not remove $($item.Target): $($_.Exception.Message)")
+            $failed = $true
+        }
+    }
+    if ($additionalNotCovered.Count -gt 0) { Write-UninstallNotCovered -Additional $additionalNotCovered }
+    if ($failed) { return 1 }
+    return 0
+}
+
+function Show-DryRunPlan {
+    param([string[]]$Selected)
+    $plans = @{
+        'base' = 'install Windows system packages through winget, including Visual Studio C++ Build Tools'
+        'node' = 'install or upgrade Node.js 22 with winget, upgrade npm, and refresh this process PATH'
+        'bun' = 'run the official Bun PowerShell installer when Bun is missing'
+        'pi' = 'create Pi extension, skill, and managed npm roots; configure npm; install the Pi CLI when missing'
+        'dotenv' = 'skip because dotenv setup is Linux-only'
+        'ai-memory' = 'download and run the pinned installer for aimem and its templates under AIMEM_PREFIX'
+        'lazyvim' = 'install Neovim when missing; if no user config exists, clone and sync the LazyVim starter'
+        'pi-packages' = 'read the Pi package manifest and install its entries into Pi'
+        'go' = 'install the Go toolchain through winget when missing'
+        'ee' = 'install Engineering Excellence globally for detected agent harnesses'
+        'skills' = 'install the upstream skill set globally for detected agent harnesses'
+        'pi-workflows' = 'configure Pi npm roots, install the workflow package, and update Pi package registration'
+        'herdr' = 'run the official Herdr installer when Herdr is missing'
+        'claude-code' = 'run the official Claude installer or npm fallback, then verify the CLI'
+        'codex' = 'run the official Codex installer when Codex is missing'
+        'antigravity' = 'run the official Antigravity CLI installer when agy is missing'
+        'opencode' = 'install or repair the OpenCode CLI and set OPENCODE_PI_BIN when required'
+        'gentle-ai' = 'install Gentle AI when missing, configure agent/MCP integrations, register Pi adapters, and remove a stale setup-ai quiet-tools setting if present'
+        'cockpit' = 'resolve and download the Cockpit MSI, then install it'
+        'rotator' = 'install the CLI, register its scheduled task, and start the gateway if it is down'
+        'extras' = 'stage design-taste-frontend, humanizer, and heroui-react safely, install them to ~/.agents/skills, and link them to Pi/Claude/Codex/OpenCode/Gemini/Antigravity; update HyperFrames skills; install Impeccable globally with hooks disabled; install typescript-express-starter and @alibaba-group/open-code-review globally; copy pinned CLI-Anything assets into the Pi extension directory'
+    }
+    Write-Host ("Dry-run installation plan: {0} module(s)" -f $Selected.Count)
+    Write-Host 'Planned operations (state-dependent actions are UNVERIFIED/PARTIAL):'
+    foreach ($module in $Selected) { Write-Host ("  {0}: {1}" -f $module, $plans[$module]) }
+    Write-Host 'No state-dependent actions were checked; their effects remain UNVERIFIED/PARTIAL.'
+    Write-Host 'No installations were run or verified; no files, environment, registry, tasks, or processes were changed.'
 }
 
 function Invoke-QualityGates {
@@ -2528,8 +3022,30 @@ function Invoke-QualityGates {
 # Main
 # ==============================================================================
 
+if ($Purge -and -not $Uninstall) {
+    [Console]::Error.WriteLine('-Purge is only valid with -Uninstall.')
+    exit 2
+}
+if ($DryRun -or $Uninstall) {
+    $selected = @(Resolve-Selection)
+    if ($Uninstall) { exit (Invoke-Uninstall -Selected $selected) }
+    Show-DryRunPlan -Selected $selected
+    exit 0
+}
+
+$script:VerboseOutput = ($VerbosePreference -eq 'Continue' -or $env:VERBOSE -eq '1')
+if ($script:VerboseOutput) { $env:DEBUG = '1' }
+try {
+    [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+    $OutputEncoding = [System.Text.Encoding]::UTF8
+    if (Get-Command chcp -ErrorAction SilentlyContinue) { chcp 65001 | Out-Null }
+} catch {
+    Write-Warning "Could not set UTF-8 console encoding: $($_.Exception.Message)"
+}
+New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 New-Item -ItemType File -Force -Path $HumanLog | Out-Null
 New-Item -ItemType File -Force -Path $JsonlLog | Out-Null
+$script:OutputInitialized = $true
 
 if ($Help) { Show-Help; exit 0 }
 if ($List) { Show-List; exit 0 }
