@@ -434,6 +434,28 @@ check_ai_memory_uninstall_owned_paths() {
         && grep -Fqx 'keep this unrelated neighbor' "${neighbor}"
 }
 
+check_extras_skill_links_uninstall() {
+    local uninstall_home="${TEST_DIR}/extras-links-home"
+    local canonical="${uninstall_home}/.agents/skills/humanizer"
+    local owned_link="${uninstall_home}/.claude/skills/humanizer"
+    local foreign_link="${uninstall_home}/.codex/skills/humanizer"
+    local log_file="${TEST_DIR}/extras-links-uninstall.log"
+    local rc=0
+
+    mkdir -p "${canonical}" "${uninstall_home}/.agents/skills/.setup-ai-extras" \
+        "${uninstall_home}/.claude/skills" "${uninstall_home}/.codex/skills" "${uninstall_home}/foreign"
+    printf '%s\n' fixture > "${canonical}/SKILL.md"
+    printf '%s\n' 'setup-ai extras blader/humanizer humanizer' > "${uninstall_home}/.agents/skills/.setup-ai-extras/humanizer"
+    ln -s "${canonical}" "${owned_link}"
+    ln -s "${uninstall_home}/foreign" "${foreign_link}"
+    HOME="${uninstall_home}" PI_CODING_AGENT_DIR="${uninstall_home}/.pi/agent" \
+        bash "${SETUP_AI_SH}" --uninstall --yes --purge --only extras > "${log_file}" 2>&1 || rc=$?
+
+    [[ "${rc}" -eq 0 ]] \
+        && [[ ! -e "${canonical}" && ! -L "${owned_link}" ]] \
+        && [[ -L "${foreign_link}" && -d "${uninstall_home}/foreign" ]]
+}
+
 check "Bash module calls startup verification after repair and propagates failure" check_bash_wiring
 check "Both installers resolve PI_CODING_AGENT_DIR" check_effective_agent_dir
 check "PowerShell calls startup verification after repair and throws on failure" check_powershell_wiring
@@ -449,6 +471,7 @@ check "Failed pi startup logs the first diagnostic, log path, and settings path"
 check "Startup timeout returns 124 within the bounded window" check_startup_timeout
 check "Missing pi is skipped with INFO" check_startup_skip
 check "ai-memory uninstall removes only its owned paths" check_ai_memory_uninstall_owned_paths
+check "extras uninstall removes only links to its canonical skills" check_extras_skill_links_uninstall
 
 if (( failures > 0 )); then
     printf '%d acceptance check(s) failed\n' "${failures}" >&2
