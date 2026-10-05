@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Added the opt-in `extras` module for globally linked design skills, provider-aware Impeccable without project-local hooks, HyperFrames skills, the TypeScript Express starter, Alibaba Open Code Review, and a pinned CLI-Anything Pi extension. Existing conflicting skill and extension paths are preserved; owned destructive paths require `--purge`.
+
 ### Changed
 
 - JSONL records now use compact keys and structured failure metadata. This is a breaking change for consumers of the old field names ([#81](https://github.com/darkrei08/setup-ai/issues/81)).
