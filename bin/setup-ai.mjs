@@ -52,6 +52,7 @@ const MODULES = [
   { name: "gentle-ai",    core: true,  desc: "gentle-ai / gga ecosystem configurator (per-agent select + MCP) + gentle-pi" },
   { name: "cockpit",      core: false, desc: "cockpit-tools desktop GUI app (optional, CC BY-NC-SA)" },
   { name: "rotator",      core: false, desc: "tuxevil-rotator multi-account Gemini/Antigravity gateway (installed and started in the background; optional, opt-in)" },
+  { name: "extras",       core: false, desc: "Global design skills, UI tooling, HyperFrames skills, TypeScript starter, Open Code Review, and pinned CLI-Anything Pi extension (optional)" },
 ];
 
 // dotenv is Linux-only; drop it from the Windows menu.
@@ -241,34 +242,25 @@ async function main() {
   }
 
   const unattended = has("--yes") || has("-y") || has("--verbose") || has("-v");
+  const hasOnly = argv.some((arg) => arg === "--only" || arg.startsWith("--only="));
+  const only = getVal("--only");
+  if (hasOnly && (!only || !only.trim())) {
+    console.error("--only requires a non-empty comma-separated module list.");
+    process.exitCode = 2;
+    return;
+  }
   if (has("--uninstall")) {
     const uninstallArgs = [isWin ? "-Uninstall" : "--uninstall"];
-    const hasOnly = argv.some((arg) => arg === "--only" || arg.startsWith("--only="));
-    const only = getVal("--only");
-    if (hasOnly && (!only || !only.trim())) {
-      console.error("--only requires a non-empty comma-separated module list.");
-      process.exitCode = 2;
-      return;
-    }
     if (only) uninstallArgs.push(isWin ? "-Only" : "--only", only);
     if (has("--yes") || has("-y")) uninstallArgs.push(isWin ? "-Yes" : "--yes");
-    if (has("--purge") && !isWin) uninstallArgs.push("--purge");
+    if (has("--purge")) uninstallArgs.push(isWin ? "-Purge" : "--purge");
     if (has("--dry-run")) uninstallArgs.push(isWin ? "-DryRun" : "--dry-run");
     if (has("--verbose") || has("-v")) uninstallArgs.push(isWin ? "-Verbose" : "--verbose");
     return runScript(uninstallArgs);
   }
   if (has("--all")) return runScript(toScriptArgs("all", undefined, unattended));
 
-  const hasOnly = argv.some((arg) => arg === "--only" || arg.startsWith("--only="));
-  if (hasOnly) {
-    const only = getVal("--only");
-    if (!only || !only.trim()) {
-      console.error("--only requires a non-empty comma-separated module list.");
-      process.exitCode = 2;
-      return;
-    }
-    return runScript(toScriptArgs("only", only, unattended));
-  }
+  if (hasOnly) return runScript(toScriptArgs("only", only, unattended));
 
   // --verbose asks for output, not for a menu: it runs the core set unattended.
   if (has("--yes") || has("-y") || has("--verbose") || has("-v")) return runScript(toScriptArgs("yes"));

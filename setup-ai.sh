@@ -782,7 +782,7 @@ EOF
 # unsupported" when a runtime it targets is still absent.
 # ==============================================================================
 
-MODULE_ORDER=(base node bun pi dotenv ai-memory lazyvim pi-packages go ee skills pi-workflows herdr claude-code codex antigravity opencode gentle-ai cockpit rotator)
+MODULE_ORDER=(base node bun pi dotenv ai-memory lazyvim pi-packages go ee skills pi-workflows herdr claude-code codex antigravity opencode gentle-ai cockpit rotator extras)
 
 module_desc() {
     case "$1" in
@@ -806,12 +806,13 @@ module_desc() {
         opencode) printf '%s\n' "opencode agent CLI (opencode-ai)" ;;
         cockpit) printf '%s\n' "cockpit-tools desktop GUI app (optional, CC BY-NC-SA)" ;;
         rotator) printf '%s\n' "tuxevil-rotator multi-account Gemini/Antigravity gateway (installed and started in the background; optional, opt-in)" ;;
+        extras) printf '%s\n' "Global design skills, UI tooling, HyperFrames skills, TypeScript starter, Open Code Review, and pinned CLI-Anything Pi extension (optional)" ;;
         *) return 1 ;;
     esac
 }
 
 module_is_optional() {
-    [[ "$1" == "cockpit" || "$1" == "rotator" ]]
+    [[ "$1" == "cockpit" || "$1" == "rotator" || "$1" == "extras" ]]
 }
 
 # ------------------------------------------------------------------------------
@@ -1282,6 +1283,34 @@ assert_pi_package_registered() {
     return 1
 }
 
+# Verify a workflow package root directly; require every managed root to match the
+# release selected by this module instead of trusting require.resolve's walk-up behavior.
+assert_workflow_package_version() {
+    local phase="$1" root="$2" expected="$3"
+    local pkg="${root}/node_modules/pi-extensible-workflows/package.json"
+    if (( DRY_RUN == 1 )); then
+        dry_run_note "${phase}" "verify ${pkg} has version ${expected}"
+        return 0
+    fi
+    if [[ ! -f "${pkg}" ]]; then
+        log_event "ERROR" "${phase}" "install_missing" \
+            "pi-extensible-workflows is missing from a managed npm root" 1 \
+            "expected_path=${pkg}"
+        return 1
+    fi
+    local installed
+    capture_cmd installed "${phase}" node -e \
+        'console.log(require(process.argv[1]).version)' "${pkg}"
+    if [[ "${installed}" != "${expected}" ]]; then
+        log_event "ERROR" "${phase}" "version_mismatch" \
+            "Managed workflow npm root has a different release" 1 \
+            "expected=${expected};actual=${installed};root=${root}"
+        return 1
+    fi
+    log_event "INFO" "${phase}" "module_verified" \
+        "Verified managed workflow npm root" 0 "root=${root};version=${installed}"
+}
+
 # Resolve the Pi package manifest. Order: explicit override, then the Pi config
 # repo (~/.pi/agent usually symlinks into a dotenv checkout), then a profile kept
 # next to the installer. Prints the chosen path, or returns 1 when none exists.
@@ -1361,13 +1390,14 @@ mod_base() {
 mod_ai_memory() {
     section "ai-memory"
     local aimem_bin="${AIMEM_PREFIX}/bin/aimem"
+    local aimem_templates="${AIMEM_PREFIX}/share/ai-memory-kit/templates"
     local installer="${TMP_DIR}/ai-memory-install.sh"
     if (( DRY_RUN == 1 )); then
         dry_run_note "ai-memory" "install ai-memory-kit ${AIMEM_REF} into ${AIMEM_PREFIX} and verify ${aimem_bin}"
         return 0
     fi
     local installed_version=""
-    if [[ -x "${aimem_bin}" ]] && capture_cmd installed_version "ai-memory" --optional "${aimem_bin}" version && [[ "${installed_version}" == "aimem ${AIMEM_VERSION}" ]]; then
+    if [[ -x "${aimem_bin}" ]] && capture_cmd installed_version "ai-memory" --optional "${aimem_bin}" version && [[ "${installed_version}" == "aimem ${AIMEM_VERSION}" ]] && [[ -d "${aimem_templates}" ]]; then
         log_event "INFO" "ai-memory" "cli_verified" "Verified ai-memory-kit CLI at its exact install path" 0 "version=${installed_version};path=${aimem_bin}"
         return 0
     fi
@@ -1379,6 +1409,10 @@ mod_ai_memory() {
         run_cmd "ai-memory" sed -i 's|/tar.gz/refs/heads/\$REF|/tar.gz/\$REF|g' "${installer}"
     fi
     run_cmd "ai-memory" env AIMEM_REF="${AIMEM_REF}" AIMEM_PREFIX="${AIMEM_PREFIX}" bash "${installer}" --no-skill
+    if [[ ! -d "${aimem_templates}" ]]; then
+        log_event "ERROR" "ai-memory" "templates_missing" "ai-memory-kit templates directory missing after installation" 1 "expected=${aimem_templates}"
+        return 1
+    fi
     if [[ ! -x "${aimem_bin}" ]]; then
         log_event "ERROR" "ai-memory" "install_missing" "aimem binary missing after installation" 1 "expected=${aimem_bin}"
         return 1
@@ -1748,7 +1782,7 @@ agent_skill_root() {
         claude-code) printf '%s\n' "${HOME}/.claude/skills" ;;
         gemini-cli)  printf '%s\n' "${HOME}/.gemini/skills" ;;
         cursor)      printf '%s\n' "${HOME}/.cursor/skills" ;;
-        antigravity) printf '%s\n' "${HOME}/.antigravity/skills" ;;
+        antigravity) printf '%s\n' "${HOME}/.gemini/antigravity-cli/skills" ;;
         codex)       printf '%s\n' "${HOME}/.codex/skills" ;;
         opencode)    printf '%s\n' "${HOME}/.config/opencode/skills" ;;
         *) return 1 ;;
@@ -1940,6 +1974,8 @@ mod_pi_workflows() {
             "version=${PI_WORKFLOW_VERSION}"
         return 1
     fi
+    assert_workflow_package_version "pi-workflows-pi" "${PI_NPM_DIR}" \
+        "${PI_WORKFLOW_VERSION}" || return 1
 
     if (( DRY_RUN == 1 )); then
         dry_run_note "pi-workflows" "${PI_EXTENSIONS_DIR}"
@@ -1956,26 +1992,11 @@ mod_pi_workflows() {
         "pi-extensible-workflows@${PI_WORKFLOW_VERSION}"
     (( DRY_RUN == 1 )) || popd >/dev/null
 
-    # Verify the version that actually landed in THIS directory by reading its
-    # local package.json directly. Do NOT use require.resolve here: it ascends
-    # the directory tree and can resolve a shadowing copy in an ancestor
-    # node_modules, producing a false version_mismatch.
-    local local_pkg="${PI_EXTENSIONS_DIR}/node_modules/pi-extensible-workflows/package.json"
-    if [[ ! -f "${local_pkg}" ]]; then
-        log_event "ERROR" "pi-workflows-node" "install_missing" "pi-extensible-workflows not installed in extensions dir" 1 \
-            "expected_path=${local_pkg}"
-        exit 1
-    fi
-    log_event "INFO" "pi-workflows-node" "module_resolved" "Installed in pi extensions dir" 0 "resolved=${local_pkg}"
-
-    local installed
-    capture_cmd installed "pi-workflows-node" node -e \
-        'console.log(require(process.argv[1]).version)' "${local_pkg}"
-    if [[ "${installed}" != "${PI_WORKFLOW_VERSION}" ]]; then
-        log_event "ERROR" "pi-workflows-node" "version_mismatch" "Installed version mismatch" 1 \
-            "expected=${PI_WORKFLOW_VERSION};actual=${installed}"
-        exit 1
-    fi
+    # Verify the version that actually landed in this root by reading its local
+    # package.json directly. Do not use require.resolve here: it ascends the tree
+    # and can resolve a shadowing copy from an ancestor node_modules.
+    assert_workflow_package_version "pi-workflows-node" "${PI_EXTENSIONS_DIR}" \
+        "${PI_WORKFLOW_VERSION}" || exit 1
 
     if [[ -d "${DOTENV_EXT_DIR}" ]]; then
         if (( DRY_RUN == 1 )); then
@@ -1992,24 +2013,8 @@ mod_pi_workflows() {
             "pi-extensible-workflows@${PI_WORKFLOW_VERSION}"
         (( DRY_RUN == 1 )) || popd >/dev/null
 
-        local dotenv_workflow_pkg="${DOTENV_EXT_DIR}/node_modules/pi-extensible-workflows/package.json"
-        if [[ ! -f "${dotenv_workflow_pkg}" ]]; then
-            log_event "ERROR" "dotenv-workflows" "install_missing" \
-                "pi-extensible-workflows not installed in dotenv extensions dir" 1 \
-                "expected_path=${dotenv_workflow_pkg}"
-            exit 1
-        fi
-        local dotenv_installed
-        capture_cmd dotenv_installed "dotenv-workflows" node -e \
-            'console.log(require(process.argv[1]).version)' "${dotenv_workflow_pkg}"
-        if [[ "${dotenv_installed}" != "${PI_WORKFLOW_VERSION}" ]]; then
-            log_event "ERROR" "dotenv-workflows" "version_mismatch" \
-                "Installed dotenv workflow version mismatch" 1 \
-                "expected=${PI_WORKFLOW_VERSION};actual=${dotenv_installed}"
-            exit 1
-        fi
-        log_event "INFO" "dotenv-workflows" "module_verified" \
-            "Verified installed dotenv workflow package" 0 "path=${dotenv_workflow_pkg}"
+        assert_workflow_package_version "dotenv-workflows" "${DOTENV_EXT_DIR}" \
+            "${PI_WORKFLOW_VERSION}" || exit 1
     fi
 
     # 2. Prove the artifact pi will load carries the transient-rename retry the published
@@ -3170,6 +3175,185 @@ start_rotator_gateway() {
     log_event "INFO" "rotator" "gateway_spawned" "tuxevil-rotator started in the background" 0 "log=${log_file}"
     return 0
 }
+
+install_extras_skill() {
+    local source="$1" skill="$2" stage_home="${TMP_DIR}/extras-${2}"
+    local staged="${stage_home}/.agents/skills/${skill}" canonical="${HOME}/.agents/skills"
+    local target="${canonical}/${skill}" marker_dir="${canonical}/.setup-ai-extras" marker_value
+    run_cmd "extras" mkdir -p "${stage_home}"
+    (
+        cd "${stage_home}"
+        run_cmd "extras" env HOME="${stage_home}" USERPROFILE="${stage_home}" \
+            npx --yes skills@latest add "${source}" --skill "${skill}" --agent codex --copy --yes </dev/null
+    )
+    [[ -f "${staged}/SKILL.md" ]] || { log_event ERROR extras skill_missing "Staged ${skill} has no SKILL.md" 1 "path=${staged}"; return 1; }
+    if [[ -L "${canonical}" || ( -e "${canonical}" && ! -d "${canonical}" ) ]]; then
+        log_event ERROR extras canonical_root_conflict "Preserving an unverified canonical skill root" 1 "path=${canonical}"
+        return 1
+    fi
+    run_cmd "extras" mkdir -p "${canonical}"
+    if [[ -e "${target}" || -L "${target}" ]]; then
+        if [[ ! -d "${target}" || -L "${target}" ]] || ! diff -qr "${staged}" "${target}" >/dev/null; then
+            log_event ERROR extras skill_conflict "Preserving existing conflicting skill" 1 "path=${target}"
+            return 1
+        fi
+        return 0
+    fi
+    if [[ -e "${marker_dir}" || -L "${marker_dir}" ]] && [[ ! -d "${marker_dir}" || -L "${marker_dir}" ]]; then
+        log_event ERROR extras skill_marker_conflict "Preserving an unverified ownership marker directory" 1 "path=${marker_dir}"
+        return 1
+    fi
+    if [[ -e "${marker_dir}/${skill}" || -L "${marker_dir}/${skill}" ]]; then
+        log_event ERROR extras skill_marker_conflict "Preserving an existing ownership marker" 1 "path=${marker_dir}/${skill}"
+        return 1
+    fi
+    run_cmd "extras" cp -R "${staged}" "${target}"
+    run_cmd "extras" mkdir -p "${marker_dir}"
+    marker_value="setup-ai extras ${source} ${skill}"
+    printf '%s\n' "${marker_value}" > "${marker_dir}/${skill}"
+    IFS= read -r source < "${marker_dir}/${skill}"
+    [[ "${source}" == "${marker_value}" ]] || { log_event ERROR extras skill_marker_unverified "Skill ownership marker could not be verified" 1 "path=${marker_dir}/${skill}"; return 1; }
+}
+
+link_extras_skill() {
+    local skill="$1" canonical="${HOME}/.agents/skills/${1}" linker="${DOTENV_DIR}/agents/link-skills.mjs"
+    local agent root target diff_rc
+    [[ -f "${canonical}/SKILL.md" ]] || { log_event ERROR extras skill_canonical_unverified "Canonical skill is missing" 1 "path=${canonical}"; return 1; }
+    if [[ -f "${linker}" ]]; then
+        run_cmd "extras" node "${linker}" --apply --skill "${skill}"
+    fi
+    for agent in claude-code codex opencode gemini-cli antigravity; do
+        root="$(agent_skill_root "${agent}")"
+        target="${root}/${skill}"
+        if [[ -L "${target}" ]]; then
+            [[ "$(readlink "${target}")" == "${canonical}" ]] || {
+                log_event ERROR extras skill_link_conflict "Preserving an existing skill link" 1 "path=${target}"; return 1;
+            }
+        elif [[ -e "${target}" ]]; then
+            if [[ ! -d "${target}" ]] || diff -qr "${canonical}" "${target}" >/dev/null; then
+                [[ -d "${target}" ]] || { log_event ERROR extras skill_link_conflict "Preserving an existing skill file" 1 "path=${target}"; return 1; }
+            else
+                diff_rc=$?
+                log_event ERROR extras skill_link_conflict "Preserving an existing conflicting skill copy" "${diff_rc}" "path=${target}"
+                return 1
+            fi
+        else
+            run_cmd "extras" mkdir -p "${root}"
+            run_cmd "extras" ln -s "${canonical}" "${target}"
+        fi
+        [[ -f "${target}/SKILL.md" ]] || { log_event ERROR extras skill_link_unverified "Skill is not reachable from the harness root" 1 "path=${target}"; return 1; }
+    done
+}
+
+install_cli_anything() {
+    local ref="34f519533bc175d2fe287ab8316b0dd99bb9cc43" repo="${TMP_DIR}/cli-anything"
+    local source target marker expected actual
+    target="${PI_EXTENSIONS_DIR}/cli-anything"
+    expected="setup-ai extras CLI-Anything ${ref}"
+    run_cmd "extras" git clone --filter=blob:none --depth 1 --no-checkout https://github.com/HKUDS/CLI-Anything.git "${repo}"
+    run_cmd "extras" git -C "${repo}" fetch --depth 1 origin "${ref}"
+    run_cmd "extras" git -C "${repo}" checkout --detach "${ref}"
+    capture_cmd actual "extras" git -C "${repo}" rev-parse HEAD
+    [[ "${actual}" == "${ref}" ]] || { log_event ERROR extras cli_anything_revision_mismatch "CLI-Anything revision did not match the pin" 1 "actual=${actual}"; return 1; }
+    source="${repo}/.pi-extension/cli-anything"
+    [[ -d "${source}" ]] || { log_event ERROR extras cli_anything_assets_missing "Pinned Pi extension assets are missing" 1 "path=${source}"; return 1; }
+    marker="${target}/.setup-ai-owned"
+    if [[ -e "${target}" || -L "${target}" ]]; then
+        if [[ ! -d "${target}" || -L "${target}" ]] || ! diff -qr -x .setup-ai-owned "${source}" "${target}" >/dev/null; then
+            log_event ERROR extras cli_anything_conflict "Preserving an unverified CLI-Anything directory" 1 "path=${target}"
+            return 1
+        fi
+        return 0
+    fi
+    run_cmd "extras" mkdir -p "${PI_EXTENSIONS_DIR}"
+    run_cmd "extras" mkdir "${target}"
+    run_cmd "extras" cp -R "${source}/." "${target}/"
+    diff -qr "${source}" "${target}" >/dev/null || { log_event ERROR extras cli_anything_copy_unverified "Copied Pi extension assets differ from the pinned source" 1 "path=${target}"; return 1; }
+    printf '%s\n' "${expected}" > "${marker}"
+    IFS= read -r actual < "${marker}"
+    [[ "${actual}" == "${expected}" ]] || { log_event ERROR extras cli_anything_marker_unverified "Could not verify CLI-Anything ownership marker" 1 "path=${marker}"; return 1; }
+}
+
+verify_extras_global_package() {
+    local package="$1" npm_root package_dir package_json scope_dir=""
+    capture_cmd npm_root "extras" npm root -g
+    package_dir="${npm_root}/${package}"
+    [[ "${package}" == @*/* ]] && scope_dir="${npm_root}/${package%%/*}"
+    if [[ -n "${scope_dir}" && ( -L "${scope_dir}" || ( -e "${scope_dir}" && ! -d "${scope_dir}" ) ) ]] \
+        || [[ ! -d "${package_dir}" || -L "${package_dir}" ]]; then
+        log_event ERROR extras package_path_unverified "Global package path is not a verified directory" 1 "path=${package_dir}"
+        return 1
+    fi
+    package_json="${package_dir}/package.json"
+    [[ -f "${package_json}" && ! -L "${package_json}" ]] || { log_event ERROR extras package_missing "Global package.json is missing" 1 "path=${package_json}"; return 1; }
+    run_cmd "extras" --verify node -e 'const fs=require("node:fs");const [file,name]=process.argv.slice(1);if(JSON.parse(fs.readFileSync(file,"utf8")).name!==name)process.exit(1)' "${package_json}" "${package}"
+}
+
+install_extras_global_package() {
+    local package="$1" npm_root package_dir scope_dir="" marker expected
+    capture_cmd npm_root "extras" npm root -g
+    package_dir="${npm_root}/${package}"
+    [[ "${package}" == @*/* ]] && scope_dir="${npm_root}/${package%%/*}"
+    if [[ -n "${scope_dir}" && ( -L "${scope_dir}" || ( -e "${scope_dir}" && ! -d "${scope_dir}" ) ) ]]; then
+        log_event ERROR extras package_path_unverified "Global package scope is not a verified directory" 1 "path=${scope_dir}"
+        return 1
+    fi
+    if [[ -e "${package_dir}" || -L "${package_dir}" ]]; then
+        verify_extras_global_package "${package}" || return 1
+        log_event INFO extras package_preserved "Preserving an existing verified global package" 0 "package=${package}"
+        return 0
+    fi
+    run_cmd extras npm install -g "${package}"
+    verify_extras_global_package "${package}" || return 1
+    if ! uninstall_path_in_home "${package_dir}"; then
+        log_event WARN extras package_ownership_unavailable "Global package is outside HOME; it will not be removed by setup-ai" 0 "path=${package_dir}"
+        return 0
+    fi
+    marker="${package_dir}/.setup-ai-owned"
+    [[ ! -e "${marker}" && ! -L "${marker}" ]] || { log_event ERROR extras package_marker_conflict "Preserving an existing npm ownership marker" 1 "path=${marker}"; return 1; }
+    expected="setup-ai extras npm-global ${package}"
+    printf '%s\n' "${expected}" > "${marker}"
+    cmp -s <(printf '%s\n' "${expected}") "${marker}" || { log_event ERROR extras package_marker_unverified "Global package ownership marker could not be verified" 1 "path=${marker}"; return 1; }
+}
+
+mod_extras() {
+    section "Optional global skills and tooling"
+    if (( DRY_RUN == 1 )); then
+        dry_run_note extras "stage three skills safely, install to ~/.agents/skills, and link Pi/Claude/Codex/OpenCode/Gemini/Antigravity"
+        run_cmd extras npx --yes hyperframes skills update </dev/null
+        run_cmd extras npx --yes impeccable install -y --providers=claude,codex,opencode,gemini,antigravity,pi --scope=global --no-hooks
+        run_cmd extras npm install -g typescript-express-starter
+        run_cmd extras npm install -g @alibaba-group/open-code-review
+        dry_run_note extras "copy the pinned CLI-Anything Pi extension into ${PI_EXTENSIONS_DIR}/cli-anything"
+        return 0
+    fi
+    require_command node
+    require_command npx
+    require_command npm
+    require_command git
+    local spec source skill
+    for spec in "Leonxlnx/taste-skill design-taste-frontend" "blader/humanizer humanizer" "heroui-inc/heroui heroui-react"; do
+        source="${spec%% *}"; skill="${spec#* }"
+        install_extras_skill "${source}" "${skill}"
+        link_extras_skill "${skill}"
+    done
+    run_cmd extras npx --yes hyperframes skills update </dev/null
+    run_cmd extras npx --yes impeccable install -y --providers=claude,codex,opencode,gemini,antigravity,pi --scope=global --no-hooks
+    # Read back the exact skill files both installers report writing (impeccable puts
+    # codex in ~/.agents and antigravity in ~/.gemini/config, and always writes Pi skills
+    # to ~/.pi/agent: impeccable 4.1.0 ignores PI_CODING_AGENT_DIR).
+    local artifact
+    for artifact in "${HOME}/.agents/skills/hyperframes/SKILL.md" "${HOME}/.claude/skills/hyperframes/SKILL.md" \
+        "${HOME}/.claude/skills/impeccable/SKILL.md" "${HOME}/.agents/skills/impeccable/SKILL.md" \
+        "${HOME}/.config/opencode/skills/impeccable/SKILL.md" "${HOME}/.gemini/skills/impeccable/SKILL.md" \
+        "${HOME}/.gemini/config/skills/impeccable/SKILL.md" "${HOME}/.pi/agent/skills/impeccable/SKILL.md"; do
+        [[ -f "${artifact}" ]] || { log_event ERROR extras skill_artifact_missing "Installer reported success but the skill file is missing" 1 "path=${artifact}"; return 1; }
+    done
+    install_extras_global_package typescript-express-starter
+    install_extras_global_package @alibaba-group/open-code-review
+    install_cli_anything
+}
+
 mod_rotator() {
     section "tuxevil-rotator gateway"
     # Detect a desktop cockpit-tools data dir by marker file only; never read tokens.
@@ -3388,16 +3572,14 @@ quality_gates() {
     fi
 
     if is_selected pi-workflows; then
-        local workflow_pkg="${PI_EXTENSIONS_DIR}/node_modules/pi-extensible-workflows/package.json"
-        if [[ ! -f "${workflow_pkg}" ]]; then
-            log_event "ERROR" "quality" "workflow_package_missing" \
-                "pi-extensible-workflows package.json missing from extensions dir" 1 \
-                "expected_path=${workflow_pkg}"
-            exit 1
+        assert_workflow_package_version "quality-pi" "${PI_NPM_DIR}" \
+            "${PI_WORKFLOW_VERSION}" || exit 1
+        assert_workflow_package_version "quality-extensions" "${PI_EXTENSIONS_DIR}" \
+            "${PI_WORKFLOW_VERSION}" || exit 1
+        if [[ -d "${DOTENV_EXT_DIR}" ]]; then
+            assert_workflow_package_version "quality-dotenv" "${DOTENV_EXT_DIR}" \
+                "${PI_WORKFLOW_VERSION}" || exit 1
         fi
-        run_cmd "quality" --verify node -e \
-            'const fs=require("fs"); const path=process.argv[1]; const pkg=JSON.parse(fs.readFileSync(path,"utf8")); console.log("VERSION="+pkg.version)' \
-            "${workflow_pkg}"
     fi
 
     local -a target_agents=()
@@ -3531,14 +3713,24 @@ uninstall_catalog() {
     printf 'shell-rc-line|gentle-ai|export GENTLE_PI_QUIET_TOOLS=0|-|\n'
     printf 'env-file-line|gentle-ai|%s|-|GENTLE_PI_QUIET_TOOLS=0\n' \
         "${HOME}/.config/environment.d/50-gentle-pi.conf"
-    printf 'pi-package|rotator|git:github.com/darkrei08/pi-cockpit-tools-sync|-|\n'
-    printf 'npm-global|rotator|tuxevil-rotator|-|\n'
-    printf 'systemd-unit|rotator|tuxevil-rotator.service|-|\n'
-    printf 'path|rotator|%s|d|\n' "${HOME}/.tuxevil-rotator"
     printf 'appimage|cockpit|%s|-|\n' "${HOME}/.local/bin/cockpit-tools.AppImage"
     printf 'path|dotenv|%s|d|\n' "${DOTENV_DIR}"
     printf 'path|ai-memory|%s|-|\n' "${AIMEM_PREFIX}/bin/aimem"
     printf 'path|ai-memory|%s|-|\n' "${AIMEM_PREFIX}/share/ai-memory-kit"
+    printf 'npm-global|extras|typescript-express-starter|-|setup-ai extras npm-global typescript-express-starter\n'
+    printf 'npm-global|extras|@alibaba-group/open-code-review|-|setup-ai extras npm-global @alibaba-group/open-code-review\n'
+    printf 'owned-skill|extras|%s|d|setup-ai extras Leonxlnx/taste-skill design-taste-frontend\n' "${HOME}/.agents/skills/design-taste-frontend"
+    printf 'owned-skill|extras|%s|d|setup-ai extras blader/humanizer humanizer\n' "${HOME}/.agents/skills/humanizer"
+    printf 'owned-skill|extras|%s|d|setup-ai extras heroui-inc/heroui heroui-react\n' "${HOME}/.agents/skills/heroui-react"
+    printf 'owned-path|extras|%s|d|setup-ai extras CLI-Anything 34f519533bc175d2fe287ab8316b0dd99bb9cc43\n' "${PI_EXTENSIONS_DIR}/cli-anything"
+
+    local extra_skill extra_agent root skill
+    for extra_skill in design-taste-frontend humanizer heroui-react; do
+        for extra_agent in claude-code codex opencode gemini-cli antigravity; do
+            root="$(agent_skill_root "${extra_agent}")"
+            printf 'owned-link|extras|%s/%s|-|%s/%s\n' "${root}" "${extra_skill}" "${HOME}/.agents/skills" "${extra_skill}"
+        done
+    done
 
     local agent root skill
     for skill in "${UPSTREAM_SKILL_NAMES[@]}"; do
@@ -3606,6 +3798,49 @@ uninstall_remove_path() {
     fi
 }
 
+uninstall_owned_skill_marker() {
+    printf '%s/.setup-ai-extras/%s' "${HOME}/.agents/skills" "${1##*/}"
+}
+
+uninstall_remove_owned_skill() {
+    local target="$1" flags="$2" expected="$3" marker actual
+    marker="$(uninstall_owned_skill_marker "${target}")"
+    if [[ ! -d "${target}" || -L "${target}" || ! -f "${marker}" || -L "${marker}" || -L "${marker%/*}" ]] \
+        || ! IFS= read -r actual < "${marker}" || [[ "${actual}" != "${expected}" ]]; then
+        printf 'skipped (not verified as setup-ai-owned): %s\n' "${target}"
+        return 0
+    fi
+    uninstall_remove_path "${target}" "${flags}" || return 1
+    if [[ "${flags}" == "d" && ( "${UNINSTALL_PURGE}" != 1 || "${DRY_RUN}" == 1 ) ]]; then
+        (( DRY_RUN == 1 && UNINSTALL_PURGE == 1 )) && printf 'would remove: %s\n' "${marker}"
+        return 0
+    fi
+    if ! rm -f -- "${marker}"; then
+        log_event ERROR uninstall owned_marker_remove_failed "Could not remove owned-skill marker" 1 "path=${marker}"
+        return 1
+    fi
+}
+
+uninstall_remove_owned_path() {
+    local target="$1" flags="$2" expected="$3" marker actual
+    marker="${target}/.setup-ai-owned"
+    if [[ ! -d "${target}" || -L "${target}" || ! -f "${marker}" || -L "${marker}" ]] \
+        || ! IFS= read -r actual < "${marker}" || [[ "${actual}" != "${expected}" ]]; then
+        printf 'skipped (not verified as setup-ai-owned): %s\n' "${target}"
+        return 0
+    fi
+    uninstall_remove_path "${target}" "${flags}"
+}
+
+uninstall_remove_owned_link() {
+    local target="$1" flags="$2" expected="$3" resolved
+    if [[ ! -L "${target}" ]] || ! resolved="$(uninstall_resolve_link "${target}")" || [[ "${resolved}" != "${expected}" ]]; then
+        printf 'skipped (not verified as setup-ai-owned link): %s\n' "${target}"
+        return 0
+    fi
+    uninstall_remove_path "${target}" "${flags}"
+}
+
 uninstall_remove_appimage() {
     local target="$1"
     uninstall_protected "${target}" || return 1
@@ -3626,22 +3861,30 @@ uninstall_remove_appimage() {
     fi
 }
 
+uninstall_npm_global_owned() {
+    local target="$1" expected="$2" npm_root package_dir package_json marker scope_dir=""
+    [[ -n "${expected}" ]] || return 1
+    command -v npm >/dev/null 2>&1 || return 1
+    npm_root="$(npm root -g 2>/dev/null)" || return 1
+    package_dir="${npm_root}/${target}"
+    uninstall_path_in_home "${package_dir}" || return 1
+    [[ "${target}" == @*/* ]] && scope_dir="${npm_root}/${target%%/*}"
+    if [[ -n "${scope_dir}" && ( -L "${scope_dir}" || ( -e "${scope_dir}" && ! -d "${scope_dir}" ) ) ]] \
+        || [[ ! -d "${package_dir}" || -L "${package_dir}" ]]; then
+        return 1
+    fi
+    package_json="${package_dir}/package.json"
+    marker="${package_dir}/.setup-ai-owned"
+    [[ -f "${package_json}" && ! -L "${package_json}" && -f "${marker}" && ! -L "${marker}" ]] || return 1
+    node -e 'const fs=require("node:fs");const [file,name]=process.argv.slice(1);if(JSON.parse(fs.readFileSync(file,"utf8")).name!==name)process.exit(1)' \
+        "${package_json}" "${target}" >/dev/null 2>&1 || return 1
+    cmp -s <(printf '%s\n' "${expected}") "${marker}"
+}
+
 uninstall_remove_npm_global() {
-    local target="$1" npm_root
-    if ! command -v npm >/dev/null 2>&1; then
-        log_event "WARN" "uninstall" "npm_missing" \
-            "npm is unavailable; global package left behind" 0 "package=${target}"
-        printf 'skipped (npm unavailable): %s\n' "${target}"
-        return 0
-    fi
-    if ! npm_root="$(npm root -g 2>/dev/null)"; then
-        log_event "WARN" "uninstall" "npm_root_unavailable" \
-            "Could not locate the global npm root; package left behind" 0 "package=${target}"
-        printf 'skipped (npm root unavailable): %s\n' "${target}"
-        return 0
-    fi
-    if [[ ! -e "${npm_root}/${target}" && ! -L "${npm_root}/${target}" ]]; then
-        printf 'skipped (not present): %s\n' "${target}"
+    local target="$1" expected="$2"
+    if ! uninstall_npm_global_owned "${target}" "${expected}"; then
+        printf 'skipped (not verified as setup-ai-owned): %s\n' "${target}"
         return 0
     fi
     if (( DRY_RUN == 1 )); then
@@ -3776,16 +4019,22 @@ uninstall_entry_selected() {
 }
 
 uninstall_entry_present() {
-    local kind="$1" target="$2" detail="$3" file npm_root
+    local kind="$1" target="$2" detail="$3" file
     case "${kind}" in
         path|appimage|systemd-unit)
             [[ -e "${target}" || -L "${target}" ]] ;;
+        owned-skill)
+            local marker="$(uninstall_owned_skill_marker "${target}")"
+            [[ -d "${target}" && ! -L "${target}" && -f "${marker}" && ! -L "${marker}" && ! -L "${marker%/*}" ]] \
+                && grep -qxF -- "${detail}" "${marker}" ;;
+        owned-path)
+            [[ -d "${target}" && ! -L "${target}" && -f "${target}/.setup-ai-owned" && ! -L "${target}/.setup-ai-owned" ]] \
+                && grep -qxF -- "${detail}" "${target}/.setup-ai-owned" ;;
+        owned-link)
+            local resolved
+            [[ -L "${target}" ]] && resolved="$(uninstall_resolve_link "${target}")" && [[ "${resolved}" == "${detail}" ]] ;;
         npm-global)
-            if ! command -v npm >/dev/null 2>&1; then
-                return 0
-            fi
-            npm_root="$(npm root -g 2>/dev/null)" || return 0
-            [[ -e "${npm_root}/${target}" || -L "${npm_root}/${target}" ]] ;;
+            uninstall_npm_global_owned "${target}" "${detail}" ;;
         pi-package)
             if ! command -v pi >/dev/null 2>&1; then
                 return 0
@@ -3826,6 +4075,8 @@ uninstall_print_not_covered() {
     printf '  - cockpit .deb/.rpm installs and macOS brew --cask installs belong to their package manager; only the AppImage is catalogued.\n'
     printf '  - the opencode vendor installer shell-rc line belongs to the vendor, not this catalog.\n'
     printf "  - Claude Code's vendor installer owns its native launcher and user configuration under %s; setup-ai never removes that auth/config state.\\n" "${HOME}/.claude"
+    printf '  - ai-memory: only the exact aimem binary and ai-memory-kit share directory under AIMEM_PREFIX are removed; other prefix files are left in place.\n'
+    printf '  - rotator package, service, data and running processes have no setup-ai ownership marker and are left in place.\n'
     printf '  - %s/settings.json, %s/skills, %s/auth.json and %s/sessions are never removed.\n' \
         "${PI_AGENT_DIR}" "${PI_AGENT_DIR}" "${PI_AGENT_DIR}" "${PI_AGENT_DIR}"
 }
@@ -3841,7 +4092,7 @@ run_uninstall() {
     local kind module target flags detail any_present=0 validation_failed=0 rc=0
     while IFS='|' read -r kind module target flags detail; do
         uninstall_entry_selected "${module}" || continue
-        if [[ "${kind}" == "path" || "${kind}" == "appimage" ]]; then
+        if [[ "${kind}" == "path" || "${kind}" == "appimage" || "${kind}" == "owned-skill" || "${kind}" == "owned-path" || "${kind}" == "owned-link" ]]; then
             uninstall_protected "${target}" || validation_failed=1
         fi
         if uninstall_entry_present "${kind}" "${target}" "${detail}"; then
@@ -3862,8 +4113,11 @@ run_uninstall() {
         uninstall_entry_selected "${module}" || continue
         case "${kind}" in
             path)          uninstall_remove_path "${target}" "${flags}" || rc=1 ;;
+            owned-skill)   uninstall_remove_owned_skill "${target}" "${flags}" "${detail}" || rc=1 ;;
+            owned-path)    uninstall_remove_owned_path "${target}" "${flags}" "${detail}" || rc=1 ;;
+            owned-link)    uninstall_remove_owned_link "${target}" "${flags}" "${detail}" || rc=1 ;;
             appimage)      uninstall_remove_appimage "${target}" || rc=1 ;;
-            npm-global)    uninstall_remove_npm_global "${target}" || rc=1 ;;
+            npm-global)    uninstall_remove_npm_global "${target}" "${detail}" || rc=1 ;;
             pi-package)    uninstall_remove_pi_package "${target}" || rc=1 ;;
             systemd-unit)  uninstall_remove_systemd_unit "${target}" || rc=1 ;;
             shell-rc-line) uninstall_remove_shell_rc_line "${target}" || rc=1 ;;

@@ -34,9 +34,9 @@ run node:22-bookworm      "bash gates + node launcher + jsonl" "$NODE_GATES"
 run debian:13             "bash gates"                        "$BASH_GATES"
 run ubuntu:24.04          "bash gates"                        "$BASH_GATES"
 run archlinux:latest      "bash gates"                        "$BASH_GATES"
-run fedora:latest         "bash gates (util-linux-script for script)" 'dnf install -y -q util-linux-script >/dev/null 2>&1; '"$BASH_GATES"
+run fedora:latest         "bash gates (util-linux-script for script)" 'dnf install -y -q util-linux-script >/dev/null 2>&1 && '"$BASH_GATES"
 run opensuse/leap:latest  "bash gates"                        "$BASH_GATES"
-run mcr.microsoft.com/powershell:lts-ubuntu-22.04 "pwsh parse check" 'pwsh -NoProfile -Command "$null=[ScriptBlock]::Create((Get-Content -Raw /work/setup-ai.ps1)); \"parse ok\""'
+run mcr.microsoft.com/powershell:lts-ubuntu-22.04 "pwsh parse + lifecycle" 'pwsh -NoProfile -Command "$null=[ScriptBlock]::Create((Get-Content -Raw /work/setup-ai.ps1)); \"parse ok\"" && pwsh -NoProfile -File /work/tests/powershell-lifecycle.ps1'
 
 echo
 echo "Not containerizable here: Windows (no Windows container on a Linux host) and macOS (no container image)."

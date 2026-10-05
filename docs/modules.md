@@ -1,14 +1,14 @@
 # Modules
 
-Run `--list` to see them. Core modules install by default; optional ones
-(GUI apps) only via `--all` or an explicit `--only`.
+Run `--list` to see them. Core modules install by default; optional modules
+(`cockpit`, `rotator`, and `extras`) run only via `--all` or an explicit `--only`.
 
 The order below is the execution order (`MODULE_ORDER` in `setup-ai.sh`,
 `$ModuleOrder` in `setup-ai.ps1`, `MODULES` in the Node launcher — the three must
 stay identical):
 
 ```
-base node bun pi dotenv ai-memory lazyvim pi-packages go ee skills pi-workflows herdr claude-code codex antigravity opencode gentle-ai [cockpit] [rotator]
+base node bun pi dotenv ai-memory lazyvim pi-packages go ee skills pi-workflows herdr claude-code codex antigravity opencode gentle-ai [cockpit] [rotator] [extras]
 ```
 
 ## base
@@ -136,15 +136,17 @@ Installs the gentle-ai / `gga` ecosystem configurator, then runs
 Claude Code, Cursor, Codex, ...) that also wires each selected agent's **MCP**
 servers, so the tools show up under `/mcp`. For pi it additionally installs the
 first-class `gentle-pi` harness and `pi-mcp-adapter`, so pi reads gentle-ai in
-its own MCP list. The interactive selector runs only with a real TTY;
-non-interactive/CI runs execute `gentle-ai install --scope global --agents
-<detected>` over the detected agents, so they never hang. In
-non-interactive/CI mode, a matching HTTP 403 from the GitHub API gets two
-bounded retries (15s, then 45s); after exhaustion, the module fails and names
-`gh auth login` or `GITHUB_TOKEN`/`GH_TOKEN` as the remedies. In interactive TTY
-mode, any non-zero selector exit gets the same two bounded retries because its
-TTY-owned output cannot be captured to identify the 403 signature. Idempotent:
-safe to re-run.
+its own MCP list. The adapter enables all configured servers while connecting idle
+servers lazily, so `/mcp` may show a server as cached/not listening without it
+being disabled. `pi-mcp-adapter doctor` verifies the configured catalogs. The
+interactive selector runs only with a real TTY; non-interactive/CI runs execute
+`gentle-ai install --scope global --agents <detected>` over the detected agents,
+so they never hang. In non-interactive/CI mode, a matching HTTP 403 from the
+GitHub API gets two bounded retries (15s, then 45s); after exhaustion, the module
+fails and names `gh auth login` or `GITHUB_TOKEN`/`GH_TOKEN` as the remedies. In
+interactive TTY mode, any non-zero selector exit gets the same two bounded
+retries because its TTY-owned output cannot be captured to identify the 403
+signature. Idempotent: safe to re-run.
 
 When the native RDD review refuses to start (`blocked` / `mutation_outcome: unknown`),
 the read-only checks and the two continuations are in
@@ -201,6 +203,26 @@ minutes with `-MultipleInstances IgnoreNew`, so a tick is skipped while the
 gateway it started still runs, and each tick checks the port first so a gateway
 started by a session or by the detached fallback is never doubled.
 
+## extras *(opt-in)*
+
+Installs Taste's `design-taste-frontend`, Humanizer (`blader/humanizer`, informational
+text only), and HeroUI v3 `heroui-react` into the dotenv canonical `~/.agents/skills`
+root, which Pi reads directly. When the dotenv linker exists, setup-ai uses it and
+verifies linked paths for Claude Code, Codex, OpenCode, Gemini CLI, and Antigravity.
+Pre-existing conflicting copies are preserved and reported. Impeccable is installed by its provider-aware CLI
+to those six global harnesses (`claude,codex,opencode,gemini,antigravity,pi`) with
+`--no-hooks`, so it does not write project-local hook manifests or connect to Gentle AI or RDD review.
+
+Also runs HyperFrames' non-interactive core skills update and installs
+`typescript-express-starter` plus `@alibaba-group/open-code-review` globally. It does
+not run OCR, configure a provider, or change the observatory app. CLI-Anything is
+copied from its pinned Pi extension assets at
+`34f519533bc175d2fe287ab8316b0dd99bb9cc43` into
+`${PI_CODING_AGENT_DIR:-~/.pi/agent}/extensions/cli-anything`; an existing unverified
+target is preserved. The uninstall catalog owns only the two global npm packages,
+newly created canonical skill copies, and a marked CLI-Anything extension; destructive
+skill/extension directories still require `--purge`.
+
 ## Uninstall
 
 Use `--uninstall` to print the owned-item inventory; removal requires `--yes`.
@@ -209,8 +231,30 @@ Use `--only` to restrict modules, and `--purge` to remove destructive items such
 without deleting anything. The catalog never touches
 `~/.pi/agent/auth.json` or `~/.pi/agent/sessions/`.
 
-On Windows, `setup-ai.ps1` refuses `-DryRun` and `-Uninstall` with exit 2 and points
-users to `setup-ai.sh`; Windows lifecycle operations are not implemented yet.
+On Windows, `setup-ai.ps1 -DryRun` prints planned operations for each selected module,
+including direct effects such as package-manager installs, Pi registration/configuration,
+user environment changes, scheduled tasks, and background processes. It invokes no
+modules, installers, network operations, state-changing probes, or quality gates, and
+writes no persistent logs or files or changes environment, registry, tasks, or processes.
+No installed state is probed: state-dependent effects are labeled unverified/partial.
+
+Windows `-Uninstall` prints an inventory for every selected module and `shell`, with a
+specific not-covered reason where setup-ai has no safe removal contract. Removal requires
+`-Yes`; marked skill/extension directories additionally require `-Purge`. It removes
+only extras targets with an exact setup-ai ownership marker and identity, under `HOME`
+and without reparse points. Global npm packages additionally require matching
+`package.json` names and `.setup-ai-owned` markers. Anything without that proof is
+skipped and reported under `Declared NOT covered`. Extras harness links and junctions
+are removed only when they point at the canonical `~/.agents/skills/<skill>` directory,
+on both platforms. The `ai-memory` uninstall removes the same exact paths as Linux/macOS
+(plus `aimem.cmd` on Windows) under `HOME`, without reparse points, and without `-Purge`.
+
+Windows does not remove winget/vendor installs, unmarked global packages, upstream
+skill copies or junctions, or user environment variables. HyperFrames
+skill updates and Gentle AI MCP/configuration effects are explicitly not removed. Pi
+settings, package registrations, `auth.json`, sessions, managed npm roots, and
+extensions are preserved except for the exact marked CLI-Anything directory. Rotator
+data, scheduled tasks, and running processes are never inspected or changed.
 
 Back to the [README](../README.md) · Related:
 [install matrix](./install-matrix.md) · [logs](./logs.md) ·

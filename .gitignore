@@ -11,3 +11,7 @@ node_modules/
 .codegraph/
 # Local field reports and issue drafts (never published)
 buugg/
+# --- ai-memory-kit: ephemeral, regenerable local state (never committed) ---
+*.local
+.env.local
+# NOTE: `.engram/` (the committed sync chunks) is intentionally NOT ignored.
