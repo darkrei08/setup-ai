@@ -1,0 +1,53 @@
+{
+  "version": 2,
+  "chunks": [
+    {
+      "id": "77531561",
+      "created_by": "root",
+      "created_at": "2026-10-04T14:13:47Z",
+      "sessions": 329,
+      "memories": 269,
+      "prompts": 511
+    },
+    {
+      "id": "c7651861",
+      "created_by": "root",
+      "created_at": "2026-10-04T14:19:51Z",
+      "sessions": 2,
+      "memories": 1,
+      "prompts": 1
+    },
+    {
+      "id": "da0aa33a",
+      "created_by": "root",
+      "created_at": "2026-10-04T17:43:39Z",
+      "sessions": 7,
+      "memories": 14,
+      "prompts": 4
+    },
+    {
+      "id": "76001386",
+      "created_by": "root",
+      "created_at": "2026-10-05T08:56:55Z",
+      "sessions": 20,
+      "memories": 22,
+      "prompts": 9
+    },
+    {
+      "id": "f4a92c39",
+      "created_by": "root",
+      "created_at": "2026-10-05T10:05:48Z",
+      "sessions": 1,
+      "memories": 1,
+      "prompts": 0
+    },
+    {
+      "id": "f38c3423",
+      "created_by": "root",
+      "created_at": "2026-10-05T11:22:14Z",
+      "sessions": 1,
+      "memories": 1,
+      "prompts": 0
+    }
+  ]
+}
