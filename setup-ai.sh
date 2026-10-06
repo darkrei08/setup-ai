@@ -75,6 +75,8 @@ PI_WORKFLOW_VERSION="${PI_WORKFLOW_VERSION:-}"
 AIMEM_REF="${AIMEM_REF:-v0.1.0}"
 AIMEM_VERSION="${AIMEM_VERSION:-0.1.0}"
 AIMEM_PREFIX="${AIMEM_PREFIX:-${HOME}/.local}"
+MINERU_VERSION="${MINERU_VERSION:-4.0.10}"
+MINERU_PREFIX="${MINERU_PREFIX:-${HOME}/.local/share/setup-ai/mineru}"
 
 DOTENV_REPO="${DOTENV_REPO:-https://github.com/darkrei08/dotenv.git}"
 
@@ -356,8 +358,8 @@ record_step() {
 write_run_summary() {
     local rc="${1:-0}"
     if (( DRY_RUN == 1 )) && [[ -f "${TMP_DIR}/planned_steps" ]]; then
-        local planned_steps=0 planned_entry
-        while IFS= read -r planned_entry; do
+        local planned_steps=0
+        while IFS= read -r _; do
             planned_steps=$(( planned_steps + 1 ))
         done < "${TMP_DIR}/planned_steps"
         STEP_PLANNED="${planned_steps}"
@@ -784,7 +786,7 @@ EOF
 # unsupported" when a runtime it targets is still absent.
 # ==============================================================================
 
-MODULE_ORDER=(base node bun pi dotenv ai-memory lazyvim pi-packages go ee skills pi-workflows herdr claude-code codex antigravity opencode gentle-ai cockpit rotator extras)
+MODULE_ORDER=(base node bun pi dotenv ai-memory mineru lazyvim pi-packages go ee skills pi-workflows herdr claude-code codex antigravity opencode gentle-ai cockpit rotator extras)
 
 module_desc() {
     case "$1" in
@@ -797,6 +799,7 @@ module_desc() {
         go) printf '%s\n' "Go toolchain" ;;
         dotenv) printf '%s\n' "darkrei08/dotenv dotfiles (Linux only: clones + runs setup_env.sh)" ;;
         ai-memory) printf '%s\n' "ai-memory-kit aimem CLI and templates" ;;
+        mineru) printf '%s\n' "MinerU PDF/document extraction in an isolated Python environment" ;;
         ee) printf '%s\n' "Engineering Excellence skill (npx skills add, all detected agents)" ;;
         skills) printf '%s\n' "Upstream agent skills (herdr, grilling, research, typescript-advanced, show-me, ...) via npx skills add" ;;
         pi-workflows) printf '%s\n' "pi-extensible-workflows (published release + npm 12 remote sources for pi installs)" ;;
@@ -1535,6 +1538,54 @@ mod_ai_memory() {
         return 1
     fi
     log_event "INFO" "ai-memory" "cli_verified" "Verified ai-memory-kit CLI at its exact install path" 0 "version=${installed_version};path=${aimem_bin}"
+}
+
+# --- mineru ------------------------------------------------------------------
+mod_mineru() {
+    section "MinerU"
+    local venv="${MINERU_PREFIX}/venv"
+    local venv_python="${venv}/bin/python"
+    local mineru_bin="${venv}/bin/mineru"
+    local mineru_kit_bin="${venv}/bin/mineru-kit"
+    if (( DRY_RUN == 1 )); then
+        dry_run_note "mineru" "create ${venv}, install mineru==${MINERU_VERSION}, and verify mineru-kit for PDF extraction"
+        return 0
+    fi
+
+    local installed_version=""
+    if [[ -x "${venv_python}" ]] && [[ -x "${mineru_bin}" ]] && [[ -x "${mineru_kit_bin}" ]] \
+        && capture_cmd installed_version "mineru" "${venv_python}" -c 'import importlib.metadata as m; print(m.version("mineru"))' \
+        && [[ "${installed_version}" == "${MINERU_VERSION}" ]]; then
+        run_cmd "mineru" --verify "${mineru_bin}" --help
+        run_cmd "mineru" --verify "${mineru_kit_bin}" --help
+        export PATH="${venv}/bin:${PATH}"
+        log_event "INFO" "mineru" "cli_verified" "Verified MinerU at its exact virtual-environment path" 0 \
+            "version=${installed_version};path=${mineru_kit_bin}"
+        return 0
+    fi
+
+    require_command python3
+    run_cmd "mineru" mkdir -p "${MINERU_PREFIX}"
+    if [[ ! -x "${venv_python}" ]]; then
+        run_cmd "mineru" python3 -m venv "${venv}"
+    fi
+    run_cmd "mineru" "${venv_python}" -m pip install --upgrade --force-reinstall "mineru==${MINERU_VERSION}"
+    [[ -x "${mineru_bin}" && -x "${mineru_kit_bin}" ]] || {
+        log_event "ERROR" "mineru" "install_missing" "MinerU installed without both CLI entry points" 1 \
+            "expected=${mineru_bin},${mineru_kit_bin}"
+        return 1
+    }
+    capture_cmd installed_version "mineru" "${venv_python}" -c 'import importlib.metadata as m; print(m.version("mineru"))' || return 1
+    if [[ "${installed_version}" != "${MINERU_VERSION}" ]]; then
+        log_event "ERROR" "mineru" "version_mismatch" "MinerU version mismatch after installation" 1 \
+            "expected=${MINERU_VERSION};actual=${installed_version};path=${mineru_kit_bin}"
+        return 1
+    fi
+    run_cmd "mineru" --verify "${mineru_bin}" --help
+    run_cmd "mineru" --verify "${mineru_kit_bin}" --help
+    export PATH="${venv}/bin:${PATH}"
+    log_event "INFO" "mineru" "cli_verified" "Verified MinerU at its exact virtual-environment path" 0 \
+        "version=${installed_version};path=${mineru_kit_bin}"
 }
 # --- lazyvim ----------------------------------------------------------------
 mod_lazyvim() {
@@ -3728,11 +3779,92 @@ mod_extras() {
     install_cli_anything
 }
 
+count_mineru_marker() {
+    local shell_config="$1" marker="$2" count rc
+    [[ -e "${shell_config}" ]] || { printf '0\n'; return 0; }
+    if count="$(grep -Fc -- "${marker}" "${shell_config}" 2>/dev/null)"; then
+        printf '%s\n' "${count}"
+        return 0
+    fi
+    rc=$?
+    if (( rc == 1 )); then
+        printf '0\n'
+        return 0
+    fi
+    log_event "ERROR" "shell" "mineru_marker_probe_failed" \
+        "Could not inspect the MinerU shell environment marker" "${rc}" "file=${shell_config};marker=${marker}"
+    return "${rc}"
+}
+
+persist_mineru_shell_env() {
+    local shell_config="$1" prefix_shell mineru_prefix_line
+    local block_start='# setup-ai MinerU environment'
+    local block_end='# end setup-ai MinerU environment'
+    local mineru_home_line='export MINERU_HOME="$MINERU_PREFIX"'
+    local mineru_path_line='[ -d "$MINERU_PREFIX/venv/bin" ] && export PATH="$MINERU_PREFIX/venv/bin:$PATH"'
+    printf -v prefix_shell '%q' "${MINERU_PREFIX}"
+    mineru_prefix_line="export MINERU_PREFIX=${prefix_shell}"
+    local start_count=0 end_count=0
+    start_count="$(count_mineru_marker "${shell_config}" "${block_start}")" || return $?
+    end_count="$(count_mineru_marker "${shell_config}" "${block_end}")" || return $?
+    if (( start_count == 1 && end_count == 1 )) &&
+        grep -Fqx -- "${mineru_prefix_line}" "${shell_config}" 2>/dev/null &&
+        grep -Fqx -- "${mineru_home_line}" "${shell_config}" 2>/dev/null &&
+        grep -Fqx -- "${mineru_path_line}" "${shell_config}" 2>/dev/null; then
+        return 0
+    fi
+    if (( DRY_RUN == 1 )); then
+        if (( start_count > 0 || end_count > 0 )); then
+            dry_run_note "shell" "repair MinerU environment block at ${MINERU_PREFIX} in ${shell_config}"
+        else
+            dry_run_note "shell" "persist MinerU at ${MINERU_PREFIX} in ${shell_config}"
+        fi
+        return 0
+    fi
+    [[ -L "${shell_config}" ]] && {
+        log_event "ERROR" "shell" "mineru_path_unwritable" "Refusing to replace a symlinked shell config" 1 "file=${shell_config}"
+        return 1
+    }
+    local tmp="${shell_config}.setup-ai.tmp"
+    if [[ -e "${tmp}" || -L "${tmp}" ]]; then
+        log_event "ERROR" "shell" "mineru_path_unwritable" \
+            "Refusing to overwrite an existing temporary shell config" 1 "file=${tmp}"
+        return 1
+    fi
+    cp -p -- "${shell_config}" "${tmp}" || { rm -f -- "${tmp}"; return 1; }
+    if (( start_count > 0 || end_count > 0 )) && ! awk -v start="${block_start}" -v end="${block_end}" \
+        -v home="${mineru_home_line}" -v path="${mineru_path_line}" '
+        $0 == start { in_block=1; next }
+        $0 == end { in_block=0; next }
+        in_block && ($0 == home || $0 == path || $0 ~ /^export MINERU_PREFIX=/ || $0 == "") { next }
+        in_block { in_block=0; print; next }
+        { print }
+    ' "${shell_config}" >"${tmp}"; then
+        rm -f -- "${tmp}"
+        return 1
+    fi
+    if ! mv -- "${tmp}" "${shell_config}"; then
+        rm -f -- "${tmp}"
+        return 1
+    fi
+    printf '\n%s\n%s\n%s\n%s\n%s\n' \
+        "${block_start}" "${mineru_prefix_line}" "${mineru_home_line}" "${mineru_path_line}" "${block_end}" >> "${shell_config}"
+    start_count="$(count_mineru_marker "${shell_config}" "${block_start}")" || return $?
+    end_count="$(count_mineru_marker "${shell_config}" "${block_end}")" || return $?
+    if (( start_count != 1 || end_count != 1 )) ||
+        ! grep -Fqx -- "${mineru_prefix_line}" "${shell_config}" ||
+        ! grep -Fqx -- "${mineru_home_line}" "${shell_config}" ||
+        ! grep -Fqx -- "${mineru_path_line}" "${shell_config}"; then
+        log_event "ERROR" "shell" "mineru_path_unverified" "MinerU shell environment block did not converge to one verified block" 1 "file=${shell_config}"
+        return 1
+    fi
+}
+
 configure_shell_env() {
     CURRENT_MODULE="shell"
     section "Shell environment"
     local shell_config="${HOME}/.bashrc"
-    [[ -n "${ZSH_VERSION:-}" ]] && shell_config="${HOME}/.zshrc"
+    [[ "${SHELL##*/}" == "zsh" ]] && shell_config="${HOME}/.zshrc"
     [[ "${OS_FAMILY}" == "macos" && -f "${HOME}/.zshrc" ]] && shell_config="${HOME}/.zshrc"
 
     local marker="# AI Dev Toolsuite Environment"
@@ -3751,9 +3883,13 @@ configure_shell_env() {
                 printf '\n[ -d "/opt/nvim-linux-x86_64/bin" ] && export PATH="/opt/nvim-linux-x86_64/bin:$PATH"\n' >> "${shell_config}"
             fi
             log_event "INFO" "shell" "nvim_path_added" "Added official Neovim PATH precedence to the existing shell environment" 0 "file=${shell_config}"
-        else
+        fi
+        if grep -Fq 'AI Dev Toolsuite Environment' "${shell_config}"; then
             log_event "INFO" "shell" "environment_exists" "Shell env already present" 0 "file=${shell_config}"
         fi
+    fi
+    if is_selected mineru; then
+        persist_mineru_shell_env "${shell_config}"
     fi
 }
 
@@ -3791,6 +3927,12 @@ quality_gates() {
 
     if is_selected node || is_selected pi-workflows; then
         assert_node_minimum
+    fi
+    if is_selected mineru; then
+        local mineru_venv="${MINERU_PREFIX}/venv"
+        run_cmd "quality" --verify "${mineru_venv}/bin/python" -c 'import importlib.metadata as m; print("mineru=" + m.version("mineru"))'
+        run_cmd "quality" --verify "${mineru_venv}/bin/mineru" --help
+        run_cmd "quality" --verify "${mineru_venv}/bin/mineru-kit" --help
     fi
 
     if is_selected pi-workflows; then
@@ -4145,11 +4287,11 @@ uninstall_remove_systemd_unit() {
 }
 
 uninstall_remove_shell_rc_line() {
-    local target="$1" file rc removed=0 present=0
+    local target="$1" file rc removed=0 found=0
     for file in "${HOME}/.bashrc" "${HOME}/.zshrc" "${HOME}/.profile"; do
         [[ -f "${file}" ]] || continue
         if (( DRY_RUN == 1 )); then
-            grep -Fqx -- "${target}" "${file}" 2>/dev/null && present=1
+            grep -Fqx -- "${target}" "${file}" 2>/dev/null && found=1
             continue
         fi
         rc=0
@@ -4163,7 +4305,7 @@ uninstall_remove_shell_rc_line() {
         fi
     done
     if (( DRY_RUN == 1 )); then
-        if (( present == 1 )); then
+        if (( found == 1 )); then
             printf 'would remove: %s\n' "${target}"
         else
             printf 'skipped (not present): %s\n' "${target}"

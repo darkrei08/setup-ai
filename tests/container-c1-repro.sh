@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2034 # variables are consumed by the sourced product functions
 # Docker row (from the repository root; the host pi binary is mounted at /opt/pi
 # and the repository is mounted read-only at /w):
 # docker run --rm -i -v "$(cd -- "$(dirname "$(command -v pi)")/.." && pwd):/opt/pi:ro" -v "$PWD:/w:ro" node:22-bookworm bash /w/tests/container-c1-repro.sh
@@ -79,6 +80,7 @@ PI_AGENT_DIR="${AGENT_DIR}"
 log_event() {
     printf '%s|%s|%s|%s|%s|%s\n' "$1" "$2" "$3" "$4" "${5:-0}" "${6:-}" >> "${HUMAN_LOG}"
 }
+# shellcheck source=/dev/null
 source "${PRODUCT_FUNCTIONS}"
 handle_quiet_tools_conflict || fail "quiet-tools repair failed"
 node -e '

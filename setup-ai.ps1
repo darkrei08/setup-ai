@@ -419,6 +419,22 @@ function Update-SessionPath {
     $env:Path = (@($machine, $user) | Where-Object { $_ }) -join ';'
 }
 
+function Add-UserPathEntry {
+    param([string]$Entry, [string]$Phase)
+    $userPath = [Environment]::GetEnvironmentVariable('Path','User')
+    $entries = @($userPath -split ';' | Where-Object { $_ })
+    if (@($entries | Where-Object { $_ -ieq $Entry }).Count -gt 0) {
+        return
+    }
+    $newPath = (@($entries + $Entry) -join ';')
+    Invoke-Step -Phase $Phase -Action { [Environment]::SetEnvironmentVariable('Path', $newPath, 'User') }
+    $persisted = [Environment]::GetEnvironmentVariable('Path','User')
+    if (@($persisted -split ';' | Where-Object { $_ -ieq $Entry }).Count -eq 0) {
+        Write-Log ERROR $Phase "path_persist_failed" "MinerU Scripts directory was not persisted in the User PATH" 1 "path=$Entry"
+        throw "MinerU Scripts directory was not persisted in the User PATH"
+    }
+}
+
 # Run a step; $Optional means failures are logged as WARN and swallowed. $Verify marks
 # a readback step, whose successful outcome counts as verified instead of installed.
 function Invoke-Step {
@@ -1149,7 +1165,7 @@ function Get-PiPackagesManifest {
 # Module registry
 # ==============================================================================
 
-$ModuleOrder = @('base','node','bun','pi','dotenv','ai-memory','lazyvim','pi-packages','go','ee','skills','pi-workflows','herdr','claude-code','codex','antigravity','opencode','gentle-ai','cockpit','rotator','extras')
+$ModuleOrder = @('base','node','bun','pi','dotenv','ai-memory','mineru','lazyvim','pi-packages','go','ee','skills','pi-workflows','herdr','claude-code','codex','antigravity','opencode','gentle-ai','cockpit','rotator','extras')
 
 $ModuleDesc = [ordered]@{
     'base'         = 'System packages (build tools, git, gh, python, neovim, jq, imagemagick, go, clipboard)'
@@ -1161,6 +1177,7 @@ $ModuleDesc = [ordered]@{
     'go'           = 'Go toolchain'
     'dotenv'       = 'darkrei08/dotenv dotfiles (Linux only: clones + runs setup_env.sh)'
     'ai-memory'    = 'ai-memory-kit aimem CLI and templates'
+    'mineru'       = 'MinerU PDF/document extraction in an isolated Python environment'
     'ee'           = 'Engineering Excellence skill (npx skills add, all detected agents)'
     'skills'       = 'Upstream agent skills (herdr, grilling, research, typescript-advanced, show-me, ...) via npx skills add'
     'pi-workflows' = 'pi-extensible-workflows (published release + npm 12 remote sources for pi installs)'
@@ -1372,6 +1389,64 @@ function Mod-AiMemory {
         throw "ai-memory-kit version mismatch after repair"
     }
     Write-Log INFO $phase "verified" "ai-memory-kit $aimemVersion installed" 0 "bin=$aimemBin;cmd=$aimemCmd"
+}
+
+function Mod-Mineru {
+    $phase = "mineru"
+    Write-Log INFO $phase "start" "MinerU"
+    $mineruVersion = if ($env:MINERU_VERSION) { $env:MINERU_VERSION.Trim() } else { "4.0.10" }
+    $mineruPrefix = if ($env:MINERU_PREFIX) { $env:MINERU_PREFIX.Trim() } else { Join-Path $HOME ".local\share\setup-ai\mineru" }
+    $venv = Join-Path $mineruPrefix "venv"
+    $venvPython = Join-Path $venv "Scripts\python.exe"
+    $mineruBin = Join-Path $venv "Scripts\mineru.exe"
+    $mineruKitBin = Join-Path $venv "Scripts\mineru-kit.exe"
+    $needsRepair = -not (Test-Path -LiteralPath $venvPython -PathType Leaf) -or
+        -not (Test-Path -LiteralPath $mineruBin -PathType Leaf) -or
+        -not (Test-Path -LiteralPath $mineruKitBin -PathType Leaf)
+    if (-not $needsRepair) {
+        $script:SetupAiMineruProbe = ''
+        $probeOk = Invoke-Step -Phase $phase -Optional -Verify -Action {
+            $script:SetupAiMineruProbe = (& $venvPython -c "import importlib.metadata as m; print(m.version('mineru'))" 2>&1 | Out-String).Trim()
+        }
+        if ($probeOk -and $script:SetupAiMineruProbe -eq $mineruVersion) {
+            Invoke-Step -Phase $phase -Verify -Action { & $mineruBin --help }
+            Invoke-Step -Phase $phase -Verify -Action { & $mineruKitBin --help }
+            Add-UserPathEntry -Entry (Split-Path -Parent $mineruKitBin) -Phase $phase
+            Update-SessionPath
+            Write-Log INFO $phase "already_present" "MinerU $mineruVersion already installed" 0 "path=$mineruKitBin"
+            return
+        }
+        Write-Log INFO $phase "repair_required" "MinerU version differs from the pinned version; repairing" 0 "expected=$mineruVersion;actual=$($script:SetupAiMineruProbe)"
+    } else {
+        Write-Log INFO $phase "install_required" "MinerU files are missing; installing" 0 "path=$mineruKitBin"
+    }
+    if (-not (Test-Cmd py) -and -not (Test-Cmd python)) { throw "Python is required to install MinerU" }
+    if (-not (Test-Path -LiteralPath $mineruPrefix -PathType Container)) {
+        Invoke-Step -Phase $phase -Action { New-Item -ItemType Directory -Force -Path $mineruPrefix | Out-Null }
+    }
+    if (-not (Test-Path -LiteralPath $venvPython -PathType Leaf)) {
+        Invoke-Step -Phase $phase -Action {
+            if (Test-Cmd py) { & py -3 -m venv $venv }
+            else { & python -m venv $venv }
+        }
+    }
+    Invoke-Step -Phase $phase -Action { & $venvPython -m pip install --upgrade --force-reinstall "mineru==$mineruVersion" }
+    if (-not (Test-Path -LiteralPath $mineruBin -PathType Leaf) -or -not (Test-Path -LiteralPath $mineruKitBin -PathType Leaf)) {
+        throw "MinerU install incomplete: expected $mineruBin and $mineruKitBin"
+    }
+    $script:SetupAiMineruFinal = ''
+    $finalOk = Invoke-Step -Phase $phase -Verify -Action {
+        $script:SetupAiMineruFinal = (& $venvPython -c "import importlib.metadata as m; print(m.version('mineru'))" 2>&1 | Out-String).Trim()
+    }
+    if (-not $finalOk -or $script:SetupAiMineruFinal -ne $mineruVersion) {
+        Write-Log ERROR $phase "version_mismatch" "MinerU version mismatch after installation" 1 "expected=$mineruVersion;actual=$($script:SetupAiMineruFinal);path=$mineruKitBin"
+        throw "MinerU version mismatch after repair"
+    }
+    Invoke-Step -Phase $phase -Verify -Action { & $mineruBin --help }
+    Invoke-Step -Phase $phase -Verify -Action { & $mineruKitBin --help }
+    Add-UserPathEntry -Entry (Split-Path -Parent $mineruKitBin) -Phase $phase
+    Update-SessionPath
+    Write-Log INFO $phase "verified" "MinerU $mineruVersion installed" 0 "path=$mineruKitBin"
 }
 
 function Mod-LazyVim {
@@ -3004,7 +3079,7 @@ function Mod-Rotator {
 
 $ModuleFn = @{
     'base' = ${function:Mod-Base}; 'node' = ${function:Mod-Node}; 'bun' = ${function:Mod-Bun}
-    'pi' = ${function:Mod-Pi}; 'ai-memory' = ${function:Mod-AiMemory}; 'pi-packages' = ${function:Mod-PiPackages}; 'go' = ${function:Mod-Go}; 'dotenv' = ${function:Mod-Dotenv}; 'lazyvim' = ${function:Mod-LazyVim}; 'ee' = ${function:Mod-Ee}
+    'pi' = ${function:Mod-Pi}; 'ai-memory' = ${function:Mod-AiMemory}; 'mineru' = ${function:Mod-Mineru}; 'pi-packages' = ${function:Mod-PiPackages}; 'go' = ${function:Mod-Go}; 'dotenv' = ${function:Mod-Dotenv}; 'lazyvim' = ${function:Mod-LazyVim}; 'ee' = ${function:Mod-Ee}
     'skills' = ${function:Mod-Skills}
     'pi-workflows' = ${function:Mod-PiWorkflows}; 'herdr' = ${function:Mod-Herdr}; 'claude-code' = ${function:Mod-ClaudeCode}
     'gentle-ai' = ${function:Mod-GentleAi}
@@ -3075,6 +3150,18 @@ function Invoke-QualityGates {
     if ($Selected -contains 'node') {
         Invoke-Step -Phase "quality" -Verify -Action { node --version }
         Invoke-Step -Phase "quality" -Verify -Action { npm --version }
+    }
+    if ($Selected -contains 'mineru') {
+        $mineruPrefix = if ($env:MINERU_PREFIX) { $env:MINERU_PREFIX.Trim() } else { Join-Path $HOME ".local\share\setup-ai\mineru" }
+        $mineruVenv = Join-Path $mineruPrefix "venv"
+        $mineruPython = Join-Path $mineruVenv "Scripts\python.exe"
+        $mineruKit = Join-Path $mineruVenv "Scripts\mineru-kit.exe"
+        if (-not (Test-Path -LiteralPath $mineruPython -PathType Leaf) -or -not (Test-Path -LiteralPath $mineruKit -PathType Leaf)) {
+            throw "mineru quality gate could not find the exact virtual-environment entry points"
+        }
+        Invoke-Step -Phase "quality" -Verify -Action { & $mineruPython -c "import importlib.metadata as m; print('mineru=' + m.version('mineru'))" }
+        Invoke-Step -Phase "quality" -Verify -Action { & (Join-Path $mineruVenv "Scripts\mineru.exe") --help }
+        Invoke-Step -Phase "quality" -Verify -Action { & $mineruKit --help }
     }
     if ($Selected -contains 'bun') {
         if (-not (Test-Cmd bun)) { throw "bun quality gate could not find bun" }

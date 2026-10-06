@@ -114,6 +114,27 @@ for (const pkg of ['typescript-express-starter', '@alibaba-group/open-code-revie
 for (const marker of ['setup-ai extras npm-global ', 'setup-ai extras CLI-Anything ']) {
   if (!sh.includes(marker) || !ps.includes(marker)) throw new Error(`Ownership marker drift: ${marker}`);
 }
+const bashMineru = sh.match(/mod_mineru\(\) \{([\s\S]*?)\n\}/)?.[1] ?? '';
+const psMineru = ps.match(/function Mod-Mineru \{([\s\S]*?)\n\}/)?.[1] ?? '';
+if (!bashMineru.includes('mineru==${MINERU_VERSION}') ||
+    !bashMineru.includes('--force-reinstall') ||
+    !bashMineru.includes('"${mineru_bin}" --help') ||
+    !bashMineru.includes('"${mineru_kit_bin}" --help') ||
+    !bashMineru.includes('local mineru_kit_bin="${venv}/bin/mineru-kit"') ||
+    !psMineru.includes('mineru==$mineruVersion') ||
+    !psMineru.includes('--force-reinstall') ||
+    !psMineru.includes('$mineruBin --help') ||
+    !psMineru.includes('$mineruKitBin --help') ||
+    !psMineru.includes('Scripts\\mineru-kit.exe') ||
+    !sh.includes('MINERU_VERSION="${MINERU_VERSION:-4.0.10}"') ||
+    !sh.includes('persist_mineru_shell_env') ||
+    !ps.includes('function Add-UserPathEntry') ||
+    !ps.includes('SetEnvironmentVariable(\'Path\', $newPath, \'User\')') ||
+    !ps.includes('Invoke-Step -Phase $phase -Action { New-Item -ItemType Directory') ||
+    !ps.includes('else { "4.0.10" }') ||
+    !mjs.includes('name: "mineru"')) {
+  throw new Error('MinerU installation and verification must stay mirrored across Bash, PowerShell, and Node');
+}
 const bashAiMemory = sh.match(/mod_ai_memory\(\) \{([\s\S]*?)\n\}/)?.[1] ?? '';
 const psAiMemory = ps.match(/function Mod-AiMemory \{([\s\S]*?)\n\}/)?.[1] ?? '';
 const bashMemoryInstallAt = bashAiMemory.indexOf('run_cmd "ai-memory" env AIMEM_REF=');

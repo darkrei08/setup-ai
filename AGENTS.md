@@ -71,6 +71,34 @@ logic, verification) **must be mirrored** in both `setup-ai.sh` and
   review, and only then move on; see
   [rdd-review-troubleshooting.md](docs/rdd-review-troubleshooting.md#operational-rule-do-not-switch-branches-during-a-review).
 
+## Agent workflow
+
+- For non-trivial implementation, review, or verification, read `.ai/CONTEXT.md`,
+  `.ai/conventions.md`, `.ai/directives.md`, and the relevant `docs/agents/*.md`
+  files before acting.
+- Load Engineering Excellence for non-trivial work. Use PiWorkflow after
+  `workflow_catalog` when multiple agents or independent workstreams are needed;
+  use ordinary tools for single-agent work and `subagents_run` for one independent
+  delegated task.
+- Keep the task spec-driven, add the smallest applicable functional check, and run
+  the repository quality gates before claiming completion.
+- Do not commit, push, merge, publish, or close issues without explicit user
+  authorization.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live as GitHub issues; use the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Use the default labels `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, and `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+This is a single-context repository. Read `GLOSSARY.md` and relevant ADRs under `docs/adr/` when they exist. See `docs/agents/domain.md`.
+
 ## Commits
 
 - Every commit goes through `gga run` (the pre-commit hook). **Never** use

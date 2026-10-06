@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2034 # variables are consumed by the sourced product functions
 # Issue #103: setup-ai owns a Pi package registration only when its own install created
 # it (absent before, install succeeded, exact settings readback), and uninstall removes
 # only that exact registration while a valid, unchanged receipt vouches for it. Pi roots,

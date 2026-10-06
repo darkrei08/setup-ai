@@ -1,5 +1,21 @@
 # Change & refactor log
 
+## 2026-10-06 — MinerU PDF extraction module
+
+Added the cross-platform `mineru` module to Bash, PowerShell, and the Node launcher.
+It installs pinned MinerU 4.0.10 in an isolated Python virtual environment,
+verifies both CLI entry points, and persists the Unix venv path in the shell
+environment and the Windows venv path in the User PATH. Windows lifecycle
+commands remain unchanged.
+
+## 2026-10-06 — Agent skill routing setup
+
+Configured the Matt Pocock engineering-skill contract for this GitHub repository:
+issue-tracker, triage-label, and single-context domain-doc guidance now live under
+`docs/agents/` and are referenced from `AGENTS.md`. Agent workflow guidance now
+requires Engineering Excellence and the appropriate PiWorkflow path. GGA now reviews
+agent/configuration files and fails closed on provider or verdict ambiguity.
+
 ## 2026-10-05 — Release alignment
 
 GitHub `main` contains the v4.0.0 release line, and `setup-ai` v4.0.0 is released and published. The old dirty branch remains a preserved candidate and is not the release branch. Native Windows/macOS runtime verification is still unavailable. Gentle/Engram integration is pinned globally for agent workflows, but is not committed source.

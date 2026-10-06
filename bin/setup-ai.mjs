@@ -38,6 +38,7 @@ const MODULES = [
   { name: "pi",           core: true,  desc: "pi.dev coding agent CLI" },
   { name: "dotenv",       core: true,  desc: "darkrei08/dotenv dotfiles (Linux only: clones + runs setup_env.sh)" },
   { name: "ai-memory",    core: true,  desc: "ai-memory-kit aimem CLI and templates" },
+  { name: "mineru",       core: true,  desc: "MinerU PDF/document extraction in an isolated Python environment" },
   { name: "lazyvim",      core: true,  desc: "Neovim x86_64 tarball and LazyVim starter (headless sync)" },
   { name: "pi-packages",  core: true,  desc: "Extra Pi packages from a declarative manifest (pi-packages.txt)" },
   { name: "go",           core: true,  desc: "Go toolchain" },

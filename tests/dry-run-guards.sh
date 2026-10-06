@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2034 # variables are consumed by the sourced product functions
 # --dry-run promises no writes: the Pi settings repairs and the pi startup check must
 # only report through dry_run_note. The product functions are sourced in isolation
 # with stubs; no real installer runs.
@@ -43,6 +44,7 @@ DRY_RUN=1
 mkdir -p "${TMP_DIR}" "${PI_AGENT_DIR}" "${HOME}" "${TEST_DIR}/bin"
 : > "${HUMAN_LOG}"
 log_event() { printf '%s|%s|%s|%s|%s|%s\n' "$1" "$2" "$3" "$4" "${5:-0}" "${6:-}" >> "${HUMAN_LOG}"; }
+# shellcheck source=/dev/null
 source "${PRODUCT_FUNCTIONS}"
 
 SETTINGS="${PI_AGENT_DIR}/settings.json"
@@ -95,6 +97,7 @@ check_claude_version_stays_local() {
         require_command() { :; }
         run_cmd() { :; }
         capture_cmd() { printf -v "$1" '%s' "9.9.9"; }
+        # shellcheck disable=SC2123 # the test deliberately empties PATH for this subshell
         DRY_RUN=0 OS_FAMILY=linux PATH="${TEST_DIR}/empty-path"
         mod_claude_code >/dev/null || exit 1
         [[ -z "${claude_version+set}" ]]

@@ -23,15 +23,11 @@
 #   PROVIDER="minimax"
 #   PROVIDER="minimax:MiniMax-M3"
 # NOTE: claude/gemini are not installed on this machine (see `gentle-ai doctor`).
-# Review runs through the OpenCode CLI on the OpenCode Go subscription, the same
-# model this repository is developed with; codex was the earlier choice.
+# Reviews use the configured Codex CLI. Provider prose may precede the verdict;
+# gga scans the first 30 lines for exactly one STATUS: PASSED or STATUS: FAILED
+# line. Strict mode rejects provider failures, timeouts, missing verdicts, and
+# ambiguous verdicts.
 PROVIDER="codex"
-# The reviewer is the opencode agent this machine already runs (gentle-orchestrator:
-# gentle-ai, engram, full tool access), so the review can run its own checks.
-# That agent answers with prose before it states the verdict, which is why the
-# verdict parser is tolerant: a strict parse would block sound reviews on layout.
-# The blocking verdict still comes from the review text, and the committer runs the
-# repository's required commands before committing.
 
 # File patterns to include in review (comma-separated)
 # Default: * (all files)
@@ -40,14 +36,14 @@ PROVIDER="codex"
 #   FILE_PATTERNS="*.py"
 #   FILE_PATTERNS="*.go,*.mod"
 # This repo is a cross-OS installer: bash + PowerShell + a Node ESM launcher.
-FILE_PATTERNS="*.sh,*.ps1,*.mjs,*.js"
+FILE_PATTERNS="*.sh,*.ps1,*.mjs,*.js,*.yml,*.yaml,*.json,AGENTS.md,.gga,.ai/*.md,docs/agents/*.md"
 
 # File patterns to exclude from review (comma-separated)
 # Default: none
 # Examples:
 #   EXCLUDE_PATTERNS="*.test.ts,*.spec.ts"
 #   EXCLUDE_PATTERNS="*_test.go,*.mock.ts"
-EXCLUDE_PATTERNS="logs/*,*.log,*.jsonl"
+EXCLUDE_PATTERNS="logs/*,*.log,*.jsonl,.engram/*"
 
 # File containing code review rules
 # Default: AGENTS.md
@@ -55,7 +51,7 @@ RULES_FILE="AGENTS.md"
 
 # Strict mode: fail if AI response is ambiguous
 # Default: true
-STRICT_MODE="false"
+STRICT_MODE="true"
 
 # Timeout in seconds for AI provider response
 # Default: 300 (5 minutes)

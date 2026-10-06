@@ -8,7 +8,7 @@ The order below is the execution order (`MODULE_ORDER` in `setup-ai.sh`,
 stay identical):
 
 ```
-base node bun pi dotenv ai-memory lazyvim pi-packages go ee skills pi-workflows herdr claude-code codex antigravity opencode gentle-ai [cockpit] [rotator] [extras]
+base node bun pi dotenv ai-memory mineru lazyvim pi-packages go ee skills pi-workflows herdr claude-code codex antigravity opencode gentle-ai [cockpit] [rotator] [extras]
 ```
 
 ## base
@@ -68,6 +68,22 @@ branch-shaped URL for release tags. On Linux/macOS, the current `ai-memory`
 module invokes the ai-memory-kit installer with `--no-skill`. Its uninstall-owned
 paths are `${AIMEM_PREFIX}/bin/aimem` and `${AIMEM_PREFIX}/share/ai-memory-kit`;
 `--uninstall --yes --only ai-memory` removes them without `--purge`; keep `AIMEM_PREFIX` under `$HOME` so the uninstall safety boundary can remove the owned paths.
+
+## mineru
+
+Installs the pinned MinerU `4.0.10` package in an isolated Python virtual environment
+at `${HOME}/.local/share/setup-ai/mineru/venv` (or `MINERU_PREFIX/venv`). The
+module verifies both `mineru` and `mineru-kit`; `mineru-kit parse document.pdf -o
+document.md --tier standard` converts a PDF into Markdown and structured
+artifacts. The first model-backed parse may download model weights. Override the
+release with `MINERU_VERSION` and the install root with `MINERU_PREFIX`.
+
+The Unix shell environment persists the selected `MINERU_PREFIX` and adds its
+virtual environment's `bin` directory to `PATH` when it exists. On Windows, use
+the exact `Scripts\\mineru-kit.exe` path under the same venv; the module verifies
+it after installation, and persists the Windows venv's `Scripts` directory in
+User `PATH`. Windows lifecycle operations remain limited to the modules documented
+in the uninstall section.
 
 ## lazyvim
 

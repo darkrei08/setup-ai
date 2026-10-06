@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2034 # variables are consumed by the sourced product functions
 set -uo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -54,6 +55,7 @@ export HOME
 log_event() {
     printf '%s|%s|%s|%s|%s|%s\n' "$1" "$2" "$3" "$4" "${5:-0}" "${6:-}" >> "${HUMAN_LOG}"
 }
+# shellcheck source=/dev/null
 source "${PRODUCT_FUNCTIONS}"
 
 file_mode() {

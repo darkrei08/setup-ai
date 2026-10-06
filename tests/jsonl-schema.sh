@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2034 # variables are consumed by the sourced product functions
 set -Eeuo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -43,6 +44,7 @@ STEP_FAILED=0
 STEP_FAIL_STEP=""
 STEP_FAIL_RC=0
 TMP_DIR="${TEST_DIR}"
+# shellcheck source=/dev/null
 source "${PRODUCT_FUNCTIONS}"
 
 json_log "2026-09-21T00:00:00Z" "INFO" "test" "plain" "Plain event"

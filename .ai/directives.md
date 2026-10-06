@@ -3,7 +3,7 @@
 ## Always
 
 - Speak to the user in Italian; keep code, comments, technical artifacts, and commit messages in English.
-- Use Pi Workflow and the Engineering Excellence skill for non-trivial implementation, review, and verification work.
+- Use Engineering Excellence for non-trivial implementation, review, and verification work. Before the first PiWorkflow run, call `workflow_catalog`; use a named foreground workflow when multiple agents or independent workstreams are needed, ordinary tools for single-agent work, and `subagents_run` for one independent delegation.
 - Preserve the intentionally dirty primary worktree; use isolated worktrees for candidate changes.
 - Run focused tests, syntax/parse checks, `git diff --check`, the applicable container matrix, GGA, and native review before delivery.
 - Record exact host, image, command, exit code, and proving output for cross-platform checks.
