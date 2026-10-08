@@ -17,6 +17,8 @@ $script:RunningServices = @()
 $script:ProjectIds = @()
 $script:WorkingDirs = @()
 function Test-Cmd { param([string]$Name) return ($Name -ne 'docker' -or $script:FakeDockerAvailable) }
+$script:Restricted = @()
+function icacls { $script:Restricted += ,($args -join ' '); $global:LASTEXITCODE = 0 }
 function docker {
     $call = $args -join ' '
     $script:Calls += ,$call
@@ -52,6 +54,7 @@ try {
         if (-not (Test-Path -LiteralPath (Join-Path $env:CLIPROXYAPI_DIR $f))) { throw "$f was not seeded" }
     }
     if (-not (Select-String -LiteralPath (Join-Path $env:CLIPROXYAPI_DIR 'config.yaml') -Pattern 'REPLACE_WITH' -Quiet)) { throw 'Seeded config lost its placeholders' }
+    if (@($script:Restricted).Count -ne 2) { throw "Credential files were not restricted: $($script:Restricted -join '; ')" }
     Set-Content -LiteralPath (Join-Path $env:CLIPROXYAPI_DIR 'config.yaml') -Value 'edited'
     $script:Events = @()
     Mod-Cliproxyapi

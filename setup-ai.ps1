@@ -2747,6 +2747,11 @@ function Mod-Cliproxyapi {
         if (-not (Test-Path -LiteralPath $target)) {
             New-Item -ItemType Directory -Path $composeDir -Force | Out-Null
             Copy-Item -LiteralPath (Join-Path $ScriptDir "templates\cliproxyapi\$storage\$($templates[$i])") -Destination $target
+            # Mirrors Bash chmod 600: drop inherited ACLs so only the current user can read credential files.
+            if ($targets[$i] -ne 'docker-compose.yml' -and (Test-Cmd icacls)) {
+                icacls $target /inheritance:r /grant:r "${env:USERNAME}:(R,W)" | Out-Null
+                if ($LASTEXITCODE -ne 0) { throw "Could not restrict permissions on $target" }
+            }
             $seeded = $true
         }
     }
