@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `setup-ai.sh` opencode module now approves and rebuilds opencode-ai's blocked npm 12 postinstall and fails unless `opencode --version` exits 0, matching `setup-ai.ps1` ([#57](https://github.com/darkrei08/setup-ai/issues/57)).
+
 ### Changed
 
 - The Node launcher menu is now progressive (preset, optional category drill-down, summary) and redraws in place instead of reprinting the banner on every keypress ([#44](https://github.com/darkrei08/setup-ai/issues/44)).
