@@ -63,12 +63,15 @@ For a one-time installer, `npx` is ideal — nothing is left behind.
   per-module status, step counts); a one-liner to read it back is in
   [docs/logs.md](docs/logs.md).
 - **How setup-ai verifies its state** — it reads the assembled artifacts back
-  instead of trusting exit codes: pi packages in `~/.pi/agent/settings.json`,
+  instead of trusting exit codes: pi packages in the effective agent directory's
+  `settings.json`,
   skills as `<skill-root>/<skill>/SKILL.md` for every targeted agent, installed
   npm trees as `<dir>/node_modules/<pkg>/package.json`.
-- **Live Pi config** — `~/.pi/agent/settings.json` (there is no
-  `~/.pi/agent.json`). The `dotenv` module's `setup_env.sh` populates `~/.pi/agent`
-  with a selective `rsync` from the dotenv checkout's `pi/agent` directory
+- **Live Pi config** — by default `$HOME/.pi/agent/settings.json` (there is no
+  `~/.pi/agent.json`). Set `PI_CODING_AGENT_DIR` before running setup-ai and Pi to
+  relocate the agent directory; both installers read the same variable. The
+  `dotenv` module's `setup_env.sh` populates the selected agent directory with a
+  selective `rsync` from the dotenv checkout's `pi/agent` directory
   (settings, models, prompts, skills, themes, ...), leaving `auth.json`,
   `sessions/` and pi-managed installs untouched. It is a real directory, **not** a
   symlink into the checkout.

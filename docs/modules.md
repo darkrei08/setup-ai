@@ -11,6 +11,10 @@ stay identical):
 base node bun pi dotenv ai-memory [skillopt-sleep] lazyvim pi-packages go ee skills pi-workflows herdr claude-code codex antigravity opencode gentle-ai [cockpit] [cliproxyapi] [extras]
 ```
 
+Path note: examples using `~/.pi/agent` mean the default Pi agent directory. If
+`PI_CODING_AGENT_DIR` is set, substitute that directory in commands and keep the
+same value for Pi and both setup-ai installers.
+
 ## base
 
 System packages (build tools, `git`, `gh`, `python`, `neovim`, `jq`,

@@ -39,8 +39,10 @@ setup-ai scrive in entrambe le root e **verifica leggendo il path esatto**
 (`<dir>/node_modules/<pkg>/package.json`) invece di usare `require.resolve`, che
 risale l'albero e può risolvere una copia shadow (falso `version_mismatch`).
 
-Il percorso è costruito da `$HOME`; pi supporta `PI_CODING_AGENT_DIR` per spostare
-la agent dir, ma `setup-ai.sh` **non** legge quella variabile.
+Il percorso effettivo è `${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}`. Pi, `setup-ai.sh`
+e `setup-ai.ps1` devono usare lo stesso valore; quando la variabile non è impostata
+il default è `$HOME/.pi/agent`. Esporta la variabile prima di eseguire l'installer
+e di avviare Pi quando usi una directory diversa.
 
 **English**
 
@@ -61,13 +63,16 @@ writes both roots and **verifies by reading the exact path**
 (`<dir>/node_modules/<pkg>/package.json`) instead of using `require.resolve`, which
 ascends the tree and can resolve a shadowing copy (a false `version_mismatch`).
 
-The path is built from `$HOME`; pi supports `PI_CODING_AGENT_DIR` to relocate the
-agent dir, but `setup-ai.sh` does **not** read that variable.
+The effective path is `${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}`. Pi,
+`setup-ai.sh`, and `setup-ai.ps1` must use the same value; when the variable is not
+set, the default is `$HOME/.pi/agent`. Export it before running the installer and
+starting Pi when you use a different agent directory.
 
 ```bash
+PI_AGENT_DIR="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}"
 # both roots should hold the same artifact
-ls -l ~/.pi/agent/npm/node_modules/pi-extensible-workflows/package.json \
-      ~/.pi/agent/extensions/node_modules/pi-extensible-workflows/package.json
+ls -l "$PI_AGENT_DIR/npm/node_modules/pi-extensible-workflows/package.json" \
+      "$PI_AGENT_DIR/extensions/node_modules/pi-extensible-workflows/package.json"
 ```
 
 ---
@@ -92,9 +97,10 @@ Cosa fa setup-ai (`ensure_npm_remote_sources`):
 - crea la root e la marca come project root npm con
   `{"name":"pi-extensions","private":true}`, così npm non può risalire in un
   progetto antenato;
-- legge `npm --version` e scrive `allow-remote=all` in `<root>/.npmrc` **solo** se
+- legge `npm --version` e scrive `allow-remote=all`, `allow-git=all` e
+  `allow-scripts=gentle-pi,node-pty,pi-tool-display` in `<root>/.npmrc` **solo** se
   la major è `>= 12`; con npm < 12 logga `remote_sources_default` e non scrive
-  nulla (la chiave non esiste in quelle versioni);
+  nulla (queste chiavi non esistono in quelle versioni);
 - scrive in modalità **append-only** (un `.npmrc` esistente appartiene all'utente e
   può contenere altre chiavi);
 - **verifica leggendo il file che npm leggerà davvero**; se la verifica fallisce
@@ -138,9 +144,10 @@ What setup-ai does (`ensure_npm_remote_sources`):
 - creates the root and marks it as an npm project root with
   `{"name":"pi-extensions","private":true}`, so npm cannot walk up into an ancestor
   project;
-- reads `npm --version` and writes `allow-remote=all` into `<root>/.npmrc` **only**
+- reads `npm --version` and writes `allow-remote=all`, `allow-git=all`, and
+  `allow-scripts=gentle-pi,node-pty,pi-tool-display` into `<root>/.npmrc` **only**
   when the major is `>= 12`; with npm < 12 it logs `remote_sources_default` and
-  writes nothing (the key does not exist in those versions);
+  writes nothing (these keys do not exist in those versions);
 - is **append-only** (an existing `.npmrc` belongs to the user and may hold other
   keys);
 - **verifies by reading the file npm will actually read**; when verification fails
@@ -168,28 +175,35 @@ existing pin into it. It is verified by re-reading npm's own state: event
 `install_scripts_unsupported` and is skipped, and an absent package is a skip.
 
 ```bash
+PI_AGENT_DIR="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}"
 # what setup-ai enables, per install root
-grep -Hx 'allow-remote=all'   ~/.pi/agent/npm/.npmrc ~/.pi/agent/extensions/.npmrc
-grep -Hx 'ignore-scripts=false' ~/.pi/agent/extensions/.npmrc
+grep -Hx 'allow-remote=all' "$PI_AGENT_DIR/npm/.npmrc" "$PI_AGENT_DIR/extensions/.npmrc"
+grep -Hx 'allow-git=all' "$PI_AGENT_DIR/npm/.npmrc" "$PI_AGENT_DIR/extensions/.npmrc"
+grep -Hx 'allow-scripts=gentle-pi,node-pty,pi-tool-display' "$PI_AGENT_DIR/npm/.npmrc" "$PI_AGENT_DIR/extensions/.npmrc"
+grep -Hx 'ignore-scripts=false' "$PI_AGENT_DIR/extensions/.npmrc"
 
 # manual fallback (identical effect; append-only)
-printf '%s\n' 'allow-remote=all' >> ~/.pi/agent/npm/.npmrc
-printf '%s\n' 'allow-remote=all' >> ~/.pi/agent/extensions/.npmrc
-printf '%s\n' 'ignore-scripts=false' >> ~/.pi/agent/extensions/.npmrc
+printf '%s\n' 'allow-remote=all' 'allow-git=all' 'allow-scripts=gentle-pi,node-pty,pi-tool-display' >> "$PI_AGENT_DIR/npm/.npmrc"
+printf '%s\n' 'allow-remote=all' 'allow-git=all' 'allow-scripts=gentle-pi,node-pty,pi-tool-display' >> "$PI_AGENT_DIR/extensions/.npmrc"
+printf '%s\n' 'ignore-scripts=false' >> "$PI_AGENT_DIR/extensions/.npmrc"
 
 # manual fallback for the blocked install scripts (managed root)
-npm install-scripts approve --no-allow-scripts-pin gentle-pi node-pty pi-tool-display --prefix ~/.pi/agent/npm
-npm rebuild --foreground-scripts --prefix ~/.pi/agent/npm gentle-pi node-pty pi-tool-display
+npm install-scripts approve --no-allow-scripts-pin gentle-pi node-pty pi-tool-display --prefix "$PI_AGENT_DIR/npm"
+npm rebuild --foreground-scripts --prefix "$PI_AGENT_DIR/npm" gentle-pi node-pty pi-tool-display
 ```
 
 ```powershell
+$agentDir = if ($env:PI_CODING_AGENT_DIR) { $env:PI_CODING_AGENT_DIR } else { Join-Path $HOME '.pi\agent' }
 # Windows manual fallback
-Add-Content "$HOME\.pi\agent\npm\.npmrc" "allow-remote=all"
-Add-Content "$HOME\.pi\agent\extensions\.npmrc" "allow-remote=all"
-Add-Content "$HOME\.pi\agent\extensions\.npmrc" "ignore-scripts=false"
+foreach ($root in (Join-Path $agentDir 'npm'), (Join-Path $agentDir 'extensions')) {
+  Add-Content (Join-Path $root '.npmrc') 'allow-remote=all'
+  Add-Content (Join-Path $root '.npmrc') 'allow-git=all'
+  Add-Content (Join-Path $root '.npmrc') 'allow-scripts=gentle-pi,node-pty,pi-tool-display'
+}
+Add-Content (Join-Path $agentDir 'extensions\.npmrc') 'ignore-scripts=false'
 
 # manual fallback for the blocked install scripts (managed root)
-Push-Location "$HOME\.pi\agent\npm"; npm install-scripts approve --no-allow-scripts-pin gentle-pi node-pty pi-tool-display; npm rebuild --foreground-scripts gentle-pi node-pty pi-tool-display; Pop-Location
+Push-Location (Join-Path $agentDir 'npm'); npm install-scripts approve --no-allow-scripts-pin gentle-pi node-pty pi-tool-display; npm rebuild --foreground-scripts gentle-pi node-pty pi-tool-display; Pop-Location
 ```
 
 Nota di piattaforma: entrambi gli script configurano le root npm
@@ -842,7 +856,7 @@ Variabili correlate / Related variables:
 | --- | --- | --- | --- |
 | `PI_WORKFLOW_VERSION` | unset → resolved with `npm view pi-extensible-workflows version` | Pins the published workflow version installed into the roots | `setup-ai.sh` only; read by the `pi-workflows` module. |
 | `DEBUG` | `0` | `DEBUG=1` prints `DEBUG`-level lines from the logger | Both scripts. |
-| `PI_CODING_AGENT_DIR` | unset (`~/.pi/agent`) | Relocates **pi**'s agent directory | Read by pi, **not** by `setup-ai.sh` (which builds the path from `$HOME`). |
+| `PI_CODING_AGENT_DIR` | unset (`~/.pi/agent`) | Relocates **pi**'s agent directory | Read by pi and both setup-ai installers; all three must use the same value. |
 | `OPENCODE_PI_BIN` | unset → the `opencode` on `PATH` | Native launcher the `opencode-pi` Pi extension spawns for the local OpenCode CLI | Written (user scope) by `setup-ai.ps1` when the npm shim is not directly spawnable, because the extension spawns without a shell and a `.cmd`/`.ps1` shim fails there; read by the extension, never by the scripts. `setup-ai.sh` only verifies the spawn. |
 
 ---
