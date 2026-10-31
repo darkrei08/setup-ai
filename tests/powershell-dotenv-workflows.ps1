@@ -17,13 +17,10 @@ foreach ($functionAst in $functions) { . ([scriptblock]::Create($functionAst.Ext
 
 $script:FakeNpmMode = 'normal'
 $script:FakeNpmCalls = @()
-$script:FakePiCalls = @()
 $script:RetryProbeCalls = @()
-$script:LogEvents = @()
 
 function Write-Log {
     param($Level, $Phase, $Event, $Message, $ReturnCode = 0, $Meta = '')
-    $script:LogEvents += [pscustomobject]@{ Level = $Level; Phase = $Phase; Event = $Event; Message = $Message; Meta = $Meta }
 }
 function Test-Cmd {
     param([string]$Name)
@@ -48,7 +45,6 @@ function Invoke-Step {
     return $true
 }
 function pi {
-    $script:FakePiCalls += @($args | ForEach-Object { [string]$_ })
     $global:LASTEXITCODE = 0
 }
 function Install-PiPackageOwned {
@@ -126,7 +122,6 @@ function Set-FixtureVariables {
 
 function Invoke-WorkflowModule {
     $script:FakeNpmCalls = @()
-    $script:FakePiCalls = @()
     $script:RetryProbeCalls = @()
     Mod-PiWorkflows | Out-Null
 }
@@ -152,8 +147,9 @@ try {
     Assert-True ($dotenvInstall[0].Arguments -contains 'pi-extensible-workflows@7.8.9') 'dotenv install did not use the resolved workflow version'
     Assert-True (Test-Path -LiteralPath (Join-Path $fixture.DotenvExt '.npmrc')) 'dotenv .npmrc was not created'
     $dotenvNpmrc = Get-Content -Raw -LiteralPath (Join-Path $fixture.DotenvExt '.npmrc')
-    Assert-True ($dotenvNpmrc -match '(?m)^allow-remote=all$') 'dotenv npm 12 remote-source opt-in is missing'
-    Assert-True ($dotenvNpmrc -match '(?m)^ignore-scripts=false$') 'dotenv ignore-scripts=false is missing'
+    # Add-Content writes CRLF on Windows, and `$` in .NET does not match before \r.
+    Assert-True ($dotenvNpmrc -match '(?m)^allow-remote=all\r?$') 'dotenv npm 12 remote-source opt-in is missing'
+    Assert-True ($dotenvNpmrc -match '(?m)^ignore-scripts=false\r?$') 'dotenv ignore-scripts=false is missing'
     $dotenvPackage = Join-Path $fixture.DotenvExt 'node_modules/pi-extensible-workflows/package.json'
     Assert-Equal ((Get-Content -Raw -LiteralPath $dotenvPackage | ConvertFrom-Json).version) '7.8.9' 'dotenv package version was not verified'
 
