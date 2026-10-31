@@ -104,7 +104,7 @@ function New-Fixture {
     Set-Content -LiteralPath (Join-Path $piNpm 'node_modules-marker') -Value 'present'
     return [pscustomobject]@{
         Root = $root; DotenvDir = $dotenv; DotenvExt = $dotenvExt; SourceBarrel = $sourceBarrel
-        PiAgentDir = $piAgent; PiExtDir = $piExt; PiNpmDir = $piNpm
+        PiAgentDir = $piAgent; PiExtDir = $piExt; PiNpmDir = $piNpm; StaleDir = $staleDir
     }
 }
 
@@ -163,6 +163,21 @@ try {
     Link-DotenvWorkflowExtensions -SourceDir $fixture.DotenvExt -TargetDir $targetDir -SourceBarrel $fixture.SourceBarrel -TargetBarrel $targetBarrel | Out-Null
     Assert-Equal (Get-Item -Force -LiteralPath $targetDir).Target (Resolve-Path -LiteralPath $fixture.DotenvExt).Path 'correct extension symlink was not left valid'
     Assert-Equal (Get-Item -Force -LiteralPath $targetBarrel).Target (Resolve-Path -LiteralPath $fixture.SourceBarrel).Path 'correct barrel symlink was not left valid'
+    Assert-True (Test-Path -LiteralPath (Join-Path $fixture.StaleDir 'develop-issues.ts')) 'repoint deleted the previous symlink target contents'
+
+    # An older run could have left a junction instead of a symbolic link; both are
+    # reparse points and both must be repointed, never removed recursively.
+    $junctionRoot = Join-Path $fixture.Root 'junction'
+    $junctionStale = Join-Path $junctionRoot 'stale'
+    $junctionExt = Join-Path $junctionRoot 'extensions'
+    New-Item -ItemType Directory -Force -Path $junctionStale, $junctionExt | Out-Null
+    Set-Content -LiteralPath (Join-Path $junctionStale 'develop-issues.ts') -Value 'stale'
+    $junctionTarget = Join-Path $junctionExt 'pi-ext-workflows'
+    try { New-Item -ItemType Junction -Path $junctionTarget -Target $junctionStale | Out-Null }
+    catch { New-Item -ItemType SymbolicLink -Path $junctionTarget -Target $junctionStale | Out-Null }
+    Link-DotenvWorkflowExtensions -SourceDir $fixture.DotenvExt -TargetDir $junctionTarget -SourceBarrel (Join-Path $junctionRoot 'missing-barrel.ts') -TargetBarrel (Join-Path $junctionExt 'piextworkflows.ts') | Out-Null
+    Assert-Equal (Get-Item -Force -LiteralPath $junctionTarget).Target (Resolve-Path -LiteralPath $fixture.DotenvExt).Path 'stale junction was not repointed'
+    Assert-True (Test-Path -LiteralPath (Join-Path $junctionStale 'develop-issues.ts')) 'repoint deleted the previous junction target contents'
 
     $script:FakeNpmMode = 'missing'
     $failedMissing = $false

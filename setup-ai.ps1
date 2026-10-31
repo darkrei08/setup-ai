@@ -1527,13 +1527,17 @@ function Link-DotenvWorkflowExtensions {
     $targetItem = Get-Item -LiteralPath $TargetDir -Force -ErrorAction SilentlyContinue
     if ($null -eq $targetItem) {
         New-Item -ItemType SymbolicLink -Path $TargetDir -Target $SourceDir -Force | Out-Null
-    } elseif ($targetItem.LinkType -eq 'SymbolicLink') {
+    } elseif ($targetItem.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        # A symbolic link and a junction are both reparse points, and PS 5.1 prompts
+        # for confirmation before removing either one ("has children and the Recurse
+        # parameter was not specified"), which blocks an unattended run. Drop the
+        # link itself without touching what it points at instead.
         $targetPath = [string]$targetItem.Target
         if (-not [IO.Path]::IsPathRooted($targetPath)) { $targetPath = Join-Path (Split-Path -Parent $TargetDir) $targetPath }
         $targetPath = [IO.Path]::GetFullPath($targetPath)
         $sourcePath = [IO.Path]::GetFullPath((Resolve-Path -LiteralPath $SourceDir -ErrorAction Stop).Path)
         if ($targetPath -ne $sourcePath) {
-            Remove-Item -LiteralPath $TargetDir -Force
+            [System.IO.Directory]::Delete($TargetDir, $false)
             New-Item -ItemType SymbolicLink -Path $TargetDir -Target $SourceDir -Force | Out-Null
         }
     }
