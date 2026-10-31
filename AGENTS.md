@@ -71,6 +71,26 @@ logic, verification) **must be mirrored** in both `setup-ai.sh` and
   review, and only then move on; see
   [rdd-review-troubleshooting.md](docs/rdd-review-troubleshooting.md#operational-rule-do-not-switch-branches-during-a-review).
 
+## Deferred publication
+
+Local commit staging and remote publication are separate phases.
+
+- Start each independent installer work unit in a clean registered worktree from the
+  selected local base: one reviewable branch, no unrelated changes.
+- Run the required cross-OS checks, run `gga`, and commit with a Conventional Commit
+  message. A successful commit is a `staged-local` checkpoint, not a push or merge.
+- Record for every work unit: branch, worktree path, commit SHA, the issue or PR that
+  ships it, the exact host, image and commands run with their exit codes, and its
+  publication state.
+- Publication states are `staged-local`, `pushed-branch`, `pr-open`, `merged`,
+  `released`, and `blocked`. A work unit moves to the next state only on an explicit
+  publication decision for that exact commit.
+- Keep staged worktrees and branches intact for later inventory. Never squash,
+  rewrite, delete, push, open a PR, merge, release, or close its issue while a work
+  unit is `staged-local`.
+- Cross-OS evidence must exist before a commit becomes publishable. A platform that
+  could not be exercised is recorded as unverified, never assumed.
+
 ## Commits
 
 - Every commit goes through `gga run` (the pre-commit hook). **Never** use
