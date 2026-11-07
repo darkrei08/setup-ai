@@ -19,6 +19,7 @@ result.
 | LazyVim | Neovim config | clone `https://github.com/LazyVim/starter`, then `nvim --headless "+Lazy! sync" +qa` | x86_64 tarball + same headless sync; distro Neovim on other architectures | package Neovim + same headless sync |
 | TOON | `toon` | `bun add --global --exact @toon-format/cli@2.3.0`; verify `toon --version` -> `2.3.0` | same | same |
 | sqz | `sqz` | declared-only; verify existing `sqz --version` -> `sqz 1.9.0` | same | existing binary required |
+| graphify | `graphify` / `graphify-mcp` | `uv tool install "graphifyy[mcp]"`; verify `graphify --version` | same | same |
 | Engineering Excellence | skill | `npx skills@latest add darkrei08/Engineering-Excellence --agent <agent>` | same | same |
 
 Back to the [README](../README.md) · Related: [modules](./modules.md).

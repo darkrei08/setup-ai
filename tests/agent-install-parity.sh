@@ -22,20 +22,22 @@ for (const modules of [bashModules, powershellModules, nodeModules]) {
   if (!modules.includes('cliproxyapi') || modules.includes('rotator')) {
     throw new Error('CLIProxyAPI must replace rotator in install registries');
   }
-  for (const contextTool of ['toon', 'sqz']) {
+  for (const contextTool of ['toon', 'sqz', 'graphify']) {
     if (!modules.includes(contextTool)) throw new Error(`Missing context module ${contextTool}`);
   }
 }
 for (const [name, source, needles] of [
   ['toon', sh, ['mod_toon()', 'TOON_VERSION', 'toon --version', 'bun add --global --exact']],
   ['sqz', sh, ['mod_sqz()', 'sqz --version']],
+  ['graphify', sh, ['mod_graphify()', 'uv tool install "graphifyy[mcp]"', 'graphify --version', 'graphify-mcp', "import mcp"]],
   ['toon', ps, ['function Mod-Toon', 'toon --version', 'bun add --global --exact']],
   ['sqz', ps, ['function Mod-Sqz', 'sqz --version']],
+  ['graphify', ps, ['function Mod-Graphify', "uv tool install 'graphifyy[mcp]'", 'graphify --version', 'graphify-mcp', 'import mcp']],
 ]) {
   for (const needle of needles) if (!source.includes(needle)) throw new Error(`${name} missing ${needle}`);
 }
 const windowsInventory = ps.match(/function Get-WindowsModuleInventory \{([\s\S]*?)\n    return \$items\n\}/)?.[1] ?? '';
-for (const contextTool of ['toon', 'sqz']) {
+for (const contextTool of ['toon', 'sqz', 'graphify']) {
   if (!windowsInventory.includes(`'${contextTool}' {`)) throw new Error(`Windows uninstall inventory missing ${contextTool}`);
 }
 if (!windowsInventory.includes("'TOON CLI'") || !windowsInventory.includes("'sqz CLI'")) {
