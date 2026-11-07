@@ -22,6 +22,25 @@ for (const modules of [bashModules, powershellModules, nodeModules]) {
   if (!modules.includes('cliproxyapi') || modules.includes('rotator')) {
     throw new Error('CLIProxyAPI must replace rotator in install registries');
   }
+  if (modules.indexOf('anythingllm') !== modules.indexOf('extras') - 1) {
+    throw new Error('AnythingLLM must sit immediately before extras in install registries');
+  }
+}
+const bashAnythingllm = sh.match(/mod_anythingllm\(\) \{([\s\S]*?)\n\}/)?.[1] ?? '';
+const psAnythingllm = ps.match(/function Mod-Anythingllm \{([\s\S]*?)\n\}/)?.[1] ?? '';
+for (const [label, body] of [['Bash', bashAnythingllm], ['PowerShell', psAnythingllm]]) {
+  for (const needle of [
+    'mintplexlabs/anythingllm:latest',
+    'anythingllm_storage',
+    '/app/server/storage',
+    '127.0.0.1:3001:3001',
+    'host.docker.internal',
+    'LLM_PROVIDER=generic-openai',
+    '--env-file',
+    '/api/ping',
+  ]) {
+    if (!body.includes(needle)) throw new Error(`${label} anythingllm module missing ${needle}`);
+  }
 }
 if (/^\s*rotator\s*\)/m.test(sh) || /'rotator'\s*=/.test(ps) ||
     /\{ name: "rotator"/.test(mjs) || !mjs.includes('category: "Gateway"')) {

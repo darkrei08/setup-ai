@@ -1175,7 +1175,7 @@ function Get-PiPackagesManifest {
 # Module registry
 # ==============================================================================
 
-$ModuleOrder = @('base','node','bun','pi','dotenv','ai-memory','skillopt-sleep','lazyvim','pi-packages','go','ee','skills','pi-workflows','herdr','claude-code','codex','antigravity','opencode','gentle-ai','cockpit','cliproxyapi','extras')
+$ModuleOrder = @('base','node','bun','pi','dotenv','ai-memory','skillopt-sleep','lazyvim','pi-packages','go','ee','skills','pi-workflows','herdr','claude-code','codex','antigravity','opencode','gentle-ai','cockpit','cliproxyapi','anythingllm','extras')
 # The launcher passes this ordered selection through -Only for the Gentle AI preset.
 $GentleAiPreset = @('base','node','pi','pi-workflows','gentle-ai')
 
@@ -1201,9 +1201,10 @@ $ModuleDesc = [ordered]@{
     'opencode'     = 'opencode agent CLI (opencode-ai)'
     'cockpit'      = 'cockpit-tools desktop GUI app (optional, CC BY-NC-SA)'
     'cliproxyapi'  = 'CLIProxyAPI and CPA Usage Keeper Docker Compose stack (optional, opt-in)'
+    'anythingllm'  = 'AnythingLLM container wired to the local OpenAI-compatible proxy (optional, opt-in)'
     'extras'       = 'Optional shared Taste, Humanizer, HeroUI, Emil design, MJML email, and Impeccable skills'
 }
-$ModuleOptional = @{ 'skillopt-sleep' = $true; 'cockpit' = $true; 'cliproxyapi' = $true; 'extras' = $true }
+$ModuleOptional = @{ 'skillopt-sleep' = $true; 'cockpit' = $true; 'cliproxyapi' = $true; 'anythingllm' = $true; 'extras' = $true }
 
 # ==============================================================================
 # Modules
@@ -2916,6 +2917,176 @@ function Mod-Cliproxyapi {
 "@ | Tee-Object -FilePath $HumanLog -Append | Out-Host
 }
 
+function Mod-Anythingllm {
+    $phase = 'anythingllm'
+    Write-Log INFO $phase 'start' 'AnythingLLM'
+    $container = 'anythingllm'
+    $volume = 'anythingllm_storage'
+    $image = 'mintplexlabs/anythingllm:latest'
+    $pingUrl = 'http://127.0.0.1:3001/api/ping'
+    $nameFilter = 'name=^/' + $container + '$'
+    $llmBase = if ($env:ANYTHINGLLM_LLM_BASE_PATH) { $env:ANYTHINGLLM_LLM_BASE_PATH } else { 'http://host.docker.internal:8317/v1' }
+    $llmModel = $env:ANYTHINGLLM_LLM_MODEL
+    $llmKey = $env:ANYTHINGLLM_LLM_KEY
+
+    if (-not (Test-Cmd docker)) {
+        Write-Log WARN $phase 'docker_missing' 'Docker is required for AnythingLLM; nothing was started'
+        $script:PostInstallActions += 'anythingllm: install Docker Desktop/Engine, then rerun setup-ai -Only anythingllm'
+        return
+    }
+    # The container owns its storage volume, so an existing one is reused: its provider
+    # settings are creation-only and are not needed to verify it.
+    $existing = @()
+    $stateOk = $true
+    # A nonzero exit may surface as a thrown NativeCommandExitException (the script
+    # sets PSNativeCommandUseErrorActionPreference) or as $LASTEXITCODE; both fail.
+    try { $existing = @(docker ps -aq -f $nameFilter | Where-Object { $_ }) } catch { $stateOk = $false }
+    if (-not $stateOk) {
+        Write-Log ERROR $phase 'container_state_unknown' 'Could not read the AnythingLLM container state' 1
+        throw 'Could not read the AnythingLLM container state'
+    }
+    if ($existing.Count -eq 0) {
+        # A new container needs the provider wired from the environment: setup-ai never
+        # generates a key and never reads another application's credentials.
+        if (-not $llmModel -or -not $llmKey) {
+            Write-Log WARN $phase 'provider_not_configured' 'ANYTHINGLLM_LLM_MODEL and ANYTHINGLLM_LLM_KEY are required to wire the local OpenAI-compatible provider; nothing was started'
+            $script:PostInstallActions += 'anythingllm: set ANYTHINGLLM_LLM_MODEL (model id) and ANYTHINGLLM_LLM_KEY (proxy client key), then rerun setup-ai -Only anythingllm'
+            return
+        }
+        # Pull the official tag explicitly: a cached local image is not proof of it.
+        Invoke-Step -Phase $phase -Action { docker pull $image }
+        # The key travels by file so it never reaches argv or the command log.
+        $envFile = [IO.Path]::GetTempFileName()
+        try {
+            # UTF-8 without a BOM: PS 5.1's utf8 encoding writes a BOM that would corrupt the
+            # first --env-file line, and ascii would mangle a non-ASCII key or model id.
+            $envLines = @(
+                'STORAGE_DIR=/app/server/storage'
+                'LLM_PROVIDER=generic-openai'
+                "GENERIC_OPEN_AI_BASE_PATH=$llmBase"
+                "GENERIC_OPEN_AI_MODEL_PREF=$llmModel"
+                "GENERIC_OPEN_AI_API_KEY=$llmKey"
+                'GENERIC_OPEN_AI_MODEL_TOKEN_LIMIT=128000'
+            )
+            [IO.File]::WriteAllText($envFile, (($envLines -join "`n") + "`n"), (New-Object System.Text.UTF8Encoding($false)))
+            Invoke-Step -Phase $phase -Action {
+                docker run -d --name $container --restart unless-stopped --add-host host.docker.internal:host-gateway `
+                    -p 127.0.0.1:3001:3001 -v "${volume}:/app/server/storage" --env-file $envFile $image
+            }
+        } finally {
+            try {
+                Remove-Item -LiteralPath $envFile -Force -ErrorAction Stop
+            } catch {
+                Write-Log ERROR $phase 'cleanup_failed' "Could not remove the temporary provider env file, so the proxy key stays on disk: $($_.Exception.Message)" 1 "path=$envFile"
+                throw 'Could not remove the temporary provider env file'
+            }
+        }
+    } else {
+        $running = @()
+        $runningOk = $true
+        try { $running = @(docker ps -q -f $nameFilter -f 'status=running' | Where-Object { $_ }) } catch { $runningOk = $false }
+        if (-not $runningOk) {
+            Write-Log ERROR $phase 'container_state_unknown' 'Could not read whether the AnythingLLM container is running' 1
+            throw 'Could not read whether the AnythingLLM container is running'
+        }
+        # A same-named container is only anythingllm when it has the documented shape: never
+        # start, or claim, a container that is bound publicly or stores somewhere else.
+        $shape = ''
+        $shapeOk = $true
+        try {
+            $shape = @(docker inspect --format '{{.Config.Image}}|{{with index .HostConfig.PortBindings "3001/tcp"}}{{range .}}{{.HostIp}}:{{.HostPort}}{{end}}{{end}}|{{range .Mounts}}{{.Name}}={{.Destination}},{{end}}' $container | Where-Object { $_ }) -join ''
+        } catch { $shapeOk = $false }
+        if (-not $shapeOk) {
+            Write-Log ERROR $phase 'container_inspect_failed' 'Could not inspect the existing AnythingLLM container' 1 "name=$container"
+            throw 'Could not inspect the existing AnythingLLM container'
+        }
+        $expectedShape = $image + '|127.0.0.1:3001|' + "$volume=/app/server/storage,"
+        if ($shape -cne $expectedShape) {
+            Write-Log ERROR $phase 'container_mismatch' "An existing $container container is not the documented AnythingLLM shape (image, 127.0.0.1:3001 binding, $volume storage); nothing was changed" 1 "found=$shape"
+            throw 'Existing AnythingLLM container does not match the documented shape'
+        }
+        if ($running.Count -eq 0) {
+            Invoke-Step -Phase $phase -Action { docker start $container }
+        } else {
+            Write-Log INFO $phase 'container_reused' 'The AnythingLLM container already exists with the documented shape and keeps its storage volume'
+        }
+    }
+    # A 55 second budget plus the last request keeps the whole probe inside a minute.
+    $deadline = (Get-Date).AddSeconds(55)
+    $serving = $false
+    while ((Get-Date) -lt $deadline) {
+        try {
+            $resp = Invoke-WebRequest -Uri $pingUrl -TimeoutSec 5 -UseBasicParsing -ErrorAction Stop
+            if ($resp.Content.TrimEnd([char]13, [char]10) -ceq '{"online":true}') { $serving = $true; break }
+        } catch {
+            # Still starting: the loop is the retry, not an error.
+        }
+        Start-Sleep -Seconds 2
+    }
+    if (-not $serving) {
+        Write-Log ERROR $phase 'ping_failed' "AnythingLLM did not answer $pingUrl with online=true within a minute" 1 "url=$pingUrl"
+        throw 'AnythingLLM did not answer its ping endpoint with online=true within a minute'
+    }
+    # A ping proves the app serves, not what it was wired to: read the provider back.
+    $setupUrl = 'http://127.0.0.1:3001/api/setup-complete'
+    try {
+        $setup = (Invoke-RestMethod -Uri $setupUrl -TimeoutSec 10 -ErrorAction Stop).results
+    } catch {
+        Write-Log ERROR $phase 'provider_readback_failed' 'Could not read the AnythingLLM provider settings back' 1 "url=$setupUrl"
+        throw 'Could not read the AnythingLLM provider settings back'
+    }
+    # The base path the container was created with is the reference, so a rerun does not
+    # depend on the creation-time variables at all.
+    $containerBase = ''
+    $baseOk = $true
+    try {
+        # Filter inside the pipeline so no other container variable (the proxy key) is ever
+        # captured into a PowerShell variable.
+        $baseLine = @(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' $container |
+            Select-String -Pattern '^GENERIC_OPEN_AI_BASE_PATH=' -CaseSensitive |
+            ForEach-Object { $_.Line }) -join ''
+        $containerBase = $baseLine -creplace '^GENERIC_OPEN_AI_BASE_PATH=', ''
+    } catch { $baseOk = $false }
+    if (-not $baseOk -or -not $containerBase) {
+        Write-Log ERROR $phase 'provider_readback_failed' 'Could not read the AnythingLLM base path from the container' 1 "name=$container"
+        throw 'Could not read the AnythingLLM base path from the container'
+    }
+    if ($setup.LLMProvider -cne 'generic-openai' -or $setup.GenericOpenAiBasePath -cne $containerBase) {
+        Write-Log ERROR $phase 'provider_mismatch' 'AnythingLLM is not using the documented provider' 1 "provider=$($setup.LLMProvider);base=$($setup.GenericOpenAiBasePath);expected_base=$containerBase"
+        throw 'AnythingLLM is not using the documented provider'
+    }
+    # Prove the wired provider answers. The key and model stay in the container's own
+    # environment, so no secret reaches this shell or the command log.
+    $probeScript = 'curl -fsS --max-time 30 -X POST "${GENERIC_OPEN_AI_BASE_PATH}/chat/completions" -H "Authorization: Bearer ${GENERIC_OPEN_AI_API_KEY}" -H "Content-Type: application/json" -d "{\"model\":\"${GENERIC_OPEN_AI_MODEL_PREF}\",\"messages\":[{\"role\":\"user\",\"content\":\"reply with OK\"}],\"max_tokens\":4}"'
+    $probe = ''
+    $probeOk = $true
+    try { $probe = @(docker exec $container sh -lc $probeScript 2>&1 | Where-Object { $_ }) -join "`n" } catch { $probeOk = $false }
+    if (-not $probeOk) {
+        Write-Log ERROR $phase 'provider_probe_failed' 'AnythingLLM cannot use the proxy provider it is configured with' 1 "probe_length=$($probe.Length)"
+        throw 'AnythingLLM cannot use the proxy provider it is configured with'
+    }
+    $completion = $null
+    try { $completion = $probe | ConvertFrom-Json -ErrorAction Stop } catch { $completion = $null }
+    # The top-level choices key must be a JSON array carrying a message object with content,
+    # the same shape Bash asserts. The probe body is never logged: a proxy error could echo
+    # the Authorization header.
+    $choicesProperty = if ($completion) { $completion.PSObject.Properties['choices'] } else { $null }
+    $choices = if ($choicesProperty) { @($choicesProperty.Value) } else { @() }
+    if (-not ($choicesProperty -and ($choicesProperty.Value -is [array]) -and $choices.Count -ge 1 -and
+            $choices[0].message -and $null -ne $choices[0].message.content)) {
+        Write-Log ERROR $phase 'provider_probe_failed' 'The proxy provider answered without a completion' 1 "probe_length=$($probe.Length)"
+        throw 'The proxy provider answered without a completion'
+    }
+    Write-Log INFO $phase 'container_running' 'AnythingLLM is serving on http://127.0.0.1:3001' 0 "ping=online;provider=$($setup.LLMProvider);base=$($setup.GenericOpenAiBasePath)"
+    @"
+  AnythingLLM: http://127.0.0.1:3001
+  Create the admin account on first visit, then generate an API key in Settings -> API Keys to reach /api/v1.
+  Open http://127.0.0.1:3001/api/setup-complete to confirm LLMProvider=generic-openai.
+  The container reaches the proxy on the Docker bridge gateway, not on host loopback: the
+  proxy must listen on an address that gateway can reach, for example 0.0.0.0:8317.
+"@ | Tee-Object -FilePath $HumanLog -Append | Out-Host
+}
+
 $ModuleFn = @{
     'base' = ${function:Mod-Base}; 'node' = ${function:Mod-Node}; 'bun' = ${function:Mod-Bun}
     'pi' = ${function:Mod-Pi}; 'ai-memory' = ${function:Mod-AiMemory}; 'skillopt-sleep' = ${function:Mod-SkillOptSleep}; 'pi-packages' = ${function:Mod-PiPackages}; 'go' = ${function:Mod-Go}; 'dotenv' = ${function:Mod-Dotenv}; 'lazyvim' = ${function:Mod-LazyVim}; 'ee' = ${function:Mod-Ee}
@@ -2923,7 +3094,7 @@ $ModuleFn = @{
     'pi-workflows' = ${function:Mod-PiWorkflows}; 'herdr' = ${function:Mod-Herdr}; 'claude-code' = ${function:Mod-ClaudeCode}
     'gentle-ai' = ${function:Mod-GentleAi}
     'codex' = ${function:Mod-Codex}; 'antigravity' = ${function:Mod-Antigravity}
-    'opencode' = ${function:Mod-Opencode}; 'cockpit' = ${function:Mod-Cockpit}; 'cliproxyapi' = ${function:Mod-Cliproxyapi}
+    'opencode' = ${function:Mod-Opencode}; 'cockpit' = ${function:Mod-Cockpit}; 'cliproxyapi' = ${function:Mod-Cliproxyapi}; 'anythingllm' = ${function:Mod-Anythingllm}
     'extras' = ${function:Mod-Extras}
 }
 
@@ -3271,6 +3442,14 @@ function Get-WindowsModuleInventory {
                 Resource = 'CLIProxyAPI stack'
                 Classification = 'protected'
                 Reason = 'proxy binary, keys, and configurations are protected'
+            }
+        }
+        'anythingllm' {
+            $items += [pscustomobject]@{
+                Module = 'anythingllm'
+                Resource = 'AnythingLLM container and storage volume'
+                Classification = 'protected'
+                Reason = 'container storage holds user documents and settings'
             }
         }
         'ai-memory' {

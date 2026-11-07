@@ -8,7 +8,7 @@ The order below is the execution order (`MODULE_ORDER` in `setup-ai.sh`,
 stay identical):
 
 ```
-base node bun pi dotenv ai-memory [skillopt-sleep] lazyvim pi-packages go ee skills pi-workflows herdr claude-code codex antigravity opencode gentle-ai [cockpit] [cliproxyapi] [extras]
+base node bun pi dotenv ai-memory [skillopt-sleep] lazyvim pi-packages go ee skills pi-workflows herdr claude-code codex antigravity opencode gentle-ai [cockpit] [cliproxyapi] [anythingllm] [extras]
 ```
 
 ## base
@@ -260,6 +260,44 @@ configuration is logged with setup guidance. `--dry-run` does
 not invoke Docker. This module manages the existing Compose stack; it does not
 install CLIProxyAPI binaries.
 
+## anythingllm *(opt-in)*
+
+Runs the official `mintplexlabs/anythingllm:latest` container detached as
+`anythingllm`, bound to `127.0.0.1:3001` only, with the persistent volume
+`anythingllm_storage` on `/app/server/storage` and `--restart unless-stopped`. It
+adds the `host.docker.internal:host-gateway` mapping, which resolves inside the
+container to the Docker bridge gateway (`172.17.0.1` by default), so the proxy
+must listen on an address that gateway can reach (`0.0.0.0:8317`), not on
+`127.0.0.1` alone. Point `ANYTHINGLLM_LLM_BASE_PATH` somewhere else when the proxy
+lives on another host.
+
+The LLM provider is the OpenAI-compatible one pointed at the local proxy:
+`LLM_PROVIDER=generic-openai`, `GENERIC_OPEN_AI_BASE_PATH` (default
+`http://host.docker.internal:8317/v1`, override with `ANYTHINGLLM_LLM_BASE_PATH`),
+`GENERIC_OPEN_AI_MODEL_PREF` from `ANYTHINGLLM_LLM_MODEL` and the client key from
+`ANYTHINGLLM_LLM_KEY`. Because CLIProxyAPI fans out to every configured provider,
+that single setting is what gives AnythingLLM the whole model catalog. Setup-ai
+never generates a key and never reads another application's config: the variables
+come from your environment, are handed to Docker through `--env-file`, and never
+appear in argv or in the command log. Without both variables no new container is
+created: the module logs a warning and a post-install action.
+
+Verification is the instance's own ping endpoint: `curl -fsS
+http://127.0.0.1:3001/api/ping` must answer exactly `{"online":true}`. The probe
+retries for about a minute and then fails, so a container that never becomes
+healthy is reported instead of assumed. Missing Docker is logged with setup
+guidance, and `--dry-run` never invokes Docker. An existing `anythingllm`
+container is reused and verified without needing those variables, never
+recreated, because its volume holds your documents: recreate it by hand (`docker
+rm -f anythingllm`) to change provider settings. A same-named container that is
+not the documented shape (image, `127.0.0.1:3001` binding, `anythingllm_storage`
+on `/app/server/storage`) is an error, never started or claimed. After the ping,
+`/api/setup-complete` is read back with `jq` and must report
+`LLMProvider=generic-openai` with the base path the container was created with; `jq`
+comes with the `base` module, and without it the module fails instead of guessing.
+After the first visit, create the admin account and generate an API key in Settings
+-> API Keys to use the `/api/v1` HTTP API.
+
 ## Uninstall
 
 Legacy rotator cleanup is uninstall-only and requires setup-ai ownership evidence.
@@ -277,8 +315,9 @@ directory only when its marker names the pinned revision and `--purge` is given.
 Anything else is reported as `skipped (not verified as setup-ai-owned)`. The shared
 skills, Impeccable files, and HyperFrames skill updates are not removed.
 
-On Windows, `setup-ai.ps1` refuses `-DryRun` and `-Uninstall` with exit 2 and points
-users to `setup-ai.sh`; Windows lifecycle operations are not implemented yet.
+On Windows, `setup-ai.ps1` refuses `-DryRun` with exit 2 and points users to
+`setup-ai.sh`. `-Uninstall` prints the Windows resource inventory instead; removals
+still require `-Yes`.
 
 Back to the [README](../README.md) · Related:
 [install matrix](./install-matrix.md) · [logs](./logs.md) ·

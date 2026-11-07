@@ -809,7 +809,7 @@ EOF
 # unsupported" when a runtime it targets is still absent.
 # ==============================================================================
 
-MODULE_ORDER=(base node bun pi dotenv ai-memory skillopt-sleep lazyvim pi-packages go ee skills pi-workflows herdr claude-code codex antigravity opencode gentle-ai cockpit cliproxyapi extras)
+MODULE_ORDER=(base node bun pi dotenv ai-memory skillopt-sleep lazyvim pi-packages go ee skills pi-workflows herdr claude-code codex antigravity opencode gentle-ai cockpit cliproxyapi anythingllm extras)
 # The launcher passes this ordered selection through --only for the Gentle AI preset.
 GENTLE_AI_PRESET=(base node pi pi-workflows gentle-ai)
 
@@ -836,13 +836,14 @@ module_desc() {
         opencode) printf '%s\n' "opencode agent CLI (opencode-ai)" ;;
         cockpit) printf '%s\n' "cockpit-tools desktop GUI app (optional, CC BY-NC-SA)" ;;
         cliproxyapi) printf '%s\n' "CLIProxyAPI and CPA Usage Keeper Docker Compose stack (optional, opt-in)" ;;
+        anythingllm) printf '%s\n' "AnythingLLM container wired to the local OpenAI-compatible proxy (optional, opt-in)" ;;
         extras) printf '%s\n' "Optional shared Taste, Humanizer, HeroUI, Emil design, MJML email, and Impeccable skills" ;;
         *) return 1 ;;
     esac
 }
 
 module_is_optional() {
-    [[ "$1" == "cockpit" || "$1" == "cliproxyapi" || "$1" == "skillopt-sleep" || "$1" == "extras" ]]
+    [[ "$1" == "cockpit" || "$1" == "cliproxyapi" || "$1" == "anythingllm" || "$1" == "skillopt-sleep" || "$1" == "extras" ]]
 }
 
 # ------------------------------------------------------------------------------
@@ -3501,6 +3502,166 @@ mod_cliproxyapi() {
 HINT
 }
 
+# --- AnythingLLM (opt-in) --------------------------------------------------
+mod_anythingllm() {
+    section "AnythingLLM"
+    local container="anythingllm"
+    local volume="anythingllm_storage"
+    local image="mintplexlabs/anythingllm:latest"
+    local ping_url="http://127.0.0.1:3001/api/ping"
+    local llm_base="${ANYTHINGLLM_LLM_BASE_PATH:-http://host.docker.internal:8317/v1}"
+    local llm_model="${ANYTHINGLLM_LLM_MODEL:-}"
+    local llm_key="${ANYTHINGLLM_LLM_KEY:-}"
+
+    if (( DRY_RUN == 1 )); then
+        dry_run_note "anythingllm" "run ${container} from ${image} on 127.0.0.1:3001 with volume ${volume}, then verify ${ping_url} answers online"
+        return 0
+    fi
+    if ! command -v docker >/dev/null 2>&1; then
+        log_event "WARN" "anythingllm" "docker_missing" \
+            "Docker is required for AnythingLLM; nothing was started" 0
+        POST_INSTALL_ACTIONS+=("anythingllm: install Docker Desktop/Engine, then rerun setup-ai --only anythingllm")
+        return 0
+    fi
+    # The container owns its storage volume, so an existing one is reused: its provider
+    # settings are creation-only and are not needed to verify it.
+    local existing running
+    if ! existing="$(docker ps -aq -f "name=^/${container}$")"; then
+        log_event "ERROR" "anythingllm" "container_state_unknown" \
+            "Could not read the AnythingLLM container state" 1
+        return 1
+    fi
+    if [[ -z "${existing}" ]]; then
+        # A new container needs the provider wired from the environment: setup-ai never
+        # generates a key and never reads another application's credentials.
+        if [[ -z "${llm_model}" || -z "${llm_key}" ]]; then
+            log_event "WARN" "anythingllm" "provider_not_configured" \
+                "ANYTHINGLLM_LLM_MODEL and ANYTHINGLLM_LLM_KEY are required to wire the local OpenAI-compatible provider; nothing was started" 0
+            POST_INSTALL_ACTIONS+=("anythingllm: export ANYTHINGLLM_LLM_MODEL (model id) and ANYTHINGLLM_LLM_KEY (proxy client key), then rerun setup-ai --only anythingllm")
+            return 0
+        fi
+        # Pull the official tag explicitly: a cached local image is not proof of it.
+        run_cmd "anythingllm" docker pull "${image}"
+        # The key travels by file so it never reaches argv or the command log.
+        local env_file="${TMP_DIR}/anythingllm.env"
+        (umask 077; cat >"${env_file}" <<ENV
+STORAGE_DIR=/app/server/storage
+LLM_PROVIDER=generic-openai
+GENERIC_OPEN_AI_BASE_PATH=${llm_base}
+GENERIC_OPEN_AI_MODEL_PREF=${llm_model}
+GENERIC_OPEN_AI_API_KEY=${llm_key}
+GENERIC_OPEN_AI_MODEL_TOKEN_LIMIT=128000
+ENV
+        )
+        run_cmd "anythingllm" docker run -d --name "${container}" \
+            --restart unless-stopped \
+            --add-host host.docker.internal:host-gateway \
+            -p 127.0.0.1:3001:3001 \
+            -v "${volume}:/app/server/storage" \
+            --env-file "${env_file}" \
+            "${image}" || { rm -f "${env_file}"; return 1; }
+        rm -f "${env_file}"
+    else
+        if ! running="$(docker ps -q -f "name=^/${container}$" -f status=running)"; then
+            log_event "ERROR" "anythingllm" "container_state_unknown" \
+                "Could not read whether the AnythingLLM container is running" 1
+            return 1
+        fi
+        # A same-named container is only anythingllm when it has the documented shape: never
+        # start, or claim, a container that is bound publicly or stores somewhere else.
+        local shape
+        if ! shape="$(docker inspect --format '{{.Config.Image}}|{{with index .HostConfig.PortBindings "3001/tcp"}}{{range .}}{{.HostIp}}:{{.HostPort}}{{end}}{{end}}|{{range .Mounts}}{{.Name}}={{.Destination}},{{end}}' "${container}")"; then
+            log_event "ERROR" "anythingllm" "container_inspect_failed" \
+                "Could not inspect the existing AnythingLLM container" 1 "name=${container}"
+            return 1
+        fi
+        if [[ "${shape}" != "${image}|127.0.0.1:3001|${volume}=/app/server/storage," ]]; then
+            log_event "ERROR" "anythingllm" "container_mismatch" \
+                "An existing ${container} container is not the documented AnythingLLM shape (image, 127.0.0.1:3001 binding, ${volume} storage); nothing was changed" 1 "found=${shape}"
+            return 1
+        fi
+        if [[ -z "${running}" ]]; then
+            run_cmd "anythingllm" docker start "${container}"
+        else
+            log_event "INFO" "anythingllm" "container_reused" \
+                "The AnythingLLM container already exists with the documented shape and keeps its storage volume" 0
+        fi
+    fi
+    # A 55 second budget plus the last request keeps the whole probe inside a minute.
+    local deadline=$(( SECONDS + 55 )) ping_body="" serving=0
+    while (( SECONDS < deadline )); do
+        if ping_body="$(curl -fsS --max-time 5 "${ping_url}" 2>/dev/null)" &&
+            [[ "${ping_body}" == '{"online":true}' ]]; then
+            serving=1
+            break
+        fi
+        sleep 2
+    done
+    if (( serving == 0 )); then
+        log_event "ERROR" "anythingllm" "ping_failed" \
+            "AnythingLLM did not answer ${ping_url} with online=true within a minute" 1 "last=${ping_body}"
+        return 1
+    fi
+    # A ping proves the app serves, not what it was wired to: read the provider back.
+    local setup_url="http://127.0.0.1:3001/api/setup-complete" setup_body provider_value base_value
+    if ! command -v jq >/dev/null 2>&1; then
+        log_event "ERROR" "anythingllm" "jq_missing" \
+            "jq is required to read the provider settings back; install it and rerun" 1
+        return 1
+    fi
+    if ! setup_body="$(curl -fsS --max-time 10 "${setup_url}")"; then
+        log_event "ERROR" "anythingllm" "provider_readback_failed" \
+            "Could not read the AnythingLLM provider settings back" 1 "url=${setup_url}"
+        return 1
+    fi
+    if ! provider_value="$(printf '%s' "${setup_body}" | jq -r '.results.LLMProvider // empty')" ||
+        ! base_value="$(printf '%s' "${setup_body}" | jq -r '.results.GenericOpenAiBasePath // empty')"; then
+        log_event "ERROR" "anythingllm" "provider_readback_failed" \
+            "Could not parse the AnythingLLM provider settings" 1 "url=${setup_url}"
+        return 1
+    fi
+    # The base path the container was created with is the reference, so a rerun does not
+    # depend on the creation-time variables at all.
+    local container_base
+    if ! container_base="$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "${container}" | sed -n 's/^GENERIC_OPEN_AI_BASE_PATH=//p')" ||
+        [[ -z "${container_base}" ]]; then
+        log_event "ERROR" "anythingllm" "provider_readback_failed" \
+            "Could not read the AnythingLLM base path from the container" 1 "name=${container}"
+        return 1
+    fi
+    if [[ "${provider_value}" != "generic-openai" || "${base_value}" != "${container_base}" ]]; then
+        log_event "ERROR" "anythingllm" "provider_mismatch" \
+            "AnythingLLM is not using the documented provider" 1 "provider=${provider_value};base=${base_value};expected_base=${container_base}"
+        return 1
+    fi
+    # Prove the wired provider answers. The key and model stay in the container's own
+    # environment, so no secret reaches this shell or the command log.
+    local probe
+    if ! probe="$(docker exec "${container}" sh -lc '
+        curl -fsS --max-time 30 -X POST "${GENERIC_OPEN_AI_BASE_PATH}/chat/completions" \
+            -H "Authorization: Bearer ${GENERIC_OPEN_AI_API_KEY}" \
+            -H "Content-Type: application/json" \
+            -d "{\"model\":\"${GENERIC_OPEN_AI_MODEL_PREF}\",\"messages\":[{\"role\":\"user\",\"content\":\"reply with OK\"}],\"max_tokens\":4}"' 2>&1)"; then
+        log_event "ERROR" "anythingllm" "provider_probe_failed" \
+            "AnythingLLM cannot use the proxy provider it is configured with" 1 "probe_bytes=${#probe}"
+        return 1
+    fi
+    if ! printf '%s' "${probe}" | jq -e '.choices | (type == "array") and (length > 0) and (.[0].message | type) == "object" and (.[0].message.content != null)' >/dev/null 2>&1; then
+        log_event "ERROR" "anythingllm" "provider_probe_failed" \
+            "The proxy provider answered without a completion" 1 "probe_bytes=${#probe}"
+        return 1
+    fi
+    log_event "INFO" "anythingllm" "container_running" \
+        "AnythingLLM is serving on http://127.0.0.1:3001" 0 "ping=${ping_body};provider=${provider_value};base=${base_value}"
+    cat <<HINT | tee -a "${HUMAN_LOG}"
+  AnythingLLM: http://127.0.0.1:3001
+  Create the admin account on first visit, then generate an API key in Settings -> API Keys to reach /api/v1.
+  Open http://127.0.0.1:3001/api/setup-complete to confirm LLMProvider=generic-openai.
+  The container reaches the proxy on the Docker bridge gateway, not on host loopback: the
+  proxy must listen on an address that gateway can reach, for example 0.0.0.0:8317.
+HINT
+}
+
 # ==============================================================================
 # Shell environment
 # ==============================================================================
@@ -4171,28 +4332,6 @@ UNIT
     printf 'removed: %s\n' "${target}"
 }
 
-uninstall_remove_systemd_unit() {
-    local target="$1" unit="${XDG_CONFIG_HOME:-${HOME}/.config}/systemd/user/$1"
-    if [[ ! -e "${unit}" && ! -L "${unit}" ]]; then
-        printf 'skipped (not present): %s\n' "${target}"
-        return 0
-    fi
-    if (( DRY_RUN == 1 )); then
-        printf 'would remove: %s\n' "${target}"
-        return 0
-    fi
-    if command -v systemctl >/dev/null 2>&1; then
-        run_optional "uninstall" systemctl --user disable --now "${target}"
-    fi
-    if rm -f -- "${unit}"; then
-        printf 'removed: %s\n' "${target}"
-    else
-        log_event "ERROR" "uninstall" "systemd_unit_remove_failed" \
-            "Could not remove catalogued systemd user unit" 1 "unit=${unit}"
-        return 1
-    fi
-}
-
 uninstall_remove_shell_rc_line() {
     local target="$1" file rc removed=0 present=0
     for file in "${HOME}/.bashrc" "${HOME}/.zshrc" "${HOME}/.profile"; do
@@ -4277,7 +4416,7 @@ uninstall_entry_selected() {
 uninstall_entry_present() {
     local kind="$1" target="$2" detail="$3" file npm_root
     case "${kind}" in
-        path|owned-path|appimage|systemd-unit)
+        path|owned-path|appimage)
             [[ -e "${target}" || -L "${target}" ]] ;;
         legacy-systemd-unit)
             [[ -e "${XDG_CONFIG_HOME:-${HOME}/.config}/systemd/user/${target}" || -L "${XDG_CONFIG_HOME:-${HOME}/.config}/systemd/user/${target}" ]] ;;
@@ -4327,6 +4466,7 @@ uninstall_print_not_covered() {
     printf '  - cockpit .deb/.rpm installs and macOS brew --cask installs belong to their package manager; only the AppImage is catalogued.\n'
     printf '  - legacy rotator cleanup removes only the receipted Pi registration and exact setup-ai-generated systemd unit; unreceipted npm installs and ~/.tuxevil-rotator user data are preserved.\n'
     printf '  - CLIProxyAPI / CPA Usage Keeper containers and data are left in place; cliproxyapi only seeds templates in ~/.config/setup-ai/cliproxyapi and starts the Compose stack.\n'
+    printf '  - the AnythingLLM container and its anythingllm_storage volume are left in place; the module only pulls the image, runs the container and verifies it.\n'
     printf '  - the opencode vendor installer shell-rc line belongs to the vendor, not this catalog.\n'
     printf "  - Claude Code's vendor installer owns its native launcher and user configuration under %s; setup-ai never removes that auth/config state.\\n" "${HOME}/.claude"
     printf '  - extras: the shared skills, Impeccable files, and HyperFrames skill updates are left in place; global packages and %s/cli-anything are removed only with an exact setup-ai ownership marker.\n' \
@@ -4372,7 +4512,6 @@ run_uninstall() {
             appimage)      uninstall_remove_appimage "${target}" || rc=1 ;;
             npm-global)    uninstall_remove_npm_global "${target}" "${detail}" || rc=1 ;;
             pi-package)    uninstall_remove_pi_package "${target}" || rc=1 ;;
-            systemd-unit)  uninstall_remove_systemd_unit "${target}" || rc=1 ;;
             legacy-systemd-unit) uninstall_remove_legacy_rotator_unit "${target}" || rc=1 ;;
             shell-rc-line) uninstall_remove_shell_rc_line "${target}" || rc=1 ;;
             env-file-line) uninstall_remove_env_file_line "${target}" "${detail}" || rc=1 ;;

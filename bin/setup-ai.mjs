@@ -39,7 +39,7 @@ const MODULES = [
   { name: "pi",           core: true,  category: "Agents", desc: "pi.dev coding agent CLI" },
   { name: "dotenv",       core: true,  category: "System", desc: "darkrei08/dotenv dotfiles (Linux only: clones + runs setup_env.sh)" },
   { name: "ai-memory",    core: true,  category: "Memory & review", desc: "ai-memory-kit aimem CLI and templates" },
-  { name: "skillopt-sleep", core: false, category: "Memory & review", desc: "SkillOpt-Sleep runtime for recurring-task mining and gated skill evolution" },
+  { name: "skillopt-sleep", core: false, category: "Memory & review", desc: "SkillOpt-Sleep runtime for recurring-task mining and gated skill evolution (optional)" },
   { name: "lazyvim",      core: true,  category: "Editors", desc: "Neovim x86_64 tarball and LazyVim starter (headless sync)" },
   { name: "pi-packages",  core: true,  category: "Skills & workflows", desc: "Extra Pi packages from a declarative manifest (pi-packages.txt)" },
   { name: "go",           core: true,  category: "System", desc: "Go toolchain" },
@@ -54,6 +54,7 @@ const MODULES = [
   { name: "gentle-ai",    core: true,  category: "Memory & review", desc: "gentle-ai / gga ecosystem configurator (per-agent select + MCP) + gentle-pi" },
   { name: "cockpit",      core: false, kind: "software", category: "Extras", desc: "cockpit-tools desktop GUI app (optional, CC BY-NC-SA)" },
   { name: "cliproxyapi",  core: false, category: "Gateway", desc: "CLIProxyAPI and CPA Usage Keeper Docker Compose stack (optional, opt-in)" },
+  { name: "anythingllm",  core: false, category: "Gateway", desc: "AnythingLLM container wired to the local OpenAI-compatible proxy (optional, opt-in)" },
   { name: "extras",       core: false, kind: "software", category: "Extras", desc: "Optional shared Taste, Humanizer, HeroUI, Emil design, MJML email, and Impeccable skills" },
 ];
 
