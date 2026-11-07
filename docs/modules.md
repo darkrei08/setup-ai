@@ -8,7 +8,7 @@ The order below is the execution order (`MODULE_ORDER` in `setup-ai.sh`,
 stay identical):
 
 ```
-base node bun [toon] [sqz] pi dotenv ai-memory [skillopt-sleep] lazyvim pi-packages go ee skills pi-workflows herdr claude-code codex antigravity opencode gentle-ai [cockpit] [cliproxyapi] [extras]
+base node bun [toon] [sqz] [graphify] pi dotenv ai-memory [skillopt-sleep] lazyvim pi-packages go ee skills pi-workflows herdr claude-code codex antigravity opencode gentle-ai [cockpit] [cliproxyapi] [extras]
 ```
 
 ## base
@@ -27,16 +27,20 @@ The runtimes the rest of the toolchain needs. Node.js v22 via `nvm` on
 Unix/macOS, `winget` on Windows; `bun`; the Go toolchain; the `pi` CLI through
 `pi.dev/install.sh` (or `install.ps1`).
 
-## toon / sqz *(opt-in)*
+## toon / sqz / graphify *(opt-in)*
 
 The context-tool modules are optional and can be selected independently with
-`--only toon,sqz` or from the menu.
+`--only toon,sqz,graphify` or from the menu.
 
 - **TOON** installs the pinned official `@toon-format/cli@2.3.0` globally with
   Bun. Verification: `toon --version` -> `2.3.0`.
 - **sqz** is declared-only by setup-ai: it is not downloaded or replaced. An
   existing installed binary is required. Verification: `sqz --version` ->
   `sqz 1.9.0`.
+- **graphify** installs the `graphifyy` package with `uv tool install`, which
+  provides both the `graphify` CLI and the `graphify-mcp` server. Verification:
+  `graphify --version`, plus `graphify-mcp` on `PATH`. The install is idempotent:
+  a second run resolves the existing tool environment in place.
 
 LEA and LLMLingua were removed as redundant. LEA duplicated TOON with a lossy
 200-character slice, and LLMLingua needed model weights that were not present

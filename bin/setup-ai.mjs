@@ -38,6 +38,7 @@ const MODULES = [
   { name: "bun",          core: true,  category: "System", desc: "Bun runtime" },
   { name: "toon",         core: false, category: "Context", desc: "TOON CLI converter (installed; verify: toon --version)" },
   { name: "sqz",          core: false, category: "Context", desc: "sqz token-optimized CLI (declared-only; verify: sqz --version)" },
+  { name: "graphify",     core: false, category: "Context", desc: "graphify code knowledge graph and MCP server (uv tool install graphifyy[mcp]; verify: graphify --version)" },
   { name: "pi",           core: true,  category: "Agents", desc: "pi.dev coding agent CLI" },
   { name: "dotenv",       core: true,  category: "System", desc: "darkrei08/dotenv dotfiles (Linux only: clones + runs setup_env.sh)" },
   { name: "ai-memory",    core: true,  category: "Memory & review", desc: "ai-memory-kit aimem CLI and templates" },
