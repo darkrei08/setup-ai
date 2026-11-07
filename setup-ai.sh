@@ -809,7 +809,7 @@ EOF
 # unsupported" when a runtime it targets is still absent.
 # ==============================================================================
 
-MODULE_ORDER=(base node bun pi dotenv ai-memory skillopt-sleep lazyvim pi-packages go ee skills pi-workflows herdr claude-code codex antigravity opencode gentle-ai cockpit cliproxyapi extras)
+MODULE_ORDER=(base node bun pi dotenv ai-memory skillopt-sleep lazyvim pi-packages go ee skills pi-workflows herdr claude-code codex antigravity opencode gentle-ai cockpit cliproxyapi anythingllm extras)
 # The launcher passes this ordered selection through --only for the Gentle AI preset.
 GENTLE_AI_PRESET=(base node pi pi-workflows gentle-ai)
 
@@ -836,13 +836,14 @@ module_desc() {
         opencode) printf '%s\n' "opencode agent CLI (opencode-ai)" ;;
         cockpit) printf '%s\n' "cockpit-tools desktop GUI app (optional, CC BY-NC-SA)" ;;
         cliproxyapi) printf '%s\n' "CLIProxyAPI and CPA Usage Keeper Docker Compose stack (optional, opt-in)" ;;
+        anythingllm) printf '%s\n' "AnythingLLM container wired to the local OpenAI-compatible proxy (optional, opt-in)" ;;
         extras) printf '%s\n' "Optional shared Taste, Humanizer, HeroUI, Emil design, MJML email, and Impeccable skills" ;;
         *) return 1 ;;
     esac
 }
 
 module_is_optional() {
-    [[ "$1" == "cockpit" || "$1" == "cliproxyapi" || "$1" == "skillopt-sleep" || "$1" == "extras" ]]
+    [[ "$1" == "cockpit" || "$1" == "cliproxyapi" || "$1" == "anythingllm" || "$1" == "skillopt-sleep" || "$1" == "extras" ]]
 }
 
 # ------------------------------------------------------------------------------
@@ -3498,6 +3499,82 @@ mod_cliproxyapi() {
   CLIProxyAPI management: http://127.0.0.1:8317/management.html
   CPA Usage Keeper dashboard: http://127.0.0.1:8080
   Add provider accounts in CLIProxyAPI, then refresh Pi's dynamic cliproxyapi catalog.
+HINT
+}
+
+# --- AnythingLLM (opt-in) --------------------------------------------------
+mod_anythingllm() {
+    section "AnythingLLM"
+    local container="anythingllm"
+    local volume="anythingllm_storage"
+    local image="mintplexlabs/anythingllm:latest"
+    local ping_url="http://127.0.0.1:3001/api/ping"
+    local llm_base="${ANYTHINGLLM_LLM_BASE_PATH:-http://host.docker.internal:8317/v1}"
+    local llm_model="${ANYTHINGLLM_LLM_MODEL:-}"
+    local llm_key="${ANYTHINGLLM_LLM_KEY:-}"
+
+    if (( DRY_RUN == 1 )); then
+        dry_run_note "anythingllm" "run ${container} from ${image} on 127.0.0.1:3001 with volume ${volume}, then verify ${ping_url} answers online"
+        return 0
+    fi
+    if ! command -v docker >/dev/null 2>&1; then
+        log_event "WARN" "anythingllm" "docker_missing" \
+            "Docker is required for AnythingLLM; nothing was started" 0
+        POST_INSTALL_ACTIONS+=("anythingllm: install Docker Desktop/Engine, then rerun setup-ai --only anythingllm")
+        return 0
+    fi
+    # The provider is wired from the environment: setup-ai never generates a key and
+    # never reads another application's credentials.
+    if [[ -z "${llm_model}" || -z "${llm_key}" ]]; then
+        log_event "WARN" "anythingllm" "provider_not_configured" \
+            "ANYTHINGLLM_LLM_MODEL and ANYTHINGLLM_LLM_KEY are required to wire the local OpenAI-compatible provider; nothing was started" 0
+        POST_INSTALL_ACTIONS+=("anythingllm: export ANYTHINGLLM_LLM_MODEL (model id) and ANYTHINGLLM_LLM_KEY (proxy client key), then rerun setup-ai --only anythingllm")
+        return 0
+    fi
+    # An existing container owns its storage volume: reuse it instead of destroying data.
+    if [[ -z "$(docker ps -aq -f "name=^/${container}$")" ]]; then
+        # The key travels by file so it never reaches argv or the command log.
+        local env_file="${TMP_DIR}/anythingllm.env"
+        (umask 077; cat >"${env_file}" <<ENV
+STORAGE_DIR=/app/server/storage
+LLM_PROVIDER=generic-openai
+GENERIC_OPEN_AI_BASE_PATH=${llm_base}
+GENERIC_OPEN_AI_MODEL_PREF=${llm_model}
+GENERIC_OPEN_AI_API_KEY=${llm_key}
+GENERIC_OPEN_AI_MODEL_TOKEN_LIMIT=128000
+ENV
+        )
+        run_cmd "anythingllm" docker run -d --name "${container}" \
+            --restart unless-stopped \
+            --add-host host.docker.internal:host-gateway \
+            -p 127.0.0.1:3001:3001 \
+            -v "${volume}:/app/server/storage" \
+            --env-file "${env_file}" \
+            "${image}" || { rm -f "${env_file}"; return 1; }
+        rm -f "${env_file}"
+    elif [[ -z "$(docker ps -q -f "name=^/${container}$" -f status=running)" ]]; then
+        run_cmd "anythingllm" docker start "${container}"
+    else
+        log_event "INFO" "anythingllm" "container_reused" \
+            "The AnythingLLM container already exists and keeps its storage volume; provider settings apply on creation only" 0
+    fi
+    local attempt ping_body=""
+    for attempt in $(seq 1 30); do
+        ping_body="$(curl -fsS --max-time 5 "${ping_url}" 2>/dev/null || true)"
+        if [[ "${ping_body}" == *'"online":true'* ]]; then break; fi
+        sleep 2
+    done
+    if [[ "${ping_body}" != *'"online":true'* ]]; then
+        log_event "ERROR" "anythingllm" "ping_failed" \
+            "AnythingLLM did not answer its ping endpoint" 1 "url=${ping_url};last=${ping_body}"
+        return 1
+    fi
+    log_event "INFO" "anythingllm" "container_running" \
+        "AnythingLLM is serving on http://127.0.0.1:3001" 0 "ping=${ping_body}"
+    cat <<HINT | tee -a "${HUMAN_LOG}"
+  AnythingLLM: http://127.0.0.1:3001
+  Create the admin account on first visit, then generate an API key in Settings -> API Keys to reach /api/v1.
+  Open http://127.0.0.1:3001/api/setup-complete to confirm LLMProvider=generic-openai.
 HINT
 }
 

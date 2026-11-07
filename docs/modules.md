@@ -8,7 +8,7 @@ The order below is the execution order (`MODULE_ORDER` in `setup-ai.sh`,
 stay identical):
 
 ```
-base node bun pi dotenv ai-memory [skillopt-sleep] lazyvim pi-packages go ee skills pi-workflows herdr claude-code codex antigravity opencode gentle-ai [cockpit] [cliproxyapi] [extras]
+base node bun pi dotenv ai-memory [skillopt-sleep] lazyvim pi-packages go ee skills pi-workflows herdr claude-code codex antigravity opencode gentle-ai [cockpit] [cliproxyapi] [anythingllm] [extras]
 ```
 
 ## base
@@ -259,6 +259,33 @@ Once the files have no example values, it runs `docker compose config -q`,
 configuration is logged with setup guidance. `--dry-run` does
 not invoke Docker. This module manages the existing Compose stack; it does not
 install CLIProxyAPI binaries.
+
+## anythingllm *(opt-in)*
+
+Runs the official `mintplexlabs/anythingllm:latest` container detached as
+`anythingllm`, bound to `127.0.0.1:3001` only, with the persistent volume
+`anythingllm_storage` on `/app/server/storage` and `--restart unless-stopped`. It
+adds the `host.docker.internal:host-gateway` mapping so the container can reach a
+proxy listening on the host loopback.
+
+The LLM provider is the OpenAI-compatible one pointed at the local proxy:
+`LLM_PROVIDER=generic-openai`, `GENERIC_OPEN_AI_BASE_PATH` (default
+`http://host.docker.internal:8317/v1`, override with `ANYTHINGLLM_LLM_BASE_PATH`),
+`GENERIC_OPEN_AI_MODEL_PREF` from `ANYTHINGLLM_LLM_MODEL` and the client key from
+`ANYTHINGLLM_LLM_KEY`. Because CLIProxyAPI fans out to every configured provider,
+that single setting is what gives AnythingLLM the whole model catalog. Setup-ai
+never generates a key and never reads another application's config: the variables
+come from your environment, are handed to Docker through `--env-file`, and never
+appear in argv or in the command log. Without both variables the module logs a
+warning and starts nothing.
+
+Verification is the instance's own ping endpoint: `curl -fsS
+http://127.0.0.1:3001/api/ping` must answer `{"online":true}` within 60 seconds.
+Missing Docker is logged with setup guidance, and `--dry-run` never invokes
+Docker. An existing `anythingllm` container is reused, never recreated, because its
+volume holds your documents: recreate it by hand (`docker rm -f anythingllm`) to
+change provider settings. After the first visit, create the admin account and
+generate an API key in Settings -> API Keys to use the `/api/v1` HTTP API.
 
 ## Uninstall
 

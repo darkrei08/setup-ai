@@ -16,6 +16,7 @@ result.
 | opencode | `opencode` | `brew install anomalyco/tap/opencode` | `curl -fsSL https://opencode.ai/install \| bash` | `npm i -g opencode-ai` |
 | cockpit-tools *(opt-in GUI)* | app | `brew install --cask cockpit-tools` | `.deb`/`.rpm`/`.AppImage` | `.msi` |
 | CLIProxyAPI + CPA Usage Keeper *(opt-in)* | Compose stack from bundled templates | Docker Compose v2 | same | same |
+| AnythingLLM *(opt-in)* | `mintplexlabs/anythingllm:latest` container | Docker Engine/Desktop | same | same |
 | LazyVim | Neovim config | clone `https://github.com/LazyVim/starter`, then `nvim --headless "+Lazy! sync" +qa` | x86_64 tarball + same headless sync; distro Neovim on other architectures | package Neovim + same headless sync |
 | Engineering Excellence | skill | `npx skills@latest add darkrei08/Engineering-Excellence --agent <agent>` | same | same |
 

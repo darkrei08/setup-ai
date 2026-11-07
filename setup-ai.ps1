@@ -1175,7 +1175,7 @@ function Get-PiPackagesManifest {
 # Module registry
 # ==============================================================================
 
-$ModuleOrder = @('base','node','bun','pi','dotenv','ai-memory','skillopt-sleep','lazyvim','pi-packages','go','ee','skills','pi-workflows','herdr','claude-code','codex','antigravity','opencode','gentle-ai','cockpit','cliproxyapi','extras')
+$ModuleOrder = @('base','node','bun','pi','dotenv','ai-memory','skillopt-sleep','lazyvim','pi-packages','go','ee','skills','pi-workflows','herdr','claude-code','codex','antigravity','opencode','gentle-ai','cockpit','cliproxyapi','anythingllm','extras')
 # The launcher passes this ordered selection through -Only for the Gentle AI preset.
 $GentleAiPreset = @('base','node','pi','pi-workflows','gentle-ai')
 
@@ -1201,9 +1201,10 @@ $ModuleDesc = [ordered]@{
     'opencode'     = 'opencode agent CLI (opencode-ai)'
     'cockpit'      = 'cockpit-tools desktop GUI app (optional, CC BY-NC-SA)'
     'cliproxyapi'  = 'CLIProxyAPI and CPA Usage Keeper Docker Compose stack (optional, opt-in)'
+    'anythingllm'  = 'AnythingLLM container wired to the local OpenAI-compatible proxy (optional, opt-in)'
     'extras'       = 'Optional shared Taste, Humanizer, HeroUI, Emil design, MJML email, and Impeccable skills'
 }
-$ModuleOptional = @{ 'skillopt-sleep' = $true; 'cockpit' = $true; 'cliproxyapi' = $true; 'extras' = $true }
+$ModuleOptional = @{ 'skillopt-sleep' = $true; 'cockpit' = $true; 'cliproxyapi' = $true; 'anythingllm' = $true; 'extras' = $true }
 
 # ==============================================================================
 # Modules
@@ -2916,6 +2917,77 @@ function Mod-Cliproxyapi {
 "@ | Tee-Object -FilePath $HumanLog -Append | Out-Host
 }
 
+function Mod-Anythingllm {
+    $phase = 'anythingllm'
+    Write-Log INFO $phase 'start' 'AnythingLLM'
+    $container = 'anythingllm'
+    $volume = 'anythingllm_storage'
+    $image = 'mintplexlabs/anythingllm:latest'
+    $pingUrl = 'http://127.0.0.1:3001/api/ping'
+    $nameFilter = 'name=^/' + $container + '$'
+    $llmBase = if ($env:ANYTHINGLLM_LLM_BASE_PATH) { $env:ANYTHINGLLM_LLM_BASE_PATH } else { 'http://host.docker.internal:8317/v1' }
+    $llmModel = $env:ANYTHINGLLM_LLM_MODEL
+    $llmKey = $env:ANYTHINGLLM_LLM_KEY
+
+    if (-not (Test-Cmd docker)) {
+        Write-Log WARN $phase 'docker_missing' 'Docker is required for AnythingLLM; nothing was started'
+        $script:PostInstallActions += 'anythingllm: install Docker Desktop/Engine, then rerun setup-ai -Only anythingllm'
+        return
+    }
+    # The provider is wired from the environment: setup-ai never generates a key and
+    # never reads another application's credentials.
+    if (-not $llmModel -or -not $llmKey) {
+        Write-Log WARN $phase 'provider_not_configured' 'ANYTHINGLLM_LLM_MODEL and ANYTHINGLLM_LLM_KEY are required to wire the local OpenAI-compatible provider; nothing was started'
+        $script:PostInstallActions += 'anythingllm: set ANYTHINGLLM_LLM_MODEL (model id) and ANYTHINGLLM_LLM_KEY (proxy client key), then rerun setup-ai -Only anythingllm'
+        return
+    }
+    # An existing container owns its storage volume: reuse it instead of destroying data.
+    if (@(docker ps -aq -f $nameFilter).Count -eq 0) {
+        # The key travels by file so it never reaches argv or the command log.
+        $envFile = [IO.Path]::GetTempFileName()
+        try {
+            Set-Content -LiteralPath $envFile -Encoding ascii -Value @(
+                'STORAGE_DIR=/app/server/storage'
+                'LLM_PROVIDER=generic-openai'
+                "GENERIC_OPEN_AI_BASE_PATH=$llmBase"
+                "GENERIC_OPEN_AI_MODEL_PREF=$llmModel"
+                "GENERIC_OPEN_AI_API_KEY=$llmKey"
+                'GENERIC_OPEN_AI_MODEL_TOKEN_LIMIT=128000'
+            )
+            Invoke-Step -Phase $phase -Action {
+                docker run -d --name $container --restart unless-stopped --add-host host.docker.internal:host-gateway `
+                    -p 127.0.0.1:3001:3001 -v "${volume}:/app/server/storage" --env-file $envFile $image
+            }
+        } finally {
+            Remove-Item -LiteralPath $envFile -Force -ErrorAction SilentlyContinue
+        }
+    } elseif (@(docker ps -q -f $nameFilter -f 'status=running').Count -eq 0) {
+        Invoke-Step -Phase $phase -Action { docker start $container }
+    } else {
+        Write-Log INFO $phase 'container_reused' 'The AnythingLLM container already exists and keeps its storage volume; provider settings apply on creation only'
+    }
+    $ready = $false
+    for ($i = 0; $i -lt 30; $i++) {
+        try {
+            $pingBody = Invoke-RestMethod -Uri $pingUrl -TimeoutSec 5 -ErrorAction Stop
+            if ($pingBody.online -eq $true) { $ready = $true; break }
+        } catch {
+            # Still starting: the loop is the retry, not an error.
+        }
+        Start-Sleep -Seconds 2
+    }
+    if (-not $ready) {
+        Write-Log ERROR $phase 'ping_failed' 'AnythingLLM did not answer its ping endpoint' 1 "url=$pingUrl"
+        throw 'AnythingLLM did not answer its ping endpoint'
+    }
+    Write-Log INFO $phase 'container_running' 'AnythingLLM is serving on http://127.0.0.1:3001' 0 'ping={"online":true}'
+    @"
+  AnythingLLM: http://127.0.0.1:3001
+  Create the admin account on first visit, then generate an API key in Settings -> API Keys to reach /api/v1.
+  Open http://127.0.0.1:3001/api/setup-complete to confirm LLMProvider=generic-openai.
+"@ | Tee-Object -FilePath $HumanLog -Append | Out-Host
+}
+
 $ModuleFn = @{
     'base' = ${function:Mod-Base}; 'node' = ${function:Mod-Node}; 'bun' = ${function:Mod-Bun}
     'pi' = ${function:Mod-Pi}; 'ai-memory' = ${function:Mod-AiMemory}; 'skillopt-sleep' = ${function:Mod-SkillOptSleep}; 'pi-packages' = ${function:Mod-PiPackages}; 'go' = ${function:Mod-Go}; 'dotenv' = ${function:Mod-Dotenv}; 'lazyvim' = ${function:Mod-LazyVim}; 'ee' = ${function:Mod-Ee}
@@ -2923,7 +2995,7 @@ $ModuleFn = @{
     'pi-workflows' = ${function:Mod-PiWorkflows}; 'herdr' = ${function:Mod-Herdr}; 'claude-code' = ${function:Mod-ClaudeCode}
     'gentle-ai' = ${function:Mod-GentleAi}
     'codex' = ${function:Mod-Codex}; 'antigravity' = ${function:Mod-Antigravity}
-    'opencode' = ${function:Mod-Opencode}; 'cockpit' = ${function:Mod-Cockpit}; 'cliproxyapi' = ${function:Mod-Cliproxyapi}
+    'opencode' = ${function:Mod-Opencode}; 'cockpit' = ${function:Mod-Cockpit}; 'cliproxyapi' = ${function:Mod-Cliproxyapi}; 'anythingllm' = ${function:Mod-Anythingllm}
     'extras' = ${function:Mod-Extras}
 }
 
@@ -3271,6 +3343,14 @@ function Get-WindowsModuleInventory {
                 Resource = 'CLIProxyAPI stack'
                 Classification = 'protected'
                 Reason = 'proxy binary, keys, and configurations are protected'
+            }
+        }
+        'anythingllm' {
+            $items += [pscustomobject]@{
+                Module = 'anythingllm'
+                Resource = 'AnythingLLM container and storage volume'
+                Classification = 'protected'
+                Reason = 'container storage holds user documents and settings'
             }
         }
         'ai-memory' {
