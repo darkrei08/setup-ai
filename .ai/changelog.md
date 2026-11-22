@@ -1,5 +1,9 @@
 # Change & refactor log
 
+## 2026-11-22 — Host-provided fast-anything profiling
+
+Added `bin/fast-anything.mjs`, a read-only wrapper over the host-provided `fast-anything` CLI: `doctor` and `scan` forward to the binary, `list-candidates` prints a bounded view of `.fast/state.json`, and mutating commands (`port`/`verify`/`enable`/`disable`/`bench`) are refused. setup-ai does not install or pin the tool, so no installer module changed and no Bash/PowerShell mirroring was needed. Covered by `tests/fast-anything.test.mjs`; `.fast/` is git-ignored. The dated scan is in `docs/scans/fast-anything-setup-ai-2026-11-22.md`. Native Windows/macOS scans were not run.
+
 ## 2026-10-30 — PowerShell dotenv workflow parity
 
 `setup-ai.ps1` now matches `setup-ai.sh` on the dotenv workflow path: it installs and version-verifies `pi-extensible-workflows` inside the dotenv extensions directory (with `ignore-scripts=false` and the npm 12 opt-in), probes all three install roots for the transient-rename retry, and repoints stale extension/barrel symlinks. Covered by `tests/powershell-dotenv-workflows.ps1` (fake npm/pi), which fails against the previous `setup-ai.ps1`, and the pwsh container row now runs it. Native Windows runtime verification not run.

@@ -10,6 +10,7 @@
     "bin/setup-ai.mjs",
     "bin/menu.mjs",
     "bin/check-workflow-retry-marker.mjs",
+    "bin/fast-anything.mjs",
     "vendor/wz-ai-context-formats.cjs",
     "setup-ai.sh",
     "setup-ai.ps1",
@@ -28,8 +29,9 @@
     "win32"
   ],
   "scripts": {
-    "test": "node tests/menu.test.mjs && node tests/launcher-flags.test.mjs && node tests/context-tools.test.mjs",
+    "test": "node tests/menu.test.mjs && node tests/launcher-flags.test.mjs && node tests/context-tools.test.mjs && node tests/fast-anything.test.mjs",
     "list": "node bin/setup-ai.mjs --list",
+    "fast": "node bin/fast-anything.mjs",
     "check:retry-marker": "node bin/check-workflow-retry-marker.mjs"
   },
   "keywords": [
