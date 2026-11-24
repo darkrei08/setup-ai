@@ -1200,7 +1200,7 @@ $ModuleDesc = [ordered]@{
     'pi-packages'  = 'Extra Pi packages from a declarative manifest (pi-packages.txt)'
     'go'           = 'Go toolchain'
     'dotenv'       = 'darkrei08/dotenv dotfiles (Linux only: clones + runs setup_env.sh)'
-    'ai-memory'    = 'ai-memory-kit aimem CLI and templates'
+    'ai-memory'    = 'ai-memory-kit aimem CLI, templates and the project-memory skill'
     'skillopt-sleep' = 'SkillOpt-Sleep runtime for recurring-task mining and gated skill evolution (optional)'
     'ee'           = 'Engineering Excellence skill (npx skills add, all detected agents)'
     'skills'       = 'Upstream agent skills (herdr, grilling, research, typescript-advanced, show-me, ...) via npx skills add'
@@ -1452,6 +1452,20 @@ function Mod-AiMemory {
     $aimemBin = Join-Path $aimemPrefix "bin\aimem"
     $aimemCmd = Join-Path $aimemPrefix "bin\aimem.cmd"
     $aimemTemplates = Join-Path $aimemPrefix "share\ai-memory-kit\templates"
+    if ($DryRun) {
+        Write-Log INFO $phase "plan" "Install ai-memory-kit $aimemRef into $aimemPrefix, install the project-memory skill for the detected agents, and verify both"
+        # NOTE: aimem init scaffolds a repository and aimem bootstrap rehydrates a clone;
+        # both stay operator commands, so the installer never runs them.
+        Write-Log INFO $phase "plan" "Leave repositories untouched: 'aimem init' is per project and 'aimem bootstrap' runs after a clone"
+        return
+    }
+    $agents = Get-TargetSkillAgents
+    foreach ($a in $agents) {
+        Invoke-Step -Phase $phase -Action {
+            npx --yes skills@latest add darkrei08/ai-memory-kit --skill project-memory --global --agent $a --copy --yes
+        }
+    }
+    Assert-SkillInstalledForAgents -Phase $phase -Skill 'project-memory' -Agents $agents
     $needsRepair = -not (Test-Path -LiteralPath $aimemBin -PathType Leaf) -or -not (Test-Path -LiteralPath $aimemCmd -PathType Leaf) -or -not (Test-Path -LiteralPath $aimemTemplates -PathType Container)
     if (-not $needsRepair) {
         $script:SetupAiAiMemoryProbe = ''

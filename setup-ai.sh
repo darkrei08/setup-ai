@@ -836,7 +836,7 @@ module_desc() {
         pi-packages) printf '%s\n' "Extra Pi packages from a declarative manifest (pi-packages.txt)" ;;
         go) printf '%s\n' "Go toolchain" ;;
         dotenv) printf '%s\n' "darkrei08/dotenv dotfiles (Linux only: clones + runs setup_env.sh)" ;;
-        ai-memory) printf '%s\n' "ai-memory-kit aimem CLI and templates" ;;
+        ai-memory) printf '%s\n' "ai-memory-kit aimem CLI, templates and the project-memory skill" ;;
         skillopt-sleep) printf '%s\n' "SkillOpt-Sleep runtime for recurring-task mining and gated skill evolution (optional)" ;;
         ee) printf '%s\n' "Engineering Excellence skill (npx skills add, all detected agents)" ;;
         skills) printf '%s\n' "Upstream agent skills (herdr, grilling, research, typescript-advanced, show-me, ...) via npx skills add" ;;
@@ -1538,6 +1538,8 @@ mod_base() {
 }
 
 # --- ai-memory --------------------------------------------------------------
+#NOTE: `aimem init` scaffolds a repository and `aimem bootstrap` rehydrates a
+# clone, so both stay operator commands: the installer never runs them.
 mod_ai_memory() {
     section "ai-memory"
     local aimem_bin="${AIMEM_PREFIX}/bin/aimem"
@@ -1545,8 +1547,29 @@ mod_ai_memory() {
     local installer="${TMP_DIR}/ai-memory-install.sh"
     if (( DRY_RUN == 1 )); then
         dry_run_note "ai-memory" "install ai-memory-kit ${AIMEM_REF} into ${AIMEM_PREFIX} and verify ${aimem_bin}"
+        dry_run_note "ai-memory" "install the project-memory skill for the detected agents and verify each skill root"
+        dry_run_note "ai-memory" "leave repositories untouched: 'aimem init' is per project and 'aimem bootstrap' runs after a clone"
         return 0
     fi
+    # The upstream installer runs with --no-skill so the skill reaches every agent
+    # through the same `skills add` path as the other skill modules.
+    local agent
+    local -a skill_agents=()
+    for agent in "${SKILL_AGENT_NAMES[@]}"; do
+        [[ -d "$(agent_config_dir "${agent}")" ]] && skill_agents+=("${agent}")
+    done
+    # pi is created by mod_pi; guarantee at least pi so the skill always lands.
+    (( ${#skill_agents[@]} == 0 )) && skill_agents=(pi)
+    require_command npx
+    for agent in "${skill_agents[@]}"; do
+        run_cmd "ai-memory" \
+            npx --yes skills@latest add darkrei08/ai-memory-kit \
+            --skill project-memory --global --agent "${agent}" --copy --yes </dev/null
+    done
+    verify_skill_for_agents "ai-memory" project-memory "${skill_agents[@]}"
+    log_event "INFO" "ai-memory" "skill_verified" \
+        "project-memory skill verified for every targeted agent" 0 \
+        "agents=$(IFS=,; printf '%s' "${skill_agents[*]}")"
     local installed_version=""
     if [[ -x "${aimem_bin}" ]] && capture_cmd installed_version "ai-memory" --optional "${aimem_bin}" version && [[ "${installed_version}" == "aimem ${AIMEM_VERSION}" ]] && [[ -d "${aimem_templates}" ]]; then
         log_event "INFO" "ai-memory" "cli_verified" "Verified ai-memory-kit CLI at its exact install path" 0 "version=${installed_version};path=${aimem_bin}"

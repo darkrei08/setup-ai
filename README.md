@@ -33,6 +33,11 @@ npx @darkrei08/setup-ai --uninstall [--yes] [--only ...] [--purge]
 Startup acceptance check: `bash tests/pi-startup-check.sh`.
 JSONL schema check: `bash tests/jsonl-schema.sh`.
 
+Repository memory is per project, not per machine. The `ai-memory` module installs
+the `aimem` CLI and the `project-memory` skill and never scaffolds a repository:
+run `cd <project> && aimem init` once (idempotent), commit `.ai/`, and run
+`aimem bootstrap` on every fresh clone before starting the agent.
+
 Three details worth knowing:
 
 - **Use the npm package above.** `npx github:darkrei08/setup-ai` also works, but many npm setups block git fetches (`EALLOWGIT`); the published package avoids that. Run it from any folder except the repo's own source dir.

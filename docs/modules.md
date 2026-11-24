@@ -85,20 +85,42 @@ Any other distro exits 1 with an explicit message, and on Windows the module log
 
 ## ai-memory
 
-Provides the `ai-memory-kit` `aimem` CLI and templates at
-v0.1.0. The installer uses `AIMEM_REF` for the source ref (default `v0.1.0`),
-`AIMEM_VERSION` for the expected installed version (default `0.1.0`), and
-`AIMEM_PREFIX` for the install root (default `$HOME/.local`). It verifies the
-exact paths `${AIMEM_PREFIX}/bin/aimem` and, on Windows,
-`${AIMEM_PREFIX}/bin/aimem.cmd`; missing files or a version mismatch trigger a
-repair and the installed version is checked again.
+Provides the pinned `ai-memory-kit` `aimem` CLI, its templates and git hooks,
+and the `project-memory` skill at v0.1.0. The installer uses `AIMEM_REF` for the
+source ref (default `v0.1.0`), `AIMEM_VERSION` for the expected installed version
+(default `0.1.0`), and `AIMEM_PREFIX` for the install root (default
+`$HOME/.local`). It verifies the exact paths `${AIMEM_PREFIX}/bin/aimem` and, on
+Windows, `${AIMEM_PREFIX}/bin/aimem.cmd`; missing files or a version mismatch
+trigger a repair and the installed version is checked again.
 
 The tagged codeload URL is patched from `/tar.gz/refs/heads/$Ref` to
 `/tar.gz/$Ref` before the upstream installer runs, because GitHub rejects the
-branch-shaped URL for release tags. On Linux/macOS, the current `ai-memory`
-module invokes the ai-memory-kit installer with `--no-skill`. Its uninstall-owned
-paths are `${AIMEM_PREFIX}/bin/aimem` and `${AIMEM_PREFIX}/share/ai-memory-kit`;
-`--uninstall --yes --only ai-memory` removes them without `--purge`; keep `AIMEM_PREFIX` under `$HOME` so the uninstall safety boundary can remove the owned paths.
+branch-shaped URL for release tags. The upstream installer runs with `--no-skill`
+(`-NoSkill` on Windows) and the skill is installed for every detected agent with
+`npx skills@latest add darkrei08/ai-memory-kit --skill project-memory --global
+--agent <agent> --copy --yes`, then verified per agent like every other skill
+module. With no agent detected the skill is installed for `pi`, which the `pi`
+module creates.
+
+`ai-memory-kit` stays a CLI plus a skill, not a Pi extension. The CLI owns the
+repository files (`.ai/`, `.engram/`, hooks) and the skill carries the read/update
+protocol, so both work from any shell and for any agent that reads skills; a Pi
+extension would bind repository memory to one harness.
+
+Installing the toolchain never touches a repository. `aimem init` scaffolds
+`.ai/` once per project (idempotent, never clobbers text) and `aimem bootstrap`
+rehydrates a fresh clone from the committed chunks and the regenerators declared
+in `.ai/manifest.yml`; both are operator commands and the module runs neither.
+Workflow: install, then `cd <project> && aimem init`, commit `.ai/`, `.engram/`,
+`AGENTS.md`, `.gga` and `.gitignore`, and run `aimem bootstrap` on every new
+clone before starting the agent.
+
+Its uninstall-owned paths are `${AIMEM_PREFIX}/bin/aimem` and
+`${AIMEM_PREFIX}/share/ai-memory-kit`; `--uninstall --yes --only ai-memory`
+removes them without `--purge`, and keeps the `project-memory` skill copies,
+which belong to the agent skill roots; remove those with the skills tool if
+needed. Keep `AIMEM_PREFIX` under `$HOME` so the uninstall safety boundary can
+remove the owned paths.
 
 ## lazyvim
 
