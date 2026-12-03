@@ -2,7 +2,7 @@
 
 # ==============================================================================
 # AI Dev Suite - Engineering Excellence Edition
-# Version: 4.0.7
+# Version: 4.0.8
 #
 # Cross-platform (macOS + all major Linux distros) installer for an AI coding
 # toolchain. Windows is handled by the sibling setup-ai.ps1; the Node launcher
@@ -30,7 +30,7 @@
 set -Eeuo pipefail
 IFS=$'\n\t'
 
-SCRIPT_VERSION="4.0.7"
+SCRIPT_VERSION="4.0.8"
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/ai-dev-suite.XXXXXXXX")"
@@ -2997,6 +2997,10 @@ mod_gentle_ai() {
         else
             local installer="${TMP_DIR}/install-gentle-ai.sh"
             run_cmd "gentle-ai" curl -fsSL "${GENTLE_AI_INSTALL}" -o "${installer}"
+            if (( DRY_RUN == 1 )); then
+                dry_run_note "gentle-ai" "run the downloaded installer, then verify gentle-ai --version"
+                return 0
+            fi
             [[ -s "${installer}" ]] || {
                 log_event "ERROR" "gentle-ai" "installer_missing" "gentle-ai installer is empty" 1 "path=${installer}"
                 return 1
