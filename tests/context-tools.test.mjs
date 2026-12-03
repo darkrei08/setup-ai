@@ -41,7 +41,10 @@ for (const source of [bash, powershell]) {
   assert.match(source, /toon --version/);
   assert.doesNotMatch(source, /toon --help/);
 }
-const toonCli = spawnSync("toon", ["--version"], { encoding: "utf8" });
+const toonCommand = process.platform === "win32" ? "toon.cmd" : "toon";
+const toonExecutable = process.platform === "win32" ? process.env.ComSpec || "cmd.exe" : toonCommand;
+const toonArgs = process.platform === "win32" ? ["/d", "/s", "/c", toonCommand, "--version"] : ["--version"];
+const toonCli = spawnSync(toonExecutable, toonArgs, { encoding: "utf8" });
 assert.equal(toonCli.status, 0, `${toonCli.stderr || toonCli.stdout}`);
 assert.equal(`${toonCli.stdout}${toonCli.stderr}`.trim(), "2.3.0");
 
