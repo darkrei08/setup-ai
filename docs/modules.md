@@ -30,7 +30,10 @@ Unix/macOS, `winget` on Windows; `bun`; the Go toolchain; the `pi` CLI through
 ## toon / lea / graphify / llmlingua *(opt-in)*
 
 The context-tool modules are optional and can be selected independently with
-`--only toon,lea,graphify,llmlingua` or from the menu.
+`--only toon,lea,graphify,llmlingua` or from the menu. The graphify and LLMLingua
+modules provision the official `uv` installer into the user-local bin directory
+(`~/.local/bin` on Unix, `$HOME/.local/bin` on Windows) when it is not already
+available; a dry run records that planned dependency without installing it.
 
 - **TOON** installs the pinned official `@toon-format/cli@2.3.0` globally with
   Bun. The vendored formatter delegates TOON encode/decode helpers to that
