@@ -19,7 +19,12 @@
 const { execFileSync } = require('node:child_process');
 
 function runTOON(args, input) {
-  return execFileSync(process.env.TOON_BIN || 'toon', args, {
+  const command = process.env.TOON_BIN || (process.platform === 'win32' ? 'toon.cmd' : 'toon');
+  const executable = process.platform === 'win32' && /\.(?:cmd|bat)$/i.test(command)
+    ? process.env.ComSpec || 'cmd.exe'
+    : command;
+  const commandArgs = executable === command ? args : ['/d', '/s', '/c', command, ...args];
+  return execFileSync(executable, commandArgs, {
     input,
     encoding: 'utf8',
   }).trimEnd();

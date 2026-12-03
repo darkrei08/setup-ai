@@ -17,14 +17,14 @@ function runAsWindows(args, pwsh = null) {
   return spawnSync(process.execPath, ["--input-type=module", "-e", code], { encoding: "utf8", env });
 }
 
-const stubDir = mkdtempSync(join(tmpdir(), "setup-ai-launcher-"));
 const stubIsWindows = process.platform === "win32";
-const pwshStub = join(stubDir, stubIsWindows ? "pwsh-stub.cmd" : "pwsh-stub");
-const stubSource = stubIsWindows
-  ? "@echo off\r\nfor %%A in (%*) do if \"%%~A\"==\"-DryRun\" exit /b 0\r\nexit /b 91\r\n"
-  : "#!/bin/sh\nfor arg in \"$@\"; do [ \"$arg\" = \"-DryRun\" ] && exit 0; done\nprintf '%s\\n' 'missing -DryRun' >&2\nexit 91\n";
-writeFileSync(pwshStub, stubSource);
-if (!stubIsWindows) chmodSync(pwshStub, 0o755);
+const stubDir = mkdtempSync(join(tmpdir(), "setup-ai-launcher-"));
+const pwshStub = stubIsWindows ? "pwsh" : join(stubDir, "pwsh-stub");
+if (!stubIsWindows) {
+  const stubSource = "#!/bin/sh\nfor arg in \"$@\"; do [ \"$arg\" = \"-DryRun\" ] && exit 0; done\nprintf '%s\\n' 'missing -DryRun' >&2\nexit 91\n";
+  writeFileSync(pwshStub, stubSource);
+  chmodSync(pwshStub, 0o755);
+}
 try {
   const dryRun = runAsWindows(["--dry-run"], pwshStub);
   assert.equal(dryRun.status, 0, dryRun.stderr);
