@@ -601,6 +601,27 @@ function Invoke-RemoteScriptNoPrompt {
     }
 }
 
+function Ensure-Uv {
+    if (Test-Cmd uv) { return }
+    if ($DryRun) {
+        Write-Log INFO 'uv' 'plan' "Install uv into $(Join-Path $HOME '.local\bin') and add it to PATH"
+        return
+    }
+    $uvDir = Join-Path $HOME '.local\bin'
+    $previousInstallDir = $env:UV_INSTALL_DIR
+    $previousNoModifyPath = $env:UV_NO_MODIFY_PATH
+    try {
+        $env:UV_INSTALL_DIR = $uvDir
+        $env:UV_NO_MODIFY_PATH = '1'
+        Invoke-RemoteScriptNoPrompt -Url 'https://astral.sh/uv/install.ps1' -Phase 'uv'
+    } finally {
+        $env:UV_INSTALL_DIR = $previousInstallDir
+        $env:UV_NO_MODIFY_PATH = $previousNoModifyPath
+    }
+    $env:Path = "$uvDir;$env:Path"
+    if (-not (Test-Cmd uv)) { throw "uv not found on PATH after installation" }
+}
+
 function Test-NodeMinimum {
     param(
         [int]$MinimumMajor = 22,
@@ -1346,7 +1367,7 @@ function Mod-Lea {
 function Mod-Graphify {
     $phase = 'graphify'
     Write-Log INFO $phase 'start' 'graphify code knowledge graph'
-    if (-not (Test-Cmd uv)) { throw 'uv not found; graphify requires uv (https://docs.astral.sh/uv/)' }
+    Ensure-Uv
     $script:SetupAiGraphifyVersion = ''
     # uv tool install is idempotent: an existing graphifyy environment is resolved
     # in place, so a second run upgrades instead of failing.
@@ -1371,7 +1392,7 @@ function Mod-Graphify {
 function Mod-Llmlingua {
     $phase = 'llmlingua'
     Write-Log INFO $phase 'start' 'LLMLingua'
-    if (-not (Test-Cmd uv)) { throw 'uv not found; LLMLingua requires uv' }
+    Ensure-Uv
     $spec = @("llmlingua==$LlmlinguaVersion", "torch==$LlmlinguaTorchVersion")
     $venv = Join-Path $LlmlinguaPrefix 'venv'
     $python = Join-Path $venv 'Scripts\python.exe'

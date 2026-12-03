@@ -664,6 +664,21 @@ dry_run_note() {
     printf '  \033[1;35m[dry-run] would do: %s\033[0m\n' "${2:-}"
 }
 
+ensure_uv() {
+    command -v uv >/dev/null 2>&1 && return 0
+    if (( DRY_RUN == 1 )); then
+        dry_run_note "uv" "install uv into ${HOME}/.local/bin and add it to PATH"
+        return 0
+    fi
+    require_command curl
+    local installer="${TMP_DIR}/uv-install.sh"
+    run_cmd "uv" curl -fsSL --retry 2 --retry-all-errors --retry-delay 2 \
+        --connect-timeout 10 --max-time 120 https://astral.sh/uv/install.sh -o "${installer}"
+    run_cmd "uv" env UV_INSTALL_DIR="${HOME}/.local/bin" UV_NO_MODIFY_PATH=1 sh "${installer}"
+    export PATH="${HOME}/.local/bin:${HOME}/.cargo/bin:${PATH}"
+    require_command uv
+}
+
 # Run a command whose failure the run ignores: the status is deliberately dropped (this
 # helper has no fallback to choose), so run_cmd keeps the single implementation.
 run_optional() {
@@ -1813,7 +1828,7 @@ mod_lea() {
 # --- LLMLingua --------------------------------------------------------------
 mod_llmlingua() {
     section "LLMLingua"
-    require_command uv
+    ensure_uv
     local venv="${LLMLINGUA_PREFIX}/venv"
     local python_bin="${venv}/bin/python"
     local -a uv_index_args=(--index-url "${LLMLINGUA_CPU_INDEX_URL}" --extra-index-url "${LLMLINGUA_PYPI_INDEX_URL}" --index-strategy unsafe-best-match)
@@ -1847,7 +1862,7 @@ mod_llmlingua() {
 
 mod_graphify() {
     section "graphify"
-    require_command uv
+    ensure_uv
     local version="" mcp_bin=""
     if (( DRY_RUN == 1 )); then
         dry_run_note "graphify" "uv tool install \"graphifyy[mcp]\""
