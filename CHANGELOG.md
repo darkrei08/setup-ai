@@ -5,6 +5,12 @@ All notable changes to `@darkrei08/setup-ai` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.0.7] - 2026-12-03
+
+### Fixed
+
+- Dry-run planning no longer reports false installer or package read-back failures for `pi`, `pi-workflows`, `herdr`, `codex`, or `antigravity`; a pre-install Node.js version below the post-install minimum is reported as pending instead of fatal.
+
 ## [4.0.6] - 2026-11-07
 
 ### Removed
