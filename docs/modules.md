@@ -8,7 +8,7 @@ The order below is the execution order (`MODULE_ORDER` in `setup-ai.sh`,
 stay identical):
 
 ```
-base node bun [toon] [lea] [graphify] [llmlingua] pi dotenv ai-memory [skillopt-sleep] lazyvim pi-packages go ee skills pi-workflows herdr claude-code codex antigravity opencode gentle-ai [cockpit] [cliproxyapi] [extras]
+base node bun [toon] [lea] [graphify] [llmlingua] pi ai-memory [skillopt-sleep] go ee skills herdr claude-code codex antigravity opencode gentle-ai dotenv lazyvim pi-packages pi-workflows [cockpit] [cliproxyapi] [extras]
 ```
 
 ## base
@@ -65,13 +65,18 @@ The LLMLingua module never uses the unrelated MinerU virtual environment.
 
 Linux-only: clones and runs [darkrei08/dotenv](https://github.com/darkrei08/dotenv),
 whose `setup_env.sh` detects **Arch/Omarchy vs Debian/Ubuntu** and installs the
-dotfiles (neovim, herdr, tmux, wezterm) plus the Pi configuration. It runs
-**before** `pi-packages`, so the manifest is already in place in the live
-`~/.pi/agent/pi-packages.txt`.
+dotfiles (neovim, herdr, tmux, wezterm) plus the Pi configuration. It runs after
+`gentle-ai` registers `gentle-pi`, because the setup script links the package-owned
+`gentle-ai` skill, and before `lazyvim`, `pi-packages`, and `pi-workflows` because those
+modules use dotenv-owned configuration or paths.
 
-Manual equivalent, without the installer:
+Manual equivalent, without the installer (the package-owned skill link requires
+`gentle-pi` to be registered first; the installer also merges the template's missing
+defaults into `~/.pi/agent/settings.json` without overwriting existing values; a
+missing template or `node` is a logged warning, not a failure):
 
 ```bash
+pi install npm:gentle-pi
 git clone https://github.com/darkrei08/dotenv.git ~/git/personale/dotenv
 ~/git/personale/dotenv/setup_env.sh
 ```
@@ -111,8 +116,8 @@ current run and future shells. Other Linux architectures use their platform
 Neovim package; macOS and Windows use their platform package. When
 `~/.config/nvim` is absent, it clones the [LazyVim starter](https://github.com/LazyVim/starter),
 removes only the starter's `.git` metadata, and runs `nvim --headless "+Lazy! sync" +qa`.
-An existing Neovim configuration is preserved. On Linux, the `dotenv` module runs
-first and owns its own Neovim configuration, so the starter clone is skipped when
+An existing Neovim configuration is preserved. On Linux, `dotenv` runs before
+`lazyvim` and owns its own Neovim configuration, so the starter clone is skipped when
 that configuration already exists.
 
 ## pi-packages

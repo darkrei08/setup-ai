@@ -40,11 +40,38 @@ function Set-SetupAiUserEnvironmentValue {
 function Get-RotatorTask { return $null }
 function Write-Log { param($Level, $Phase, $Event, $Message, $ReturnCode, $Meta) }
 
-$ModuleOrder = @('base','node','bun','pi','dotenv','ai-memory','lazyvim','pi-packages','go','ee','skills','pi-workflows','herdr','claude-code','codex','antigravity','opencode','gentle-ai','cockpit','cliproxyapi','extras')
+# Use the production order from the AST already parsed above, so the fixture
+# cannot silently skip modules added to setup-ai.ps1.
+$moduleOrderAssignment = $ast.Find({
+    param($node)
+    $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and
+    $node.Left.Extent.Text -eq '$ModuleOrder'
+}, $true)
+if (-not $moduleOrderAssignment) { throw 'setup-ai.ps1 must define $ModuleOrder' }
+$moduleOrderArray = $moduleOrderAssignment.Right.Find({
+    param($node) $node -is [System.Management.Automation.Language.ArrayLiteralAst]
+}, $true)
+if (-not $moduleOrderArray) { throw 'setup-ai.ps1 must define $ModuleOrder as an array literal' }
+$ModuleOrder = @($moduleOrderArray.Elements | ForEach-Object { $_.Value })
 $ModuleDesc = @{}
 foreach ($m in $ModuleOrder) { $ModuleDesc[$m] = $m }
 
+# Isolate the paths the context-tool inventory entries probe.
+$LeaPrefix = Join-Path $testRoot 'lea'
+$LlmlinguaPrefix = Join-Path $testRoot 'llmlingua'
+$SkillOptHome = Join-Path $testRoot 'skillopt'
+
 try {
+    # Every production module must be recognized; this exercises the modules the
+    # fixture used to omit.
+    foreach ($module in $ModuleOrder) {
+        $moduleItems = @(Get-WindowsModuleInventory -ModuleName $module)
+        if ($moduleItems.Count -eq 0) { throw "No inventory for production module $module" }
+        if ($moduleItems | Where-Object { $_.Classification -eq 'unknown' }) {
+            throw "Unrecognized inventory classification for production module $module"
+        }
+    }
+
     # 1. Test inventory enumeration without mutations
     $inv = Get-WindowsModuleInventory -ModuleName 'base'
     if (-not $inv -or $inv[0].Classification -ne 'protected') {

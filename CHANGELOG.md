@@ -5,6 +5,12 @@ All notable changes to `@darkrei08/setup-ai` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Run `gentle-ai` before Linux `dotenv` setup so `setup_env.sh` can link the package-owned skill; merge the dotenv template's missing defaults into the `settings.json` that `gentle-pi` registration creates without overwriting existing values, and keep `dotenv` before LazyVim, extra Pi packages, and Pi workflows.
+
 ## [4.0.11] - 2026-12-03
 
 ### Fixed

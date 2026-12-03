@@ -17,6 +17,24 @@ if (JSON.stringify(bashModules) !== JSON.stringify(powershellModules) ||
     JSON.stringify(bashModules) !== JSON.stringify(nodeModules)) {
   throw new Error(JSON.stringify({ bashModules, powershellModules, nodeModules }, null, 2));
 }
+const moduleIndex = Object.fromEntries(
+  ['pi', 'gentle-ai', 'dotenv', 'pi-packages', 'lazyvim', 'pi-workflows', 'claude-code', 'codex', 'antigravity', 'opencode']
+    .map((name) => [name, bashModules.indexOf(name)]),
+);
+if (Object.values(moduleIndex).some((index) => index < 0)) {
+  throw new Error(`Missing module required by the ordering contract: ${JSON.stringify(moduleIndex)}`);
+}
+if (moduleIndex.dotenv <= moduleIndex['gentle-ai'] ||
+    moduleIndex.dotenv >= moduleIndex['pi-packages'] ||
+    moduleIndex.dotenv >= moduleIndex.lazyvim ||
+    moduleIndex.dotenv >= moduleIndex['pi-workflows']) {
+  throw new Error('dotenv must run after gentle-ai and before pi-packages, lazyvim, and pi-workflows');
+}
+for (const agentCli of ['pi', 'claude-code', 'codex', 'antigravity', 'opencode']) {
+  if (moduleIndex[agentCli] >= moduleIndex['gentle-ai']) {
+    throw new Error(`gentle-ai must run after ${agentCli}`);
+  }
+}
 for (const modules of [bashModules, powershellModules, nodeModules]) {
   if (modules.at(-1) !== 'extras') throw new Error('extras must be the final optional module');
   if (!modules.includes('cliproxyapi') || modules.includes('rotator')) {

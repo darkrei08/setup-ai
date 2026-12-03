@@ -833,7 +833,7 @@ EOF
 # unsupported" when a runtime it targets is still absent.
 # ==============================================================================
 
-MODULE_ORDER=(base node bun toon lea graphify llmlingua pi dotenv ai-memory skillopt-sleep lazyvim pi-packages go ee skills pi-workflows herdr claude-code codex antigravity opencode gentle-ai cockpit cliproxyapi extras)
+MODULE_ORDER=(base node bun toon lea graphify llmlingua pi ai-memory skillopt-sleep go ee skills herdr claude-code codex antigravity opencode gentle-ai dotenv lazyvim pi-packages pi-workflows cockpit cliproxyapi extras)
 # The launcher passes this ordered selection through --only for the Gentle AI preset.
 GENTLE_AI_PRESET=(base node pi pi-workflows gentle-ai)
 
@@ -1961,6 +1961,52 @@ mod_go() {
 }
 
 # --- dotenv (Linux only) ----------------------------------------------------
+
+# dotenv's sync_pi keeps an existing settings.json, so the file created by this
+# run's gentle-ai package registration would hide the template defaults. Merge
+# the template's missing keys without overwriting live values. Missing template
+# or node is a warning, not a module failure: `--only dotenv` still runs.
+seed_dotenv_pi_settings() {
+    local template="$1" live="$2"
+    if [[ ! -f "${template}" ]]; then
+        log_event "WARN" "dotenv" "settings_template_missing" \
+            "dotenv settings template is missing; Pi defaults were not merged" 0 \
+            "template=${template};live=${live}"
+        return 0
+    fi
+    if ! command -v node >/dev/null 2>&1; then
+        log_event "WARN" "dotenv" "settings_seed_skipped" \
+            "node is unavailable; dotenv template defaults were not merged into the Pi settings" 0 \
+            "template=${template};live=${live}"
+        return 0
+    fi
+    [[ -f "${live}" ]] || return 0
+    node -e '
+        const fs = require("node:fs");
+        const path = require("node:path");
+        const [templatePath, livePath] = process.argv.slice(1);
+        const template = JSON.parse(fs.readFileSync(templatePath, "utf8"));
+        const live = JSON.parse(fs.readFileSync(livePath, "utf8"));
+        if (live === null || typeof live !== "object" || Array.isArray(live)) throw new Error("live settings is not an object");
+        let changed = false;
+        for (const key of Object.keys(template)) {
+            if (Object.prototype.hasOwnProperty.call(live, key)) continue;
+            live[key] = template[key];
+            changed = true;
+        }
+        if (!changed) process.exit(0);
+        const mode = fs.statSync(livePath).mode & 0o7777;
+        const temporary = path.join(path.dirname(livePath), ".setup-ai-settings." + process.pid + ".json");
+        try {
+            fs.writeFileSync(temporary, JSON.stringify(live, null, 2) + "\n", { mode: mode });
+            fs.renameSync(temporary, livePath);
+        } catch (error) {
+            try { fs.unlinkSync(temporary); } catch (cleanupError) { void cleanupError; }
+            throw error;
+        }
+    ' "${template}" "${live}"
+}
+
 mod_dotenv() {
     section "dotenv"
     if [[ "${OS_FAMILY}" != "linux" ]]; then
@@ -2073,6 +2119,13 @@ PYPATCH
         local -a dotenv_prefix=()
         if is_selected ee || is_selected skills; then
             dotenv_prefix=(env SETUP_AI_SKIP_SKILLS=1)
+        fi
+        if ! seed_dotenv_pi_settings "${DOTENV_DIR}/pi/agent/settings.json" \
+            "${PI_AGENT_DIR}/settings.json"; then
+            log_event "ERROR" "dotenv" "settings_seed_failed" \
+                "Could not merge the dotenv template defaults into the Pi settings" 1 \
+                "template=${DOTENV_DIR}/pi/agent/settings.json;live=${PI_AGENT_DIR}/settings.json"
+            return 1
         fi
         run_cmd "dotenv" "${dotenv_prefix[@]}" bash "${DOTENV_DIR}/setup_env.sh"
     else

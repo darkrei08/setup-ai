@@ -1,5 +1,20 @@
 # Change & refactor log
 
+## 2026-12-03 — Issue #164 dotenv package-skill ordering
+
+The installer now runs `gentle-ai` before Linux `dotenv`, while retaining the
+ordering constraints for agent CLIs, dotenv-owned Neovim config, extra Pi packages,
+and Pi workflows. `tests/agent-install-parity.sh` guards these dependencies across
+Bash, PowerShell, and Node registries. Because the earlier registration creates
+`settings.json`, the dotenv module now merges the template's missing defaults
+(provider/model, enabled models, tools, compaction) into any profile that lacks them
+without overwriting live values; a missing template or `node` logs a warning instead
+of failing the module. `tests/dotenv-settings-seed.sh` covers fresh, partial,
+missing-template, and missing-node cases. `tests/powershell-uninstall-inventory.ps1`
+now loads the production `$ModuleOrder` from the AST and exercises all 26 modules.
+Focused tests, `npm test`, `npm pack --dry-run`, and the Linux/PowerShell container
+matrix pass; effective Proxmox guest reruns remain pending.
+
 ## 2026-10-30 — PowerShell dotenv workflow parity
 
 `setup-ai.ps1` now matches `setup-ai.sh` on the dotenv workflow path: it installs and version-verifies `pi-extensible-workflows` inside the dotenv extensions directory (with `ignore-scripts=false` and the npm 12 opt-in), probes all three install roots for the transient-rename retry, and repoints stale extension/barrel symlinks. Covered by `tests/powershell-dotenv-workflows.ps1` (fake npm/pi), which fails against the previous `setup-ai.ps1`, and the pwsh container row now runs it. Native Windows runtime verification not run.
