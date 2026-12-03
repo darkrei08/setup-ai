@@ -2,7 +2,7 @@
 
 # ==============================================================================
 # AI Dev Suite - Engineering Excellence Edition
-# Version: 4.0.6
+# Version: 4.0.7
 #
 # Cross-platform (macOS + all major Linux distros) installer for an AI coding
 # toolchain. Windows is handled by the sibling setup-ai.ps1; the Node launcher
@@ -30,7 +30,7 @@
 set -Eeuo pipefail
 IFS=$'\n\t'
 
-SCRIPT_VERSION="4.0.6"
+SCRIPT_VERSION="4.0.7"
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/ai-dev-suite.XXXXXXXX")"
@@ -1736,6 +1736,12 @@ assert_node_minimum() {
     fi
 
     if (( major < 22 || (major == 22 && minor < 19) )); then
+        if (( DRY_RUN == 1 )); then
+            log_event "WARN" "node" "dry_run_version_pending" \
+                "Current Node.js is below the post-install minimum; the dry-run plans Node.js 22" 0 \
+                "version=${node_version};minimum=22.19"
+            return 0
+        fi
         log_event "ERROR" "node" "version_unsupported" \
             "Node.js ${node_version} is too old; pi-extensible-workflows and @earendil-works/pi-coding-agent need >= 22.19" 1
         return 1
@@ -1885,6 +1891,10 @@ mod_pi() {
     if ! command -v pi >/dev/null 2>&1; then
         local installer="${TMP_DIR}/install-pi.sh"
         run_cmd "pi" curl -fsSL https://pi.dev/install.sh -o "${installer}"
+        if (( DRY_RUN == 1 )); then
+            dry_run_note "pi" "run the downloaded installer, then verify pi --version"
+            return 0
+        fi
         [[ -s "${installer}" ]] || {
             log_event "ERROR" "pi" "installer_missing" "pi installer is empty" 1 "path=${installer}"
             return 1
@@ -2354,20 +2364,24 @@ mod_pi_workflows() {
     # the directory tree and can resolve a shadowing copy in an ancestor
     # node_modules, producing a false version_mismatch.
     local local_pkg="${PI_EXTENSIONS_DIR}/node_modules/pi-extensible-workflows/package.json"
-    if [[ ! -f "${local_pkg}" ]]; then
-        log_event "ERROR" "pi-workflows-node" "install_missing" "pi-extensible-workflows not installed in extensions dir" 1 \
-            "expected_path=${local_pkg}"
-        exit 1
-    fi
-    log_event "INFO" "pi-workflows-node" "module_resolved" "Installed in pi extensions dir" 0 "resolved=${local_pkg}"
+    if (( DRY_RUN == 1 )); then
+        dry_run_note "pi-workflows-node" "verify the installed package at ${local_pkg}"
+    else
+        if [[ ! -f "${local_pkg}" ]]; then
+            log_event "ERROR" "pi-workflows-node" "install_missing" "pi-extensible-workflows not installed in extensions dir" 1 \
+                "expected_path=${local_pkg}"
+            exit 1
+        fi
+        log_event "INFO" "pi-workflows-node" "module_resolved" "Installed in pi extensions dir" 0 "resolved=${local_pkg}"
 
-    local installed
-    capture_cmd installed "pi-workflows-node" node -e \
-        'console.log(require(process.argv[1]).version)' "${local_pkg}"
-    if [[ "${installed}" != "${PI_WORKFLOW_VERSION}" ]]; then
-        log_event "ERROR" "pi-workflows-node" "version_mismatch" "Installed version mismatch" 1 \
-            "expected=${PI_WORKFLOW_VERSION};actual=${installed}"
-        exit 1
+        local installed
+        capture_cmd installed "pi-workflows-node" node -e \
+            'console.log(require(process.argv[1]).version)' "${local_pkg}"
+        if [[ "${installed}" != "${PI_WORKFLOW_VERSION}" ]]; then
+            log_event "ERROR" "pi-workflows-node" "version_mismatch" "Installed version mismatch" 1 \
+                "expected=${PI_WORKFLOW_VERSION};actual=${installed}"
+            exit 1
+        fi
     fi
 
     if [[ -d "${DOTENV_EXT_DIR}" ]]; then
@@ -2386,23 +2400,27 @@ mod_pi_workflows() {
         (( DRY_RUN == 1 )) || popd >/dev/null
 
         local dotenv_workflow_pkg="${DOTENV_EXT_DIR}/node_modules/pi-extensible-workflows/package.json"
-        if [[ ! -f "${dotenv_workflow_pkg}" ]]; then
-            log_event "ERROR" "dotenv-workflows" "install_missing" \
-                "pi-extensible-workflows not installed in dotenv extensions dir" 1 \
-                "expected_path=${dotenv_workflow_pkg}"
-            exit 1
+        if (( DRY_RUN == 1 )); then
+            dry_run_note "dotenv-workflows" "verify the installed package at ${dotenv_workflow_pkg}"
+        else
+            if [[ ! -f "${dotenv_workflow_pkg}" ]]; then
+                log_event "ERROR" "dotenv-workflows" "install_missing" \
+                    "pi-extensible-workflows not installed in dotenv extensions dir" 1 \
+                    "expected_path=${dotenv_workflow_pkg}"
+                exit 1
+            fi
+            local dotenv_installed
+            capture_cmd dotenv_installed "dotenv-workflows" node -e \
+                'console.log(require(process.argv[1]).version)' "${dotenv_workflow_pkg}"
+            if [[ "${dotenv_installed}" != "${PI_WORKFLOW_VERSION}" ]]; then
+                log_event "ERROR" "dotenv-workflows" "version_mismatch" \
+                    "Installed dotenv workflow version mismatch" 1 \
+                    "expected=${PI_WORKFLOW_VERSION};actual=${dotenv_installed}"
+                exit 1
+            fi
+            log_event "INFO" "dotenv-workflows" "module_verified" \
+                "Verified installed dotenv workflow package" 0 "path=${dotenv_workflow_pkg}"
         fi
-        local dotenv_installed
-        capture_cmd dotenv_installed "dotenv-workflows" node -e \
-            'console.log(require(process.argv[1]).version)' "${dotenv_workflow_pkg}"
-        if [[ "${dotenv_installed}" != "${PI_WORKFLOW_VERSION}" ]]; then
-            log_event "ERROR" "dotenv-workflows" "version_mismatch" \
-                "Installed dotenv workflow version mismatch" 1 \
-                "expected=${PI_WORKFLOW_VERSION};actual=${dotenv_installed}"
-            exit 1
-        fi
-        log_event "INFO" "dotenv-workflows" "module_verified" \
-            "Verified installed dotenv workflow package" 0 "path=${dotenv_workflow_pkg}"
 
         # Link workflow extensions and barrel into live PI_EXTENSIONS_DIR so pi loads developIssues
         link_dotenv_workflow_extensions \
@@ -2492,6 +2510,10 @@ mod_herdr() {
     else
         local installer="${TMP_DIR}/install-herdr.sh"
         run_cmd "herdr" curl -fsSL https://herdr.dev/install.sh -o "${installer}"
+        if (( DRY_RUN == 1 )); then
+            dry_run_note "herdr" "run the downloaded installer, then verify herdr --version"
+            return 0
+        fi
         [[ -s "${installer}" ]] || {
             log_event "ERROR" "herdr" "installer_missing" "herdr installer is empty" 1 "path=${installer}"
             return 1
@@ -3211,6 +3233,10 @@ mod_codex() {
     if ! command -v codex >/dev/null 2>&1; then
         local installer="${TMP_DIR}/install-codex.sh"
         run_cmd "codex" curl -fsSL https://chatgpt.com/codex/install.sh -o "${installer}"
+        if (( DRY_RUN == 1 )); then
+            dry_run_note "codex" "run the downloaded installer, then verify codex --version"
+            return 0
+        fi
         [[ -s "${installer}" ]] || {
             log_event "ERROR" "codex" "installer_missing" "codex installer is empty" 1 "path=${installer}"
             return 1
@@ -3230,6 +3256,10 @@ mod_antigravity() {
     fi
     local installer="${TMP_DIR}/install-antigravity.sh"
     run_cmd "antigravity" curl -fsSL https://antigravity.google/cli/install.sh -o "${installer}"
+    if (( DRY_RUN == 1 )); then
+        dry_run_note "antigravity" "run the downloaded installer, then verify agy --version"
+        return 0
+    fi
     [[ -s "${installer}" ]] || {
         log_event "ERROR" "antigravity" "installer_missing" "Antigravity installer is empty" 1 "path=${installer}"
         return 1
