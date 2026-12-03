@@ -5,6 +5,12 @@ All notable changes to `@darkrei08/setup-ai` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.0.10] - 2026-12-03
+
+### Fixed
+
+- Graphify and LLMLingua now provision the official `uv` runtime when an optional context module is selected on a machine that does not already have it.
+
 ## [4.0.9] - 2026-12-03
 
 ### Fixed
