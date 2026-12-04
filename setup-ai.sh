@@ -1968,6 +1968,11 @@ mod_dotenv() {
             "dotenv/setup_env.sh targets Linux package managers; skipped on ${OS_FAMILY}"
         return
     fi
+    if [[ "${PM}" != "apt-get" && "${PM}" != "pacman" ]]; then
+        log_event "WARN" "dotenv" "skipped_unsupported_distribution" \
+            "dotenv/setup_env.sh supports Debian/Ubuntu and Arch only; skipped on ${DISTRO_ID} (${PM})"
+        return
+    fi
 
     if (( DRY_RUN == 1 )); then
         dry_run_note "dotenv" \

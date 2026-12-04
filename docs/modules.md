@@ -83,8 +83,11 @@ directory, not a symlink, and it never deletes runtime state (`auth.json`,
 
 For provider setup, use dotenv's canonical guides for [Tuxevil](https://github.com/darkrei08/dotenv/blob/main/pi/agent/README.md) and [CLIProxyAPI](https://github.com/darkrei08/dotenv/blob/main/cliproxyapi/README.md).
 
-Any other distro exits 1 with an explicit message, and on Windows the module logs
-`skipped_non_linux`.
+The upstream script supports Debian/Ubuntu and Arch only. On Fedora/RHEL and other
+Linux families whose package manager is not `apt-get` or `pacman`, setup-ai logs
+`skipped_unsupported_distribution` and continues; the distro's setup-ai modules
+still run normally. On Windows the module logs `skipped_non_linux`. Fedora/RHEL
+support in the upstream dotenv repository remains outside setup-ai's scope.
 
 ## ai-memory
 

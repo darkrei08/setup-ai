@@ -1,5 +1,15 @@
 # Change & refactor log
 
+## 2026-12-03 — Fedora dotenv boundary
+
+`mod_dotenv` now skips the upstream dotenv script with a warning when the detected
+Linux package manager is not `apt-get` or `pacman`. Fedora/RHEL and openSUSE no
+longer abort the whole setup at the dotenv module; their supported setup-ai modules
+still use `dnf`/`zypper`. Added `tests/dotenv-platform-boundary.sh` with explicit
+`dnf`/`zypper` skip and `apt-get`/`pacman` preservation checks, and included it in
+the container gates. The upstream dotenv repository remains Debian/Ubuntu and
+Arch-only.
+
 ## 2026-12-03 — Menu aligned to gentle-ai Rose Pine TUI
 
 `bin/menu.mjs` now renders gentle-ai's Rose Pine palette, `▸` cursor, and `╔═╗`
