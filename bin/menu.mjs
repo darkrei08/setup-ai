@@ -167,26 +167,36 @@ export function reduce(state, rawKey, modules) {
 export const chosenNames = (state, modules) =>
   modules.filter((m) => state.selected.has(m.name)).map((m) => m.name);
 
-const B = (t) => `\x1b[1m${t}\x1b[0m`;
-const C = (t) => `\x1b[36m${t}\x1b[0m`;
-const pointer = (on) => (on ? C(">") : " ");
+// Rose Pine palette, mirroring gentle-ai's TUI (internal/tui/styles/styles.go).
+const rose = {
+  lavender: "196;167;231", mauve: "235;188;186", text: "224;222;244",
+  subtext: "144;140;170", green: "156;207;216", red: "235;111;146",
+  yellow: "241;202;147", blue: "49;116;143",
+};
+const paint = (rgb, t) => `\x1b[38;2;${rgb}m${t}\x1b[0m`;
+const bold = (rgb, t) => `\x1b[1;38;2;${rgb}m${t}\x1b[0m`;
+const B = (t) => bold(rose.lavender, t);   // title and primary emphasis
+const H = (t) => bold(rose.mauve, t);       // section headings
+const M = (t) => paint(rose.subtext, t);    // muted help text
+const pointer = (on) => (on ? paint(rose.lavender, "▸") : " ");
 
 export function view(state, modules, cols) {
   const inner = frameWidth(cols);
   const title = "AI Dev Suite setup";
   const left = Math.floor((inner - title.length) / 2);
-  const rule = "\x1b[1;36m+" + "-".repeat(inner) + "+\x1b[0m";
-  const header = "\x1b[1;36m|\x1b[0m" + " ".repeat(left) + B(title) + " ".repeat(inner - title.length - left) + "\x1b[1;36m|\x1b[0m";
-  const lines = [rule, header, rule];
+  const rule = paint(rose.lavender, "╔" + "═".repeat(inner) + "╗");
+  const footer = paint(rose.lavender, "╚" + "═".repeat(inner) + "╝");
+  const header = paint(rose.lavender, "║") + " ".repeat(left) + B(title) + " ".repeat(inner - title.length - left) + paint(rose.lavender, "║");
+  const lines = [rule, header, footer];
   const count = `${state.selected.size}/${modules.length} selected`;
   if (state.screen === "preset") {
-    lines.push("  Step 1/3: choose a preset", "  Arrows/j-k move   Enter select   q quit", "");
+    lines.push(`  ${H("Step 1/3: choose a preset")}`, `  ${M("Arrows/j-k move   Enter select   q quit")}`, "");
     PRESETS.forEach((p, i) => {
       const count = p.id === "custom" ? "" : `${presetSelection(p.id, modules).length} modules`;
       lines.push(`${pointer(i === state.cursor)} ${p.label.padEnd(12)} ${count.padEnd(11)} ${p.desc}`);
     });
   } else if (state.screen === "categories") {
-    lines.push(`  Step 2/3: pick a category (${B(count)})`, "  Arrows/j-k move   Enter open   Esc back   q quit", "");
+    lines.push(`  ${H("Step 2/3: pick a category")} (${B(count)})`, `  ${M("Arrows/j-k move   Enter open   Esc back   q quit")}`, "");
     categoriesOf(modules).forEach((c, i) => {
       const mods = inCategory(modules, c);
       const n = mods.filter((m) => state.selected.has(m.name)).length;
@@ -198,42 +208,42 @@ export function view(state, modules, cols) {
     const extras = inCategory(modules, "Extras");
     const countSelected = extras.filter((m) => state.selected.has(m.name)).length;
     lines.push(
-      `  ${B("Extras: Optional Skills & Software")} (${B(`${countSelected}/${extras.length} selected`)})`,
-      "  Arrows/j-k move   Space toggle   a all/none   Enter choose   Esc back",
+      `  ${H("Extras: Optional Skills & Software")} (${B(`${countSelected}/${extras.length} selected`)})`,
+      `  ${M("Arrows/j-k move   Space toggle   a all/none   Enter choose   Esc back")}`,
       ""
     );
     extras.forEach((m, i) => {
-      const box = state.selected.has(m.name) ? "\x1b[32m[x]\x1b[0m" : "[ ]";
+      const box = state.selected.has(m.name) ? paint(rose.green, "[x]") : "[ ]";
       const isSkill = m.extra || m.kind === "skill";
-      const badge = isSkill ? "\x1b[35m[skill]   \x1b[0m" : "\x1b[34m[software]\x1b[0m";
+      const badge = isSkill ? paint(rose.lavender, "[skill]   ") : paint(rose.blue, "[software]");
       lines.push(`${pointer(i === state.cursor)} ${box} ${m.name.padEnd(12)} ${badge} ${m.desc}`);
     });
     lines.push("");
     lines.push(`${pointer(state.cursor === extras.length)} ${B("<")} Return to category menu`);
     lines.push(`${pointer(state.cursor === extras.length + 1)} ${B(">")} Proceed directly to installation summary`);
     lines.push("");
-    lines.push(`  \x1b[90m${countSelected} extras selected. Use Space to multi-select, then return or proceed.\x1b[0m`);
+    lines.push(`  ${M(`${countSelected} extras selected. Use Space to multi-select, then return or proceed.`)}`);
   } else if (state.screen === "modules") {
     const mods = inCategory(modules, state.category);
     const countSelected = mods.filter((m) => state.selected.has(m.name)).length;
     lines.push(
-      `  ${B(state.category)} (${B(`${countSelected}/${mods.length} selected`)})`,
-      "  Arrows/j-k move   Space toggle   a all/none   Enter choose   Esc back",
+      `  ${H(state.category)} (${B(`${countSelected}/${mods.length} selected`)})`,
+      `  ${M("Arrows/j-k move   Space toggle   a all/none   Enter choose   Esc back")}`,
       ""
     );
     mods.forEach((m, i) => {
-      const box = state.selected.has(m.name) ? "\x1b[32m[x]\x1b[0m" : "[ ]";
-      const tag = m.core ? " \x1b[36m[core]    \x1b[0m" : " \x1b[33m[optional]\x1b[0m";
+      const box = state.selected.has(m.name) ? paint(rose.green, "[x]") : "[ ]";
+      const tag = m.core ? ` ${paint(rose.green, "[core]    ")}` : ` ${paint(rose.yellow, "[optional]")}`;
       lines.push(`${pointer(i === state.cursor)} ${box} ${m.name.padEnd(14)} ${tag} ${m.desc}`);
     });
     lines.push("");
     lines.push(`${pointer(state.cursor === mods.length)} ${B("<")} Return to category menu`);
     lines.push(`${pointer(state.cursor === mods.length + 1)} ${B(">")} Proceed directly to installation summary`);
     lines.push("");
-    lines.push(`  \x1b[90m${countSelected} in ${state.category} selected. Use Space to multi-select, then return or proceed.\x1b[0m`);
+    lines.push(`  ${M(`${countSelected} in ${state.category} selected. Use Space to multi-select, then return or proceed.`)}`);
   } else {
     const names = chosenNames(state, modules);
-    lines.push(`  Step 3/3: summary (${B(`${names.length} selected`)})`, "  Enter install   Esc back   q quit", "");
+    lines.push(`  ${H("Step 3/3: summary")} (${B(`${names.length} selected`)})`, `  ${M("Enter install   Esc back   q quit")}`, "");
     if (!names.length) {
       lines.push("  (nothing selected)");
     } else {
