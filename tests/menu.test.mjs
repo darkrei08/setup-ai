@@ -51,7 +51,7 @@ for (const cols of [40, 60, 72, 80, 100]) {
   assert.ok([top, middle, bottom].every((line) => line.length <= cols - 1));
   assert.equal(top.length, middle.length);
   assert.equal(middle.length, bottom.length);
-  assert.ok([top, middle, bottom].every((line) => /^[+|].*[+|]$/.test(line)));
+  assert.ok([top, middle, bottom].every((line) => /^[╔╚║].*[╗╝║]$/.test(line)));
   const inner = frameWidth(cols);
   const title = "AI Dev Suite setup";
   assert.equal(middle.indexOf(title) - 1, Math.floor((inner - title.length) / 2));
@@ -127,12 +127,14 @@ const modulesWithExtras = [
   { name: "extras", category: "Extras", kind: "software", core: false, desc: "Full bundle" },
 ];
 
-// S3: action rows remain ASCII on module and extras screens.
+// S3: module and extras screens use gentle-ai's Unicode cursor and double border.
 for (const frame of [
   view({ screen: "modules", cursor: 0, category: "System", selected: new Set() }, modules),
   view({ screen: "extras", cursor: 0, category: "Extras", selected: new Set() }, modulesWithExtras),
 ]) {
-  assert.ok(frame.every((line) => [...stripAnsi(line)].every((char) => char.codePointAt(0) <= 0x7f)));
+  const plain = frame.map(stripAnsi);
+  assert.ok(plain.some((line) => line.includes("▸")), "gentle-ai cursor marker missing");
+  assert.ok(plain.some((line) => /^[╔╚]/.test(line)), "gentle-ai double border missing");
 }
 
 function runWithExtras(keys) {
