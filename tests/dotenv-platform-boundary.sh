@@ -20,6 +20,11 @@ extract_function() {
 
 eval "$(extract_function mod_dotenv)"
 
+# setup-ai owns shared skills in mod_skills; dotenv must never invoke its
+# independent manifest, including when --only dotenv is selected.
+grep -Fq 'run_cmd "dotenv" env SETUP_AI_SKIP_SKILLS=1 bash "${DOTENV_DIR}/setup_env.sh"' "${ROOT}/setup-ai.sh" \
+    || { printf 'FAIL: dotenv does not disable upstream shared-skill installation\n' >&2; exit 1; }
+
 TEST_DIR="$(mktemp -d "${TMPDIR:-/tmp}/setup-ai-dotenv-platform.XXXXXXXX")"
 trap 'rm -rf -- "${TEST_DIR}"' EXIT
 

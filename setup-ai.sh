@@ -2069,17 +2069,43 @@ PYPATCH
         done < "${TMP_DIR}/treesitter_hits"
     fi
 
+    if grep_probe "dotenv" "${TMP_DIR}/gga_hook_hits" \
+        -rIl --exclude-dir=.git -F '(cd "$REPO_DIR" && gga install)' "${DOTENV_DIR}"; then
+        while IFS= read -r file; do
+            run_cmd "dotenv" python3 - "${file}" <<'PYPATCH'
+import sys
+path = sys.argv[1]
+with open(path, "r", newline="") as fh:
+    text = fh.read()
+old = '(cd "$REPO_DIR" && gga install)\n'
+new = '''(
+  cd "$REPO_DIR"
+  gga install
+  hook="$(git -C "$REPO_DIR" rev-parse --git-common-dir)/hooks/pre-commit"
+  if [ -f "$hook" ] && grep -Fqi "gga" "$hook"; then
+    cat > "$hook" <<'HOOK'
+#!/usr/bin/env bash
+set -euo pipefail
+exec "$(git rev-parse --show-toplevel)/agents/gga-pi/run-gga.sh" run
+HOOK
+    chmod +x "$hook"
+  fi
+)
+'''
+if old not in text:
+    raise SystemExit("GGA install line changed unexpectedly")
+with open(path, "w", newline="") as fh:
+    fh.write(text.replace(old, new))
+PYPATCH
+            log_event "INFO" "dotenv" "reference_patched" "Patched GGA hook to use the dotenv Pi bridge" 0 "file=${file}"
+        done < "${TMP_DIR}/gga_hook_hits"
+    fi
+
     if [[ -x "${DOTENV_DIR}/setup_env.sh" ]]; then
-        # The upstream script also installs shared skills; both paths are
-        # idempotent, so keep the upstream integration intact. It runs its own
-        # copy only when no skill module replaces it in this pass, so `--only
-        # dotenv` still gets the skills while a full run does not install the
-        # same sources twice.
-        local -a dotenv_prefix=()
-        if is_selected ee || is_selected skills; then
-            dotenv_prefix=(env SETUP_AI_SKIP_SKILLS=1)
-        fi
-        run_cmd "dotenv" "${dotenv_prefix[@]}" bash "${DOTENV_DIR}/setup_env.sh"
+        # setup-ai owns the shared skill stack through mod_skills. Do not let
+        # dotenv run its separate manifest: it contains skills that setup-ai
+        # does not own and fails closed when those canonical entries are absent.
+        run_cmd "dotenv" env SETUP_AI_SKIP_SKILLS=1 bash "${DOTENV_DIR}/setup_env.sh"
     else
         log_event "ERROR" "dotenv" "setup_script_missing" \
             "dotenv/setup_env.sh missing or not executable" 1 \

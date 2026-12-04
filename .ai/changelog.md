@@ -1,5 +1,13 @@
 # Change & refactor log
 
+## 2026-12-04 — Dotenv shared-skill ownership
+
+`mod_dotenv` now runs upstream `setup_env.sh` with `SETUP_AI_SKIP_SKILLS=1`. The
+setup-ai `skills` module is the only owner of the canonical shared-skill stack,
+so `--only dotenv` no longer invokes dotenv's broader manifest and fails when
+third-party canonical entries are absent. Covered by the dotenv platform-boundary
+test and a Debian 13 disposable LXC source-equivalent run.
+
 ## 2026-12-03 — Fedora dotenv boundary
 
 `mod_dotenv` now skips the upstream dotenv script with a warning when the detected

@@ -137,8 +137,10 @@ Installs darkrei08/dotenv's agent-skill stack on **every OS** via `npx skills ad
 (dotenv itself is Linux-only): `herdr` (herdrdev/herdr);
 `triage grill-me grilling wayfinder domain-modeling prototype research`
 (mattpocock/skills); `typescript-advanced` (pedronauck/skills); `show-me`
-(humanlayer/skills) — for every detected agent. `skills add --copy` is
-idempotent, so it is safe alongside the Linux `dotenv` run.
+(humanlayer/skills) — for every detected agent. The Linux `dotenv` module
+sets `SETUP_AI_SKIP_SKILLS=1` when it runs upstream `setup_env.sh`, so the two
+modules do not invoke competing shared-skill manifests. Select `skills` when
+you want the canonical shared-skill stack.
 
 ## skillopt-sleep
 
