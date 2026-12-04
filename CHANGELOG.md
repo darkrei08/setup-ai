@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fedora, RHEL, and other unsupported dotenv distributions now log a warning and skip only the upstream dotenv module instead of aborting the full setup; the remaining setup-ai modules continue using their existing package-manager support.
 - The Linux `dotenv` module now disables dotenv's independent shared-skill manifest because setup-ai owns canonical shared-skill installation through the `skills` module; selecting `--only dotenv` no longer fails on missing third-party canonical entries.
 
+## [4.0.12] - 2026-12-04
+
+### Fixed
+
+- Linux `dotenv` now skips its competing shared-skill manifest because setup-ai owns canonical shared-skill installation through the `skills` module; `--only dotenv` no longer fails on missing third-party canonical entries.
+
 ## [4.0.11] - 2026-12-03
 
 ### Fixed
