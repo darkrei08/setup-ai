@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Core and `--all` runs now execute `gentle-ai` after its agent CLIs but before Linux `dotenv`, so `setup_env.sh` can link the package-owned `gentle-ai` skill; `dotenv` remains before LazyVim, extra Pi packages, and Pi workflows.
 - Fedora, RHEL, and other unsupported dotenv distributions now log a warning and skip only the upstream dotenv module instead of aborting the full setup; the remaining setup-ai modules continue using their existing package-manager support.
 - The Linux `dotenv` module now disables dotenv's independent shared-skill manifest because setup-ai owns canonical shared-skill installation through the `skills` module; selecting `--only dotenv` no longer fails on missing third-party canonical entries.
 

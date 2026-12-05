@@ -830,10 +830,11 @@ EOF
 # via --all or an explicit --only.
 # gentle-ai comes after the agent CLIs it configures: its installer fails with
 # "install OpenCode Gentle Logo plugin: OpenCode runtime version unavailable or
-# unsupported" when a runtime it targets is still absent.
+# unsupported" when a runtime it targets is still absent. It comes before dotenv,
+# whose setup links the package-owned gentle-ai skill registered by gentle-pi.
 # ==============================================================================
 
-MODULE_ORDER=(base node bun toon lea graphify llmlingua pi dotenv ai-memory skillopt-sleep lazyvim pi-packages go ee skills pi-workflows herdr claude-code codex antigravity opencode gentle-ai cockpit cliproxyapi extras)
+MODULE_ORDER=(base node bun toon lea graphify llmlingua pi ai-memory skillopt-sleep go ee skills herdr claude-code codex antigravity opencode gentle-ai dotenv lazyvim pi-packages pi-workflows cockpit cliproxyapi extras)
 # The launcher passes this ordered selection through --only for the Gentle AI preset.
 GENTLE_AI_PRESET=(base node pi pi-workflows gentle-ai)
 
@@ -3883,11 +3884,27 @@ install_cli_anything() {
         log_event "ERROR" "extras" "cli_anything_assets_missing" "Pinned Pi extension assets are missing" 1 "path=${source}"
         return 1
     fi
+    # dotenv installs only the selected Pi extension resources from the same pinned
+    # revision. Compare those resources directly, not the entire upstream extension
+    # directory, while still preserving any target that lacks a setup-ai marker.
     if [[ -e "${target}" || -L "${target}" ]]; then
-        if [[ ! -d "${target}" || -L "${target}" ]] || ! diff -qr -x .setup-ai-owned "${source}" "${target}" >/dev/null; then
+        local resource source_path target_path
+        if [[ ! -d "${target}" || -L "${target}" ]]; then
             log_event "ERROR" "extras" "cli_anything_conflict" "Preserving an unverified CLI-Anything directory" 1 "path=${target}"
             return 1
         fi
+        for resource in index.ts HARNESS.md commands guides templates scripts; do
+            source_path="${source}/${resource}"
+            target_path="${target}/${resource}"
+            if [[ -e "${source_path}" || -L "${source_path}" || -e "${target_path}" || -L "${target_path}" ]]; then
+                if [[ ! -e "${source_path}" && ! -L "${source_path}" ]] ||
+                    [[ ! -e "${target_path}" && ! -L "${target_path}" ]] ||
+                    ! diff -qr -x .setup-ai-owned "${source_path}" "${target_path}" >/dev/null 2>&1; then
+                    log_event "ERROR" "extras" "cli_anything_conflict" "Preserving an unverified CLI-Anything directory" 1 "path=${target}"
+                    return 1
+                fi
+            fi
+        done
         log_event "INFO" "extras" "cli_anything_preserved" "CLI-Anything already matches the pin" 0 "path=${target}"
         return 0
     fi
