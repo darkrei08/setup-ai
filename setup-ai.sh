@@ -3884,11 +3884,27 @@ install_cli_anything() {
         log_event "ERROR" "extras" "cli_anything_assets_missing" "Pinned Pi extension assets are missing" 1 "path=${source}"
         return 1
     fi
+    # dotenv installs only the selected Pi extension resources from the same pinned
+    # revision. Compare those resources directly, not the entire upstream extension
+    # directory, while still preserving any target that lacks a setup-ai marker.
     if [[ -e "${target}" || -L "${target}" ]]; then
-        if [[ ! -d "${target}" || -L "${target}" ]] || ! diff -qr -x .setup-ai-owned "${source}" "${target}" >/dev/null; then
+        local resource source_path target_path
+        if [[ ! -d "${target}" || -L "${target}" ]]; then
             log_event "ERROR" "extras" "cli_anything_conflict" "Preserving an unverified CLI-Anything directory" 1 "path=${target}"
             return 1
         fi
+        for resource in index.ts HARNESS.md commands guides templates scripts; do
+            source_path="${source}/${resource}"
+            target_path="${target}/${resource}"
+            if [[ -e "${source_path}" || -L "${source_path}" || -e "${target_path}" || -L "${target_path}" ]]; then
+                if [[ ! -e "${source_path}" && ! -L "${source_path}" ]] ||
+                    [[ ! -e "${target_path}" && ! -L "${target_path}" ]] ||
+                    ! diff -qr -x .setup-ai-owned "${source_path}" "${target_path}" >/dev/null 2>&1; then
+                    log_event "ERROR" "extras" "cli_anything_conflict" "Preserving an unverified CLI-Anything directory" 1 "path=${target}"
+                    return 1
+                fi
+            fi
+        done
         log_event "INFO" "extras" "cli_anything_preserved" "CLI-Anything already matches the pin" 0 "path=${target}"
         return 0
     fi

@@ -2939,7 +2939,27 @@ function Install-CliAnything {
         if (-not (Test-Path -LiteralPath $source -PathType Container)) { throw "Pinned Pi extension assets are missing ($source)" }
         $existing = Get-Item -Force -LiteralPath $target -ErrorAction SilentlyContinue
         if ($existing) {
-            if ($existing.LinkType -or -not $existing.PSIsContainer -or -not (Test-DirectoryContentEqual $source $target)) { throw "Preserving an unverified CLI-Anything directory ($target)" }
+            $preserved = $true
+            if ($existing.LinkType -or -not $existing.PSIsContainer) { $preserved = $false }
+            foreach ($resource in @('index.ts','HARNESS.md','commands','guides','templates','scripts')) {
+                $sourcePath = Join-Path $source $resource
+                $targetPath = Join-Path $target $resource
+                $sourceExists = Test-Path -LiteralPath $sourcePath
+                $targetExists = Test-Path -LiteralPath $targetPath
+                if ($sourceExists -ne $targetExists) {
+                    $preserved = $false
+                    continue
+                }
+                if (-not $sourceExists) { continue }
+                $sourceItem = Get-Item -Force -LiteralPath $sourcePath
+                $targetItem = Get-Item -Force -LiteralPath $targetPath
+                if ($sourceItem.PSIsContainer -ne $targetItem.PSIsContainer -or
+                    ($sourceItem.PSIsContainer -and -not (Test-DirectoryContentEqual $sourcePath $targetPath)) -or
+                    (-not $sourceItem.PSIsContainer -and (Get-FileHash -LiteralPath $sourcePath).Hash -cne (Get-FileHash -LiteralPath $targetPath).Hash)) {
+                    $preserved = $false
+                }
+            }
+            if (-not $preserved) { throw "Preserving an unverified CLI-Anything directory ($target)" }
             Write-Log INFO 'extras' 'cli_anything_preserved' 'CLI-Anything already matches the pin' 0 "path=$target"
             return
         }
