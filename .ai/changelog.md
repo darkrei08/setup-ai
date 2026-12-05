@@ -1,5 +1,15 @@
 # Change & refactor log
 
+## 2026-12-04 — Issue #164 dotenv package-skill ordering
+
+The Bash, PowerShell, and Node registries now run `gentle-ai` after the agent CLIs
+it configures but before Linux `dotenv`, allowing a fresh core or `--all` run to
+register `gentle-pi` before `setup_env.sh` links its package-owned `gentle-ai`
+skill. Dotenv remains ahead of LazyVim, extra Pi packages, and Pi workflows. The
+cross-registry parity test guards each ordering dependency. Clean Debian and Arch
+core and `--all` reruns passed the ordering gate; both `--all` runs later stopped
+in the unrelated optional `extras` module.
+
 ## 2026-12-04 — Dotenv shared-skill ownership
 
 `mod_dotenv` now runs upstream `setup_env.sh` with `SETUP_AI_SKIP_SKILLS=1`. The

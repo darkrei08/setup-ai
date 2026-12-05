@@ -1204,7 +1204,7 @@ function Get-PiPackagesManifest {
 # Module registry
 # ==============================================================================
 
-$ModuleOrder = @('base','node','bun','toon','lea','graphify','llmlingua','pi','dotenv','ai-memory','skillopt-sleep','lazyvim','pi-packages','go','ee','skills','pi-workflows','herdr','claude-code','codex','antigravity','opencode','gentle-ai','cockpit','cliproxyapi','extras')
+$ModuleOrder = @('base','node','bun','toon','lea','graphify','llmlingua','pi','ai-memory','skillopt-sleep','go','ee','skills','herdr','claude-code','codex','antigravity','opencode','gentle-ai','dotenv','lazyvim','pi-packages','pi-workflows','cockpit','cliproxyapi','extras')
 # The launcher passes this ordered selection through -Only for the Gentle AI preset.
 $GentleAiPreset = @('base','node','pi','pi-workflows','gentle-ai')
 

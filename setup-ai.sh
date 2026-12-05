@@ -830,10 +830,11 @@ EOF
 # via --all or an explicit --only.
 # gentle-ai comes after the agent CLIs it configures: its installer fails with
 # "install OpenCode Gentle Logo plugin: OpenCode runtime version unavailable or
-# unsupported" when a runtime it targets is still absent.
+# unsupported" when a runtime it targets is still absent. It comes before dotenv,
+# whose setup links the package-owned gentle-ai skill registered by gentle-pi.
 # ==============================================================================
 
-MODULE_ORDER=(base node bun toon lea graphify llmlingua pi dotenv ai-memory skillopt-sleep lazyvim pi-packages go ee skills pi-workflows herdr claude-code codex antigravity opencode gentle-ai cockpit cliproxyapi extras)
+MODULE_ORDER=(base node bun toon lea graphify llmlingua pi ai-memory skillopt-sleep go ee skills herdr claude-code codex antigravity opencode gentle-ai dotenv lazyvim pi-packages pi-workflows cockpit cliproxyapi extras)
 # The launcher passes this ordered selection through --only for the Gentle AI preset.
 GENTLE_AI_PRESET=(base node pi pi-workflows gentle-ai)
 

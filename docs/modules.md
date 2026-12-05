@@ -8,7 +8,7 @@ The order below is the execution order (`MODULE_ORDER` in `setup-ai.sh`,
 stay identical):
 
 ```
-base node bun [toon] [lea] [graphify] [llmlingua] pi dotenv ai-memory [skillopt-sleep] lazyvim pi-packages go ee skills pi-workflows herdr claude-code codex antigravity opencode gentle-ai [cockpit] [cliproxyapi] [extras]
+base node bun [toon] [lea] [graphify] [llmlingua] pi ai-memory [skillopt-sleep] go ee skills herdr claude-code codex antigravity opencode gentle-ai dotenv lazyvim pi-packages pi-workflows [cockpit] [cliproxyapi] [extras]
 ```
 
 ## base
@@ -65,13 +65,15 @@ The LLMLingua module never uses the unrelated MinerU virtual environment.
 
 Linux-only: clones and runs [darkrei08/dotenv](https://github.com/darkrei08/dotenv),
 whose `setup_env.sh` detects **Arch/Omarchy vs Debian/Ubuntu** and installs the
-dotfiles (neovim, herdr, tmux, wezterm) plus the Pi configuration. It runs
-**before** `pi-packages`, so the manifest is already in place in the live
-`~/.pi/agent/pi-packages.txt`.
+dotfiles (neovim, herdr, tmux, wezterm) plus the Pi configuration. It runs after
+`gentle-ai` registers `gentle-pi`, because `setup_env.sh` links that package's
+`gentle-ai` skill. It remains before `lazyvim`, `pi-packages`, and `pi-workflows`,
+which consume dotenv-owned configuration or paths.
 
-Manual equivalent, without the installer:
+Manual equivalent on a fresh machine, without the installer:
 
 ```bash
+pi install npm:gentle-pi
 git clone https://github.com/darkrei08/dotenv.git ~/git/personale/dotenv
 ~/git/personale/dotenv/setup_env.sh
 ```
