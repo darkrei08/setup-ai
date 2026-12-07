@@ -1514,9 +1514,24 @@ function Mod-Dotenv {
     Write-Log WARN "dotenv" "skipped_non_linux" "dotenv/setup_env.sh targets Linux package managers; skipped on Windows"
 }
 
+function Add-GitShellToPath {
+    # The aimem shim runs through `sh`, which Git for Windows ships in usr\bin; only
+    # cmd\ is on the Windows PATH, so the shim fails with "'sh' is not recognized".
+    $candidates = @()
+    if ($env:ProgramFiles) {
+        $candidates += (Join-Path $env:ProgramFiles 'Git\usr\bin')
+        $candidates += (Join-Path $env:ProgramFiles 'Git\bin')
+    }
+    foreach ($dir in $candidates) {
+        if (-not (Test-Path -LiteralPath $dir)) { continue }
+        if (($env:Path -split ';') -notcontains $dir) { $env:Path = "$dir;$env:Path" }
+    }
+}
+
 function Mod-AiMemory {
     $phase = "ai-memory"
     Write-Log INFO $phase "start" "ai-memory-kit"
+    Add-GitShellToPath
     $aimemRef = if ($env:AIMEM_REF) { $env:AIMEM_REF.Trim() } else { "v0.1.0" }
     $aimemVersion = if ($env:AIMEM_VERSION) { $env:AIMEM_VERSION.Trim().TrimStart('v') } else { "0.1.0" }
     $aimemPrefix = if ($env:AIMEM_PREFIX) { $env:AIMEM_PREFIX.Trim() } else { Join-Path $HOME ".local" }
