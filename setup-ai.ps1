@@ -1253,8 +1253,30 @@ $ModuleOptional = @{ 'skillopt-sleep' = $true; 'toon' = $true; 'lea' = $true; 'g
 # Modules
 # ==============================================================================
 
+function Set-KeyboardLayouts {
+    # Windows ships a single input language; typing Italian accents or US punctuation then
+    # fails or silently swaps layouts mid-word. Keep both available without touching the
+    # current default (the first entry stays active).
+    $required = @('en-US', 'it-IT')
+    try {
+        $list = Get-WinUserLanguageList
+        $tags = @($list | ForEach-Object { $_.LanguageTag })
+        $missing = @($required | Where-Object { $tags -notcontains $_ })
+        if ($missing.Count -eq 0) {
+            Write-Log INFO "base" "already_present" "Input languages en-US and it-IT available"
+            return
+        }
+        foreach ($tag in $missing) { $list.Add($tag) }
+        Set-WinUserLanguageList -LanguageList $list -Force
+        Write-Log INFO "base" "step_ok" ("Input languages added: " + ($missing -join ', ')) 0 "added=$($missing -join ',')"
+    } catch {
+        Write-Log WARN "base" "keyboard_layouts_unavailable" ("Could not set input languages: " + $_.Exception.Message)
+    }
+}
+
 function Mod-Base {
     Write-Log INFO "base" "start" "Core dev tools (winget)"
+    Set-KeyboardLayouts
     Install-Winget -Id "Git.Git" -Phase "base"
     Install-Winget -Id "GitHub.cli" -Phase "base"
     Install-Winget -Id "Python.Python.3.12" -Phase "base"
