@@ -451,6 +451,9 @@ function Update-SessionPath {
     $machine = [Environment]::GetEnvironmentVariable('Path','Machine')
     $user    = [Environment]::GetEnvironmentVariable('Path','User')
     $env:Path = (@($machine, $user) | Where-Object { $_ }) -join ';'
+    # The registry does not carry the directories tools add for themselves (npm's
+    # shims, Git's sh), so a rebuild would hide them from the rest of the run.
+    Add-ToolDirectoriesToPath -Directory (Get-ToolPathDirectories)
 }
 
 # Run a step; $Optional means failures are logged as WARN and swallowed. $Verify marks
@@ -1459,14 +1462,22 @@ function Mod-Llmlingua {
     Write-Log INFO $phase 'verified' 'Installed and verified CPU-only LLMLingua without a compressor model' 0 "python=$python;version=$LlmlinguaVersion;torch=$LlmlinguaTorchVersion"
 }
 
-function Add-NodeDirectoriesToPath {
-    # Vendor installers resolve node and npm from PATH, and modules earlier in the run
-    # rebuild PATH from the registry; keep both directories explicit so the preflight
-    # of a remote installer cannot report a missing runtime.
-    $candidates = @()
-    if ($env:ProgramFiles) { $candidates += (Join-Path $env:ProgramFiles 'nodejs') }
-    if ($env:APPDATA) { $candidates += (Join-Path $env:APPDATA 'npm') }
-    foreach ($dir in $candidates) {
+function Get-ToolPathDirectories {
+    # Directories the tools put on PATH themselves, which a registry rebuild drops:
+    # npm's prefix holds the CLI shims, Git's usr\bin holds `sh` for those shims.
+    $dirs = @()
+    if ($env:ProgramFiles) {
+        $dirs += (Join-Path $env:ProgramFiles 'nodejs')
+        $dirs += (Join-Path $env:ProgramFiles 'Git\usr\bin')
+        $dirs += (Join-Path $env:ProgramFiles 'Git\bin')
+    }
+    if ($env:APPDATA) { $dirs += (Join-Path $env:APPDATA 'npm') }
+    return $dirs
+}
+
+function Add-ToolDirectoriesToPath {
+    param([string[]]$Directory)
+    foreach ($dir in ($Directory | Where-Object { $_ })) {
         if (-not (Test-Path -LiteralPath $dir)) { continue }
         if (($env:Path -split ';') -notcontains $dir) { $env:Path = "$dir;$env:Path" }
     }
@@ -1483,7 +1494,6 @@ function Mod-Pi {
     # configure it as soon as the root exists - independent of any workflow module.
     Enable-NpmRemoteSources -Dir $PiNpmDir
     if (Test-Cmd pi) { Write-Log INFO "pi" "already_present" "pi already installed"; return }
-    Add-NodeDirectoriesToPath
     Invoke-RemoteScriptNoPrompt -Url "https://pi.dev/install.ps1" -Phase "pi"
     Update-SessionPath
     if (Test-Cmd pi) {
@@ -1514,24 +1524,9 @@ function Mod-Dotenv {
     Write-Log WARN "dotenv" "skipped_non_linux" "dotenv/setup_env.sh targets Linux package managers; skipped on Windows"
 }
 
-function Add-GitShellToPath {
-    # The aimem shim runs through `sh`, which Git for Windows ships in usr\bin; only
-    # cmd\ is on the Windows PATH, so the shim fails with "'sh' is not recognized".
-    $candidates = @()
-    if ($env:ProgramFiles) {
-        $candidates += (Join-Path $env:ProgramFiles 'Git\usr\bin')
-        $candidates += (Join-Path $env:ProgramFiles 'Git\bin')
-    }
-    foreach ($dir in $candidates) {
-        if (-not (Test-Path -LiteralPath $dir)) { continue }
-        if (($env:Path -split ';') -notcontains $dir) { $env:Path = "$dir;$env:Path" }
-    }
-}
-
 function Mod-AiMemory {
     $phase = "ai-memory"
     Write-Log INFO $phase "start" "ai-memory-kit"
-    Add-GitShellToPath
     $aimemRef = if ($env:AIMEM_REF) { $env:AIMEM_REF.Trim() } else { "v0.1.0" }
     $aimemVersion = if ($env:AIMEM_VERSION) { $env:AIMEM_VERSION.Trim().TrimStart('v') } else { "0.1.0" }
     $aimemPrefix = if ($env:AIMEM_PREFIX) { $env:AIMEM_PREFIX.Trim() } else { Join-Path $HOME ".local" }
