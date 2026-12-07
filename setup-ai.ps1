@@ -1679,6 +1679,15 @@ function Mod-Ee {
 
 # Installs the shared skill stack via `npx skills add`; the upstream dotenv
 # setup also installs its own copy on Linux, and both paths are idempotent.
+function New-SkillInstallArguments {
+    param([string]$Source, [string[]]$Skills, [string]$Agent)
+    # PowerShell joins an array into ONE argument for a native command, and the CLI
+    # then reads "triage grill-me ..." as a single skill name and matches nothing.
+    # Splat the result so each skill name stays its own argument.
+    $skillList = @($Skills | ForEach-Object { $_ -split '\s+' } | Where-Object { $_ })
+    return @('--yes', 'skills@latest', 'add', $Source, '--skill') + $skillList + @('--global', '--agent', $Agent, '--copy', '--yes')
+}
+
 function Mod-Skills {
     Write-Log INFO "skills" "start" "Agent skills (upstream stack)"
     if (-not (Test-Cmd npx)) { throw "npx not found; skills cannot be installed (install the node module first)" }
@@ -1692,7 +1701,8 @@ function Mod-Skills {
             Push-Location -LiteralPath $HOME
             try {
                 Invoke-Step -Phase "skills" -Action {
-                    npx --yes skills@latest add $src --skill $skills --global --agent $a --copy --yes
+                    $npxArgs = New-SkillInstallArguments -Source $src -Skills $skills -Agent $a
+                    npx @npxArgs
                 }
             } finally { Pop-Location }
         }
