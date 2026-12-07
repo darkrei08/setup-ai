@@ -1325,8 +1325,11 @@ function Mod-Node {
     Write-Log INFO "node" "start" "Node.js"
     # Upgrade only when the current runtime is below the workflow minimum; a
     # current WinGet package otherwise returns a non-zero "no update" status.
+    # A runtime that already meets the minimum is enough, whichever package
+    # provides it: the pinned MSI refuses to install beside an existing Node
+    # (LaunchCondition, MSI 1603), which failed the whole module.
     if (Test-NodeMinimum) {
-        Install-Winget -Id "OpenJS.NodeJS.22" -Phase "node"
+        Write-Log INFO "node" "already_present" "Node.js $script:SetupAiNodeVersionProbe meets the minimum"
     } else {
         Install-Winget -Id "OpenJS.NodeJS.22" -Phase "node" -Upgrade
     }
