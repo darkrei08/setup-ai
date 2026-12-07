@@ -1459,6 +1459,19 @@ function Mod-Llmlingua {
     Write-Log INFO $phase 'verified' 'Installed and verified CPU-only LLMLingua without a compressor model' 0 "python=$python;version=$LlmlinguaVersion;torch=$LlmlinguaTorchVersion"
 }
 
+function Add-NodeDirectoriesToPath {
+    # Vendor installers resolve node and npm from PATH, and modules earlier in the run
+    # rebuild PATH from the registry; keep both directories explicit so the preflight
+    # of a remote installer cannot report a missing runtime.
+    $candidates = @()
+    if ($env:ProgramFiles) { $candidates += (Join-Path $env:ProgramFiles 'nodejs') }
+    if ($env:APPDATA) { $candidates += (Join-Path $env:APPDATA 'npm') }
+    foreach ($dir in $candidates) {
+        if (-not (Test-Path -LiteralPath $dir)) { continue }
+        if (($env:Path -split ';') -notcontains $dir) { $env:Path = "$dir;$env:Path" }
+    }
+}
+
 function Mod-Pi {
     Write-Log INFO "pi" "start" "pi.dev CLI"
     # Establish the same extension/skill roots as Bash even when pi is already installed.
@@ -1470,6 +1483,7 @@ function Mod-Pi {
     # configure it as soon as the root exists - independent of any workflow module.
     Enable-NpmRemoteSources -Dir $PiNpmDir
     if (Test-Cmd pi) { Write-Log INFO "pi" "already_present" "pi already installed"; return }
+    Add-NodeDirectoriesToPath
     Invoke-RemoteScriptNoPrompt -Url "https://pi.dev/install.ps1" -Phase "pi"
     Update-SessionPath
     if (Test-Cmd pi) {
