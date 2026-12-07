@@ -13,6 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Windows: `winget` installs retry with machine scope when an elevated user-scope install fails, so the base module no longer stops on `0x80070003`.
+- Windows: an existing Node runtime that already meets the minimum version is accepted instead of reinstalling it.
+- Windows: the Node, npm, Git `sh` and tool directories stay on PATH across the session rebuilds the run performs, and are appended rather than prepended so System32's `tar.exe` keeps precedence over Git's GNU `tar` (which read `C:\...` as a remote host and broke the Codex installer).
+- Windows: the skills module passes each skill name as its own argument to the skills CLI. PowerShell joined the array into one argument, so the CLI reported `SKILLS_NO_MATCHING_SKILLS` for names the source publishes.
+- Windows: the Antigravity installer's `%LOCALAPPDATA%\agy\bin` directory is added to the user PATH before the module verifies `agy`.
+- Windows: the gentle-ai pi check runs `pi list` instead of a bare `pi`. pi 1.x opens its TUI and never returns without a terminal, so the check always hit its 120 second timeout on a fresh profile.
+- Windows: the gentle-ai configurator refuses a user profile path containing a quote, apostrophe or space, because Git bash drops that character and the install fails with exit 127.
+- Windows: en-US and it-IT input languages stay available, so typing keeps working on a machine whose default layout is neither.
 - Core and `--all` runs now execute `gentle-ai` after its agent CLIs but before Linux `dotenv`, so `setup_env.sh` can link the package-owned `gentle-ai` skill; `dotenv` remains before LazyVim, extra Pi packages, and Pi workflows.
 - Fedora, RHEL, and other unsupported dotenv distributions now log a warning and skip only the upstream dotenv module instead of aborting the full setup; the remaining setup-ai modules continue using their existing package-manager support.
 - The Linux `dotenv` module now disables dotenv's independent shared-skill manifest because setup-ai owns canonical shared-skill installation through the `skills` module; selecting `--only dotenv` no longer fails on missing third-party canonical entries.

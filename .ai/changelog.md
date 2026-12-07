@@ -1,5 +1,19 @@
 # Change & refactor log
 
+## 2026-12-07 — Windows live verification and the defects it exposed
+
+Ran the candidate on a Windows 11 VM with a clean local profile instead of a dry run.
+Core finished 18/18 modules (41 steps verified) and `--all` finished 26/26 (100 installed);
+the Linux container matrix stayed green on all seven rows. The live path exposed defects
+no unit test could catch: `winget` needed a machine-scope retry under elevation, an existing
+Node runtime was reinstalled instead of accepted, PATH lost the npm and Git `sh` directories
+at every session rebuild, prepending tool directories put Git's GNU `tar` ahead of System32's,
+PowerShell passed the skill list to the skills CLI as a single argument, the Antigravity
+installer's `agy` directory was never added to PATH, the pi settings check timed out because
+pi 1.x opens its TUI without a terminal, and a quote or space in `%USERPROFILE%` broke the
+gentle-ai configurator. Each fix carries a PowerShell test wired into the pwsh row of
+`tests/container-matrix.sh`. macOS and Windows containers remain unverified.
+
 ## 2026-12-04 — Issue #164 dotenv package-skill ordering
 
 The Bash, PowerShell, and Node registries now run `gentle-ai` after the agent CLIs
