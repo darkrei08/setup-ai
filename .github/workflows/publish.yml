@@ -95,6 +95,7 @@ jobs:
         run: |
           bash -n setup-ai.sh
           node --check bin/setup-ai.mjs
+          bash tests/version-parity.sh
           npm pack --dry-run
 
       # Provenance is disabled: npm rejects a sigstore bundle whose source

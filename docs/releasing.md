@@ -27,6 +27,7 @@ locally; publication belongs to the workflow.
    ```bash
    bash -n setup-ai.sh
    node --check bin/setup-ai.mjs
+   bash tests/version-parity.sh
    npm pack --dry-run
    ```
 

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.0.14] - 2026-12-07
+
+### Fixed
+
+- The script version constants in `setup-ai.sh` and `setup-ai.ps1` follow the package version again. 4.0.13 shipped with `SCRIPT_VERSION="4.0.12"`, so the released banner printed `Version: 4.0.12` and every log line recorded `script_version=4.0.12`.
+- The publish workflow runs `tests/version-parity.sh` before publishing, so a release that bumps only `package.json` fails the job instead of shipping a self-inconsistent package.
+
 ## [4.0.13] - 2026-12-07
 
 ### Changed
