@@ -173,6 +173,9 @@ try {
             if ($script:FakeWingetMode -eq 'unexpected-install-failure') {
                 'unexpected install failure'
                 $global:LASTEXITCODE = 17
+            } elseif ($script:FakeWingetMode -eq 'user-scope-elevated' -and $arguments -notcontains 'machine') {
+                'The requested operation is not permitted from an administrator context on packages installed within the user scope.'
+                $global:LASTEXITCODE = -1978335107
             } else {
                 'Package already installed'
                 $global:LASTEXITCODE = -1978335189
@@ -220,6 +223,24 @@ try {
     try { Install-Winget -Id $script:FakeWingetId -Phase 'base' } catch { $failed = $true }
     if (-not $failed -or $script:WingetStepResults.Count -ne 1 -or $script:WingetStepResults[0].Status -ne 'failed') {
         throw 'An unrelated winget install failure was swallowed.'
+    }
+
+    # An elevated process cannot install a user-scope package; the retry must ask
+    # winget for machine scope instead of failing the module.
+    $script:FakeWingetMode = 'user-scope-elevated'
+    $global:SetupAiFakeWingetCalls = @()
+    $script:WingetStepResults = @()
+    $script:WingetLogEvents = @()
+    Install-Winget -Id $script:FakeWingetId -Phase 'base'
+    $installCalls = @($global:SetupAiFakeWingetCalls | Where-Object { $_.Arguments -contains 'install' })
+    if ($installCalls.Count -ne 2) {
+        throw "Expected one machine-scope retry after the elevated user-scope refusal; got $($installCalls.Count) install call(s)."
+    }
+    if ($installCalls[1].Arguments -notcontains '--scope' -or $installCalls[1].Arguments -notcontains 'machine') {
+        throw 'The elevated user-scope retry did not request machine scope.'
+    }
+    if (@($script:WingetLogEvents | Where-Object { $_.Event -eq 'user_scope_elevated' }).Count -ne 1) {
+        throw 'The elevated user-scope retry was not logged.'
     }
 } finally {
     Remove-Item -LiteralPath $wingetTestRoot -Recurse -Force -ErrorAction SilentlyContinue

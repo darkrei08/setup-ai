@@ -548,6 +548,7 @@ function Install-Winget {
         throw "winget not available; cannot install '$Id'"
     }
     $wingetUpdateNotApplicableExitCode = -1978335189 # 0x8A15002B: package is already installed.
+    $wingetUserScopeElevationExitCode = -1978335107 # 0x8A15007D: user-scope package refused under elevation.
     if (Test-WingetInstalled -Id $Id -Phase $Phase) {
         if (-not $Upgrade) {
             Write-Log INFO $Phase "already_present" "$Id already installed"
@@ -558,8 +559,18 @@ function Install-Winget {
         }
         return
     }
-    $installed = Invoke-Step -Phase $Phase -ExpectedExitCodes $wingetUpdateNotApplicableExitCode -Action {
-        winget install -e --id $Id --accept-package-agreements --accept-source-agreements --silent
+    try {
+        $installed = Invoke-Step -Phase $Phase -ExpectedExitCodes $wingetUpdateNotApplicableExitCode -Action {
+            winget install -e --id $Id --accept-package-agreements --accept-source-agreements --silent
+        }
+    } catch {
+        # An elevated process cannot install a user-scope package. Most of these
+        # packages also ship a machine-scope installer, which elevation allows.
+        if ($global:LASTEXITCODE -ne $wingetUserScopeElevationExitCode) { throw }
+        Write-Log WARN $Phase "user_scope_elevated" "$Id refused user scope under elevation; retrying with machine scope" -Optional:$false -Behavior continue
+        $installed = Invoke-Step -Phase $Phase -ExpectedExitCodes $wingetUpdateNotApplicableExitCode -Action {
+            winget install -e --id $Id --scope machine --accept-package-agreements --accept-source-agreements --silent
+        }
     }
     if ($null -eq $installed) {
         Write-Log INFO $Phase "already_present" "$Id already installed (winget reported UPDATE_NOT_APPLICABLE)"
