@@ -2629,10 +2629,12 @@ function Mod-Codex {
 
 function Mod-Antigravity {
     Write-Log INFO "antigravity" "start" "Antigravity CLI"
+    # The installer writes %LOCALAPPDATA%\agy\bin and only warns that the directory is
+    # missing from PATH, so claim it before the presence check and before verifying.
+    Add-UserPathDirectory -Directory (Join-Path $env:LOCALAPPDATA 'agy\bin')
+    Update-SessionPath
     if (Test-Cmd agy) { Write-Log INFO "antigravity" "already_present" "agy already installed"; return }
     Invoke-RemoteScript -Url "https://antigravity.google/cli/install.ps1" -Phase "antigravity"
-    # The installer drops agy in %LOCALAPPDATA%\agy\bin and only warns that the
-    # directory is missing from PATH, so add it before verifying.
     Add-UserPathDirectory -Directory (Join-Path $env:LOCALAPPDATA 'agy\bin')
     Update-SessionPath
     if (Test-Cmd agy) {
