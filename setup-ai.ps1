@@ -1475,6 +1475,26 @@ function Get-ToolPathDirectories {
     return $dirs
 }
 
+function Merge-PathEntry {
+    param([string]$PathList, [string]$Directory)
+    # Returns the new list, or $null when nothing changes. Pure, so the behaviour is
+    # testable on platforms without a User PATH scope.
+    if (-not $Directory) { return $null }
+    $entries = @($PathList -split ';' | Where-Object { $_ })
+    if ($entries -contains $Directory) { return $null }
+    return (@($entries) + $Directory) -join ';'
+}
+
+function Add-UserPathDirectory {
+    param([string]$Directory)
+    # Persist, because a registry rebuild and the next session would otherwise drop
+    # the directory an installer added for itself (agy, for example, only warns).
+    if (-not $Directory -or -not (Test-Path -LiteralPath $Directory)) { return }
+    $merged = Merge-PathEntry -PathList ([Environment]::GetEnvironmentVariable('Path','User')) -Directory $Directory
+    if ($null -eq $merged) { return }
+    [Environment]::SetEnvironmentVariable('Path', $merged, 'User')
+}
+
 function Add-ToolDirectoriesToPath {
     param([string[]]$Directory)
     foreach ($dir in ($Directory | Where-Object { $_ })) {
@@ -2611,6 +2631,10 @@ function Mod-Antigravity {
     Write-Log INFO "antigravity" "start" "Antigravity CLI"
     if (Test-Cmd agy) { Write-Log INFO "antigravity" "already_present" "agy already installed"; return }
     Invoke-RemoteScript -Url "https://antigravity.google/cli/install.ps1" -Phase "antigravity"
+    # The installer drops agy in %LOCALAPPDATA%\agy\bin and only warns that the
+    # directory is missing from PATH, so add it before verifying.
+    Add-UserPathDirectory -Directory (Join-Path $env:LOCALAPPDATA 'agy\bin')
+    Update-SessionPath
     if (Test-Cmd agy) {
         Write-Log INFO "antigravity" "installed" "agy available after remote installer"
     } else {
