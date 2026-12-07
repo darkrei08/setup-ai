@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.0.13] - 2026-12-07
+
 ### Changed
 
 - The launcher menu now uses gentle-ai's Rose Pine palette, `▸` cursor, and `╔═╗` double border so setup-ai's shell matches gentle-ai's TUI framing and colors.
