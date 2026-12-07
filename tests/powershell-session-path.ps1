@@ -47,6 +47,8 @@ try {
     Add-ToolDirectoriesToPath -Directory $dirs
     $after = @($env:Path -split ';')
     if ($after.Count -ne $entries.Count) { throw "Repeated calls changed PATH size from $($entries.Count) to $($after.Count)." }
+    # Tool directories go last so system tools (System32 tar.exe) keep precedence.
+    if ($after[0] -ne '/usr/bin') { throw "Tool directories were prepended: PATH starts with $($after[0])." }
 
     # Update-SessionPath rebuilds PATH from the registry; the tool directories must survive.
     $env:Path = 'C:\Windows'

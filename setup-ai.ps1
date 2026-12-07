@@ -1479,7 +1479,9 @@ function Add-ToolDirectoriesToPath {
     param([string[]]$Directory)
     foreach ($dir in ($Directory | Where-Object { $_ })) {
         if (-not (Test-Path -LiteralPath $dir)) { continue }
-        if (($env:Path -split ';') -notcontains $dir) { $env:Path = "$dir;$env:Path" }
+        # Append, never prepend: Git usr\bin ships a GNU tar that reads "C:\..." as a
+        # remote host, so it must stay behind the tar.exe in System32.
+        if (($env:Path -split ';') -notcontains $dir) { $env:Path = "$env:Path;$dir" }
     }
 }
 
