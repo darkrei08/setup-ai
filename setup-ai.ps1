@@ -2315,10 +2315,11 @@ function Repair-QuietToolsConflict {
     Write-Log INFO "gentle-ai" "quiet_tools_conflict_repaired" "$shadow re-registers one of the built-in tool names gentle-pi's quiet tools own; repair applied with -extensions/quiet-tools.ts and -extensions/pi-pretty.ts excluded" 0 "settings=$settings"
 }
 
-# Verify the real pi startup path after the quiet-tools repair. PI_OFFLINE=1 and
-# the job's non-interactive stdin load extensions without a model call or network;
-# measured on pi 0.85.1 with pi-tool-display 0.5.0 and gentle-pi 3.2.1, the
-# conflicting settings exit 1 and the repaired settings exit 0 in about 12 seconds.
+# Verify the settings pi loads at startup after the quiet-tools repair. `pi list`
+# resolves settings and the registered packages, then exits, so it works without a
+# terminal. pi 1.x starts the TUI for a bare `pi` and never returns when stdin is
+# not a TTY, which turned this check into a 120 second timeout on every fresh
+# Windows profile. PI_OFFLINE=1 keeps it free of network and model calls.
 function Test-PiStartup {
     $piCommand = @(Get-Command -Name pi -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1)
     if ($piCommand.Count -eq 0) {
@@ -2348,7 +2349,7 @@ function Test-PiStartup {
             $PSNativeCommandUseErrorActionPreference = $false
             $env:PI_OFFLINE = '1'
             try {
-                $captured = @(& $PiPath 2>&1 | ForEach-Object { [string]$_ })
+                $captured = @(& $PiPath list 2>&1 | ForEach-Object { [string]$_ })
             } catch {
                 return [pscustomobject]@{
                     Kind = 'pi-startup-result'
@@ -2392,7 +2393,7 @@ function Test-PiStartup {
     $firstError = @($lines | Where-Object { $_ -match 'Error:|conflicts' } | Select-Object -First 1)
     $diagnostic = if ($firstError.Count -gt 0) { [string]$firstError[0] } else { 'none' }
     if ($returnCode -eq 0) {
-        Write-Log INFO "gentle-ai" "pi_startup_verified" "pi startup verified after the gentle-pi repair" 0 "log=$logPath;settings=$settings"
+        Write-Log INFO "gentle-ai" "pi_startup_verified" "pi loaded its settings and packages" 0 "log=$logPath;settings=$settings"
         return
     }
     Write-Log ERROR "gentle-ai" "pi_startup_failed" "pi startup verification failed" $returnCode "diagnostic=$diagnostic;log=$logPath;settings=$settings"
