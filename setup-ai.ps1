@@ -2407,6 +2407,13 @@ function Test-PiStartup {
 # non-interactively over the detected agents in CI/pipes) and a failure fails
 # the module. For pi we additionally guarantee + verify the first-class
 # gentle-pi harness and pi-mcp-adapter. Idempotent: safe to re-run.
+function Test-GentleAiProfilePath {
+    # The configurator hands paths to Git bash, which reads a quote as syntax and a
+    # space as a separator, then fails to find install.sh with exit 127.
+    if (-not $env:USERPROFILE) { return $true }
+    return -not ($env:USERPROFILE -match '[''"\s]')
+}
+
 function Mod-GentleAi {
     Write-Log INFO "gentle-ai" "start" "gentle-ai"
 
@@ -2479,6 +2486,10 @@ function Mod-GentleAi {
         Write-Log INFO "gentle-ai" "configurator_start" "Launching gentle-ai install (choose agents/IDEs + MCP)"
     } else {
         Write-Log INFO "gentle-ai" "configurator_noninteractive" "No console; installing gentle-ai for detected agents" 0 "agents=$agentsCsv"
+    }
+    if (-not (Test-GentleAiProfilePath)) {
+        Write-Log ERROR "gentle-ai" "configurator_unsafe_profile" "The gentle-ai configurator cannot run when the user profile path contains a quote, apostrophe, or space" 1 "profile=$env:USERPROFILE"
+        throw "gentle-ai install cannot run with a quote, apostrophe, or space in the user profile path: $env:USERPROFILE"
     }
     try {
         while ($true) {
