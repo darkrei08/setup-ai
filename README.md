@@ -5,7 +5,7 @@ Cross-OS installer for an AI coding toolchain. One command bootstraps
 [Codex](https://github.com/openai/codex), [Antigravity](https://antigravity.google),
 [opencode](https://opencode.ai), [herdr](https://herdr.dev),
 [gentle-ai](https://github.com/Gentleman-Programming/gentle-ai), the
-[darkrei08/dotenv](https://github.com/darkrei08/dotenv) dotfiles,
+[darkrei08/pi-dotenv](https://github.com/darkrei08/pi-dotenv) dotfiles,
 [ai-memory-kit](https://github.com/darkrei08/ai-memory-kit), and the
 [Engineering Excellence](https://github.com/darkrei08/Engineering-Excellence)
 skill — each via its **official, current** method for your OS.
@@ -82,7 +82,7 @@ that matches your question.
 |---|---|
 | [docs/install-matrix.md](docs/install-matrix.md) | The official install method of every tool, per OS |
 | [docs/modules.md](docs/modules.md) | Module list and order, agent/editor installation, configuration targets, and the manual `dotenv` setup |
-| [dotenv provider setup](https://github.com/darkrei08/dotenv) | Tuxevil: `pi/agent/README.md` (optional `rotator` module is available in setup-ai); CLIProxyAPI/Gemini: `cliproxyapi/README.md` (manual dotenv setup; setup-ai does not install or configure CLIProxyAPI) |
+| [dotenv provider setup](https://github.com/darkrei08/pi-dotenv) | Tuxevil: `pi/agent/README.md` (optional `rotator` module is available in setup-ai); CLIProxyAPI/Gemini: `cliproxyapi/README.md` (manual dotenv setup; setup-ai does not install or configure CLIProxyAPI) |
 | [docs/pi-extensions.md](docs/pi-extensions.md) | Pi package roots, npm 12 remote sources and install-script approval, models, resource selectors |
 | [docs/pi-workflows-guide.md](docs/pi-workflows-guide.md) | `pi-extensible-workflows`: install, `/workflow` picker, roles/aliases, Herdr, Neovim (bilingual) |
 | [docs/context-budget.md](docs/context-budget.md) | Pi context-window measurement, compaction thresholds, reserve-token tuning, and session hygiene |

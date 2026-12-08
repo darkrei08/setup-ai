@@ -41,7 +41,7 @@ const MODULES = [
   { name: "graphify",     core: false, category: "Context", desc: "graphify code knowledge graph and MCP server (uv tool install graphifyy[mcp]; verify: graphify --version)" },
   { name: "llmlingua",    core: false, category: "Context", desc: "LLMLingua CPU library only (installed uv venv; verify: Python import)" },
   { name: "pi",           core: true,  category: "Agents", desc: "pi.dev coding agent CLI" },
-  { name: "dotenv",       core: true,  category: "System", desc: "darkrei08/dotenv dotfiles (Linux only: clones + runs setup_env.sh)" },
+  { name: "dotenv",       core: true,  category: "System", desc: "darkrei08/pi-dotenv dotfiles (Linux only: clones + runs setup_env.sh)" },
   { name: "ai-memory",    core: true,  category: "Memory & review", desc: "ai-memory-kit aimem CLI and templates" },
   { name: "skillopt-sleep", core: false, category: "Memory & review", desc: "SkillOpt-Sleep runtime for recurring-task mining and gated skill evolution (optional)" },
   { name: "lazyvim",      core: true,  category: "Editors", desc: "Neovim x86_64 tarball and LazyVim starter (headless sync)" },
