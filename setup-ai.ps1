@@ -2974,13 +2974,14 @@ function Link-ExtrasSkill {
         if (Test-Path -LiteralPath $target) {
             $item = Get-Item -Force -LiteralPath $target
             if ($item.LinkType) {
+                #NOTE: Resolve-Path keeps a junction's own path on Windows, so compare the target the link stores.
                 try {
-                    $linkTarget = (Resolve-Path -LiteralPath $target -ErrorAction Stop).Path
-                    $canonicalTarget = (Resolve-Path -LiteralPath $canonical -ErrorAction Stop).Path
+                    $linkTarget = @($item.Target) | ForEach-Object { $_.TrimEnd('\') }
+                    $canonicalTarget = (Resolve-Path -LiteralPath $canonical -ErrorAction Stop).Path.TrimEnd('\')
                 } catch {
                     throw "Could not resolve existing skill link ($target)"
                 }
-                if ($linkTarget -ine $canonicalTarget) { throw "Preserving existing conflicting skill link ($target)" }
+                if ($linkTarget -notcontains $canonicalTarget) { throw "Preserving existing conflicting skill link ($target)" }
             } elseif (-not $item.PSIsContainer -or -not (Test-DirectoryContentEqual $canonical $target)) {
                 throw "Preserving existing conflicting skill copy ($target)"
             }

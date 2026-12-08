@@ -151,7 +151,7 @@ if (!bashLink.includes('for agent in claude-code codex opencode gemini-cli antig
     !bashLink.includes('if ! canonical_target=') || bashLink.includes('readlink "${target}"') ||
     !psLink.includes('$canonical = Join-Path $HOME ".agents\\\\skills\\\\$Skill"') || psLink.includes('$PiAgentDir') ||
     psLink.includes('$DotenvDir') || psLink.includes('link-skills.mjs') ||
-    !psLink.includes('Resolve-Path -LiteralPath $target') || !psLink.includes('Resolve-Path -LiteralPath $canonical') ||
+    !psLink.includes('$item.Target') || !psLink.includes('Resolve-Path -LiteralPath $canonical') ||
     !['.claude\\\\skills', '.codex\\\\skills', '.config\\\\opencode\\\\skills', '.gemini\\\\skills', '.gemini\\\\antigravity-cli\\\\skills'].every((root) => psLink.includes(root)) ||
     psLink.includes('.antigravity\\\\skills')) {
   throw new Error('extras must preserve copies and resolve existing link targets before comparing');
