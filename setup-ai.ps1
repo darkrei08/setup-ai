@@ -83,7 +83,7 @@ $RunStartTime = Get-Date
 
 $EE_Slug  = "darkrei08/Engineering-Excellence"
 $EE_Skill = "engineering-excellence"
-$DotenvDir  = if ($env:DOTENV_DIR) { $env:DOTENV_DIR } else { Join-Path $HOME "git\personale\dotenv" }
+$DotenvDir  = if ($env:DOTENV_DIR) { $env:DOTENV_DIR } else { Join-Path $HOME "git\personale\pi.dev\pi-dotenv" }
 $PiAgentDir = if ($env:PI_CODING_AGENT_DIR) { $env:PI_CODING_AGENT_DIR } else { Join-Path $HOME ".pi\agent" }
 $PiExtDir   = Join-Path $PiAgentDir "extensions"
 $PiNpmDir   = Join-Path $PiAgentDir "npm"
@@ -134,7 +134,7 @@ $Npm12InstallScriptPackages = @('gentle-pi','node-pty','pi-tool-display')
 
 # Declarative `npx skills add` registry, mirrored in setup-ai.sh (SKILL_REGISTRY).
 # Entry: Id, Module, Source, Skills[], Agents[]. Module 'skills' is the upstream stack
-# mirrored from darkrei08/dotenv setup_env.sh; its agent '*' means every detected agent.
+# mirrored from darkrei08/pi-dotenv setup_env.sh; its agent '*' means every detected agent.
 # Module 'extras' entries are selectable one by one (-Extras id[,id...]); their agents
 # must be universal (shared ~/.agents/skills root) because they are staged before the
 # canonical copy. Every install runs:
@@ -1234,7 +1234,7 @@ $ModuleDesc = [ordered]@{
     'lazyvim'      = 'Neovim x86_64 tarball and LazyVim starter (headless sync)'
     'pi-packages'  = 'Extra Pi packages from a declarative manifest (pi-packages.txt)'
     'go'           = 'Go toolchain'
-    'dotenv'       = 'darkrei08/dotenv dotfiles (Linux only: clones + runs setup_env.sh)'
+    'dotenv'       = 'darkrei08/pi-dotenv dotfiles (Linux only: clones + runs setup_env.sh)'
     'ai-memory'    = 'ai-memory-kit aimem CLI and templates'
     'skillopt-sleep' = 'SkillOpt-Sleep runtime for recurring-task mining and gated skill evolution (optional)'
     'ee'           = 'Engineering Excellence skill (npx skills add, all detected agents)'

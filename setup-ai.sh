@@ -90,7 +90,7 @@ LLMLINGUA_CPU_INDEX_URL="${LLMLINGUA_CPU_INDEX_URL:-https://download.pytorch.org
 LLMLINGUA_PYPI_INDEX_URL="${LLMLINGUA_PYPI_INDEX_URL:-https://pypi.org/simple}"
 LLMLINGUA_PREFIX="${LLMLINGUA_PREFIX:-${HOME}/.local/share/setup-ai/llmlingua}"
 
-DOTENV_REPO="${DOTENV_REPO:-https://github.com/darkrei08/dotenv.git}"
+DOTENV_REPO="${DOTENV_REPO:-https://github.com/darkrei08/pi-dotenv.git}"
 
 # Gentle AI ecosystem configurator installer (macOS/Linux). `gentle-ai install`
 # is the interactive per-agent/per-IDE selector that also wires each agent's MCP
@@ -102,7 +102,7 @@ ENGINEERING_EXCELLENCE_SKILL="engineering-excellence"
 
 # Declarative `npx skills add` registry, mirrored in setup-ai.ps1 ($SkillRegistry).
 # Entry: "<id>|<module>|<source>|<skill>[,<skill>...]|<agent>[,<agent>...]".
-# module "skills" is the upstream stack mirrored from darkrei08/dotenv setup_env.sh;
+# module "skills" is the upstream stack mirrored from darkrei08/pi-dotenv setup_env.sh;
 # its agent "*" means every detected agent. module "extras" entries are selectable one
 # by one (--extras <id>[,<id>...]); their agents must be universal (shared
 # ~/.agents/skills root) because they are staged before the canonical copy.
@@ -140,7 +140,7 @@ CLI_ANYTHING_REF="34f519533bc175d2fe287ab8316b0dd99bb9cc43"
 # Where setup-ai clones/reads the dotenv checkout. Overridable so a machine that
 # keeps its repos outside $HOME (e.g. on a data volume) can point at the existing
 # checkout instead of cloning a duplicate. `git clone` is skipped when it exists.
-DOTENV_DIR="${DOTENV_DIR:-${HOME}/git/personale/dotenv}"
+DOTENV_DIR="${DOTENV_DIR:-${HOME}/git/personale/pi.dev/pi-dotenv}"
 DOTENV_EXT_DIR="${DOTENV_DIR}/pi/agent/extensions/pi-ext-workflows"
 
 COCKPIT_REPO="jlcodes99/cockpit-tools"
@@ -851,7 +851,7 @@ module_desc() {
         pi) printf '%s\n' "pi.dev coding agent CLI" ;;
         pi-packages) printf '%s\n' "Extra Pi packages from a declarative manifest (pi-packages.txt)" ;;
         go) printf '%s\n' "Go toolchain" ;;
-        dotenv) printf '%s\n' "darkrei08/dotenv dotfiles (Linux only: clones + runs setup_env.sh)" ;;
+        dotenv) printf '%s\n' "darkrei08/pi-dotenv dotfiles (Linux only: clones + runs setup_env.sh)" ;;
         ai-memory) printf '%s\n' "ai-memory-kit aimem CLI and templates" ;;
         skillopt-sleep) printf '%s\n' "SkillOpt-Sleep runtime for recurring-task mining and gated skill evolution (optional)" ;;
         ee) printf '%s\n' "Engineering Excellence skill (npx skills add, all detected agents)" ;;
