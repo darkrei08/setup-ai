@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.0.15] - 2026-12-08
+
+### Fixed
+
+- Windows: an existing extras skill junction that already points at the canonical `~/.agents/skills/<skill>` is accepted. `Resolve-Path` does not follow a junction, so every rerun reported a false "Preserving existing conflicting skill link" and failed the `extras` module.
+
 ## [4.0.14] - 2026-12-07
 
 ### Fixed
