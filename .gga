@@ -1,1 +1,15 @@
-../dotenv/agents/gga-pi/profiles/reviewer.gga
+# Repository GGA profile: self-contained, so a fresh clone reviews commits without
+# an adjacent checkout. It mirrors the shared reviewer profile in pi-dotenv
+# (agents/gga-pi/profiles/reviewer.gga); keep the two in sync when the routing changes.
+#
+# GGA v2.10.1 accepts `kilo:<model>` as a provider protocol. On machines provisioned by
+# pi-dotenv, `kilo` is a local compatibility adapter (agents/gga-pi/bin/kilo) that invokes
+# Pi with the `reviewer-model` role resolved by pi-ext-roles and routed by CLIProxyAPI.
+# Without that adapter GGA uses its own kilo provider, and a missing provider fails the
+# review explicitly instead of passing it.
+PROVIDER="kilo:reviewer-model"
+FILE_PATTERNS="*"
+EXCLUDE_PATTERNS=".git/*,node_modules/*,.worktrees/*,*.log,*.jsonl"
+RULES_FILE="AGENTS.md"
+STRICT_MODE="true"
+TIMEOUT="900"
