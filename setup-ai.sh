@@ -2172,7 +2172,7 @@ agent_skill_roots() {
 # ".agents/skills"`, skills 1.5.26): their --global install target IS the shared root
 # and they read it at user scope, so no copy under their own config dir is expected.
 agent_uses_shared_skill_root() {
-    [[ "$1" == "codex" ]]
+    [[ "$1" == "codex" || "$1" == "pi" ]]
 }
 
 # Prove a skill reached every targeted agent. Nothing under any candidate root fails;
