@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.1.0] - 2026-12-10
+
+### Added
+
+- The `base` module installs `ripgrep`, `fzf` and `shellcheck` on every platform (`apt`, `dnf`, `pacman`, `zypper`, Homebrew, WinGet).
+- `CLIPROXYAPI_MODE` selects the optional module's behaviour: `local` (the Compose stack, default), `remote` (only points `~/.pi/agent/cliproxyapi.json` at an existing instance, no Docker and no second stack) or `disabled`.
+
+### Changed
+
+- The module registries and `docs/modules.md` describe the Node.js 22+ minimum instead of a pinned v22, matching the installers' >= 22.19 check.
+- The PowerShell dry-run now writes its terminal run summary with `outcome=dry-run`, like Bash.
+
+### Fixed
+
+- Skill verification treats `pi` as a shared-root agent, as the `skills` CLI does, so skills read from `~/.agents/skills` are no longer reported as a warning.
+- `.gitattributes` keeps text at LF (`*.bat`/`*.cmd` stay CRLF), and `CONTRIBUTING.md` plus the pull-request template document the contribution policy.
+
 ## [4.0.15] - 2026-12-08
 
 ### Fixed
