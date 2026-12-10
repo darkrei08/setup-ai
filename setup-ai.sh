@@ -842,7 +842,7 @@ module_desc() {
     case "$1" in
         base) printf '%s\n' "System packages (build tools, git, gh, python, neovim, jq, imagemagick, go, clipboard)" ;;
         lazyvim) printf '%s\n' "Neovim x86_64 tarball and LazyVim starter (headless sync)" ;;
-        node) printf '%s\n' "Node.js v22 + npm@latest (nvm on Unix, winget on Windows)" ;;
+        node) printf '%s\n' "Node.js 22+ + npm@latest (nvm on Unix, winget on Windows)" ;;
         bun) printf '%s\n' "Bun runtime" ;;
         toon) printf '%s\n' "TOON CLI converter (installed; verify: toon --version)" ;;
         lea) printf '%s\n' "LEA context encoder (installed vendored module; verify: node -e encodeLEA)" ;;
