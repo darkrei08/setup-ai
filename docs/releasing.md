@@ -1,9 +1,10 @@
 # Releasing
 
 Releases are published automatically when an annotated `vX.Y.Z` tag is pushed from a
-clean, protected `main` checkout. GitHub Actions creates the GitHub Release with generated
-notes, then publishes the exact tag to npm using trusted publishing (OIDC). Manual workflow
-dispatch remains available for reruns and recovery.
+clean, protected `main` checkout. GitHub Actions publishes the exact tag to npm using
+trusted publishing (OIDC) and creates the GitHub Release only after the public npm
+artifact is verified against the tagged commit. Manual workflow dispatch remains
+available for reruns and recovery.
 
 ## One-time npm trust setup
 
@@ -57,6 +58,20 @@ locally; publication belongs to the workflow.
    ```bash
    npm view @darkrei08/setup-ai@4.0.6 version
    ```
+
+   A green workflow run is not proof of publication. The run summary reports one of:
+
+   - `registry-verified`: the public version matches the tagged commit (integrity,
+     `gitHead`, and npm provenance attestation checked). Only this state counts.
+   - `awaiting-approval`: npm staged the version. The package owner approves or
+     rejects it with 2FA (`npm stage approve` or npmjs.com), then the workflow is
+     dispatched again for the same tag to finalize it.
+   - `visibility-unverified`: the publish command succeeded but the version is not
+     publicly readable yet. Staged publication and registry propagation delay look
+     identical from outside; dispatch again later to re-check.
+
+   The classifier is imported from the default branch checkout, so recovery dispatches
+   also work for tags that predate `bin/registry-state.mjs`.
 
 The workflow verifies that the tag points to a commit contained in `main` and that its
 version matches `package.json`. Existing GitHub Releases are reused on reruns, so an npm
