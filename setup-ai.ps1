@@ -1247,7 +1247,7 @@ $ModuleDesc = [ordered]@{
     'antigravity'  = 'Google Antigravity CLI (agy)'
     'opencode'     = 'opencode agent CLI (opencode-ai)'
     'cockpit'      = 'cockpit-tools desktop GUI app (optional, CC BY-NC-SA)'
-    'cliproxyapi'  = 'CLIProxyAPI and CPA Usage Keeper Docker Compose stack (optional, opt-in)'
+    'cliproxyapi'  = 'CLIProxyAPI + CPA Usage Keeper: local Docker Compose stack (default), or a remote client (CLIPROXYAPI_MODE=remote), or disabled (optional, opt-in)'
     'extras'       = 'Optional shared Taste, Humanizer, HeroUI, Emil design, MJML email, and Impeccable skills'
 }
 $ModuleOptional = @{ 'skillopt-sleep' = $true; 'toon' = $true; 'lea' = $true; 'graphify' = $true; 'llmlingua' = $true; 'cockpit' = $true; 'cliproxyapi' = $true; 'extras' = $true }
@@ -3114,6 +3114,61 @@ function Mod-Extras {
 function Mod-Cliproxyapi {
     $phase = 'cliproxyapi'
     Write-Log INFO $phase 'start' 'CLIProxyAPI + CPA Usage Keeper'
+    # Three modes: local starts the stack below, remote only points the Pi provider at an
+    # existing instance (another machine's stack, see cliproxy-stack docs/remote-clients.md),
+    # disabled leaves the machine untouched.
+    $mode = if ($env:CLIPROXYAPI_MODE) { $env:CLIPROXYAPI_MODE } else { 'local' }
+    switch ($mode) {
+        'disabled' {
+            Write-Log INFO $phase 'module_disabled' 'CLIPROXYAPI_MODE=disabled; nothing was configured or started'
+            return
+        }
+        'remote' {
+            $baseUrl = $env:CLIPROXYAPI_BASE_URL
+            $clientFile = Join-Path $PiAgentDir 'cliproxyapi.json'
+            if (-not $baseUrl) {
+                Write-Log ERROR $phase 'remote_url_missing' 'CLIPROXYAPI_MODE=remote needs CLIPROXYAPI_BASE_URL (for example http://100.95.65.95:8317)' 1
+                throw 'CLIPROXYAPI_MODE=remote needs CLIPROXYAPI_BASE_URL'
+            }
+            if ($DryRun) {
+                Write-Log INFO $phase 'dry_run_plan' "Would set baseUrl=$baseUrl in $clientFile; no Docker and no local stack"
+                return
+            }
+            # The client key stays where it is: this only rewrites baseUrl, never the apiKey.
+            if (-not (Test-Path -LiteralPath $clientFile -PathType Leaf)) {
+                Write-Log WARN $phase 'client_config_missing' "No $clientFile; the Pi provider is not configured and nothing was installed"
+                $script:PostInstallActions += "cliproxyapi: create $clientFile as {`"baseUrl`": `"$baseUrl`", `"apiKey`": `"<client key from the server's access.api-keys>`"} (no local stack was started)"
+                return
+            }
+            try {
+                $config = Get-Content -LiteralPath $clientFile -Raw | ConvertFrom-Json
+                if (-not $config.apiKey) { throw 'apiKey missing' }
+                $config.baseUrl = $baseUrl
+                # Set-Content keeps the file ACL; the key is never printed or moved.
+                ($config | ConvertTo-Json -Depth 10) | Set-Content -LiteralPath $clientFile -Encoding utf8
+            } catch {
+                Write-Log ERROR $phase 'client_config_invalid' "Could not update $clientFile; it keeps its previous content: $($_.Exception.Message)" 1
+                throw
+            }
+            Write-Log INFO $phase 'client_configured' 'Pi provider points at the remote CLIProxyAPI' 0 "base_url=$baseUrl;file=$clientFile"
+            # Metadata-only reachability probe; the model catalog needs the key and stays manual.
+            if (Test-Cmd curl) {
+                try {
+                    Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 -Uri "$baseUrl/healthz" | Out-Null
+                    Write-Log INFO $phase 'remote_reachable' 'Remote CLIProxyAPI answered /healthz' 0 "base_url=$baseUrl"
+                } catch {
+                    Write-Log WARN $phase 'remote_unreachable' 'Remote CLIProxyAPI did not answer /healthz; the configuration was still written'
+                }
+            }
+            $script:PostInstallActions += "cliproxyapi: verify the catalog with curl -fsS -H 'Authorization: Bearer <client key>' '$baseUrl/v1/models?client_version=pi' (metadata only, no inference)"
+            return
+        }
+        'local' { }
+        default {
+            Write-Log ERROR $phase 'mode_invalid' 'CLIPROXYAPI_MODE must be local, remote or disabled' 1 "value=$mode"
+            throw 'CLIPROXYAPI_MODE must be local, remote or disabled'
+        }
+    }
     # Never read another person's stack by default: templates are seeded into a user-owned directory.
     $composeDir = if ($env:CLIPROXYAPI_DIR) { $env:CLIPROXYAPI_DIR } else { Join-Path $HOME '.config\setup-ai\cliproxyapi' }
     $composeFile = Join-Path $composeDir 'docker-compose.yml'
