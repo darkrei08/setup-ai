@@ -14,8 +14,9 @@ base node bun [toon] [lea] [graphify] [llmlingua] pi ai-memory [skillopt-sleep] 
 ## base
 
 System packages (build tools, `git`, `gh`, `python`, `neovim`, `jq`,
-`imagemagick`, `go`, plus the clipboard tools `wl-clipboard` and `xclip` and the
-desktop helpers `x11-apps`, `gedit`, `pulseaudio-utils` and `mesa-utils` on Linux)
+`imagemagick`, `go`, `ripgrep`, `fzf`, `shellcheck`, plus the clipboard tools
+`wl-clipboard` and `xclip` and the desktop helpers `x11-apps`, `gedit`,
+`pulseaudio-utils` and `mesa-utils` on Linux)
 through the platform package manager: `apt-get`, `dnf`, `pacman`, `zypper`, or
 `brew` on macOS. On Debian/Ubuntu the module first upgrades the installed
 packages non-interactively (`--force-confold`, so local conffile edits are kept)
@@ -23,8 +24,10 @@ and installs `nala`, then performs the bulk install through `nala install`.
 
 ## node / bun / go / pi
 
-The runtimes the rest of the toolchain needs. Node.js v22 via `nvm` on
-Unix/macOS, `winget` on Windows; `bun`; the Go toolchain; the `pi` CLI through
+The runtimes the rest of the toolchain needs. Node.js 22+ via `nvm` on
+Unix/macOS (v22 LTS), `winget` on Windows; on Windows an existing runtime is kept
+when it is at least 22.19, and the version check after install accepts any
+runtime that meets that minimum. `bun`; the Go toolchain; the `pi` CLI through
 `pi.dev/install.sh` (or `install.ps1`).
 
 ## toon / lea / graphify / llmlingua *(opt-in)*
@@ -277,7 +280,16 @@ The cockpit-tools desktop GUI app (CC BY-NC-SA).
 
 ## cliproxyapi *(opt-in)*
 
-Sets up a Docker Compose stack that runs CLIProxyAPI and CPA Usage Keeper together,
+Three modes, selected with `CLIPROXYAPI_MODE`:
+
+- `local` (default): the Docker Compose stack described below.
+- `remote`: this machine is only a client of an instance running elsewhere. Requires
+  `CLIPROXYAPI_BASE_URL`; it rewrites only `baseUrl` in `~/.pi/agent/cliproxyapi.json`
+  (the apiKey is never read, printed or moved), starts no Docker and seeds no files.
+  If that file is missing it prints the exact content to create instead.
+- `disabled`: nothing is configured or started.
+
+In local mode it sets up a Docker Compose stack that runs CLIProxyAPI and CPA Usage Keeper together,
 in `~/.config/setup-ai/cliproxyapi` (override with `CLIPROXYAPI_DIR`). On the first
 run it copies generic example templates from `templates/cliproxyapi/` for the
 missing files only and stops, so you can replace every `REPLACE_WITH` value.

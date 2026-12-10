@@ -205,3 +205,44 @@ if grep -q 'stack_started' "${HUMAN_LOG}"; then
     exit 1
 fi
 printf 'PASS: configured, missing-config, and dry-run Compose behavior\n'
+
+# --- CLIPROXYAPI_MODE -------------------------------------------------------
+# The default is the local stack; the other two modes must never touch Docker or
+# seed templates, and remote mode only rewrites baseUrl in the Pi provider file.
+PI_AGENT_DIR="${TEST_DIR}/pi-agent"
+mkdir -p "${PI_AGENT_DIR}"
+rm -rf "${CLIPROXYAPI_DIR}"; mkdir -p "${CLIPROXYAPI_DIR}"
+: > "${DOCKER_CALLS}"; : > "${HUMAN_LOG}"
+CLIPROXYAPI_MODE=disabled mod_cliproxyapi || { echo 'FAIL: disabled mode failed' >&2; exit 1; }
+grep -q 'module_disabled' "${HUMAN_LOG}" || { echo 'FAIL: disabled mode was not logged' >&2; exit 1; }
+[[ -z "$(ls -A "${CLIPROXYAPI_DIR}")" ]] || { echo 'FAIL: disabled mode seeded files' >&2; exit 1; }
+[[ ! -s "${DOCKER_CALLS}" ]] || { echo 'FAIL: disabled mode invoked Docker' >&2; exit 1; }
+
+if CLIPROXYAPI_MODE=bogus mod_cliproxyapi; then echo 'FAIL: invalid mode was accepted' >&2; exit 1; fi
+grep -q 'mode_invalid' "${HUMAN_LOG}" || { echo 'FAIL: invalid mode was not logged' >&2; exit 1; }
+
+if CLIPROXYAPI_MODE=remote mod_cliproxyapi; then echo 'FAIL: remote mode without a URL was accepted' >&2; exit 1; fi
+grep -q 'remote_url_missing' "${HUMAN_LOG}" || { echo 'FAIL: missing remote URL was not logged' >&2; exit 1; }
+
+# No provider file: warn, propose the content, install nothing.
+: > "${HUMAN_LOG}"
+CLIPROXYAPI_MODE=remote CLIPROXYAPI_BASE_URL='http://10.0.0.5:8317' mod_cliproxyapi || { echo 'FAIL: remote mode without the client file failed' >&2; exit 1; }
+grep -q 'client_config_missing' "${HUMAN_LOG}" || { echo 'FAIL: missing client file was not logged' >&2; exit 1; }
+[[ ! -s "${DOCKER_CALLS}" ]] || { echo 'FAIL: remote mode invoked Docker' >&2; exit 1; }
+
+# Existing provider file: baseUrl changes, apiKey is byte-preserved, mode stays 600.
+printf '{\n  "baseUrl": "http://127.0.0.1:8317",\n  "apiKey": "private-client-key"\n}\n' > "${PI_AGENT_DIR}/cliproxyapi.json"
+chmod 600 "${PI_AGENT_DIR}/cliproxyapi.json"
+: > "${HUMAN_LOG}"
+CLIPROXYAPI_MODE=remote CLIPROXYAPI_BASE_URL='http://10.0.0.5:8317' mod_cliproxyapi || { echo 'FAIL: remote mode failed' >&2; exit 1; }
+grep -q 'client_configured' "${HUMAN_LOG}" || { echo 'FAIL: remote configuration was not logged' >&2; exit 1; }
+[[ "$(node -p 'require(process.argv[1]).baseUrl' "${PI_AGENT_DIR}/cliproxyapi.json")" == 'http://10.0.0.5:8317' ]] || { echo 'FAIL: baseUrl was not updated' >&2; exit 1; }
+[[ "$(node -p 'require(process.argv[1]).apiKey' "${PI_AGENT_DIR}/cliproxyapi.json")" == 'private-client-key' ]] || { echo 'FAIL: apiKey changed' >&2; exit 1; }
+[[ "$(stat -c %a "${PI_AGENT_DIR}/cliproxyapi.json" 2>/dev/null || stat -f %Lp "${PI_AGENT_DIR}/cliproxyapi.json")" == 600 ]] || { echo 'FAIL: client file mode changed' >&2; exit 1; }
+[[ ! -s "${DOCKER_CALLS}" ]] || { echo 'FAIL: remote mode invoked Docker' >&2; exit 1; }
+
+# A provider file without a key is left untouched.
+printf '{"baseUrl": "http://127.0.0.1:8317"}\n' > "${PI_AGENT_DIR}/cliproxyapi.json"
+if CLIPROXYAPI_MODE=remote CLIPROXYAPI_BASE_URL='http://10.0.0.5:8317' mod_cliproxyapi; then echo 'FAIL: keyless client file was accepted' >&2; exit 1; fi
+[[ "$(node -p 'require(process.argv[1]).baseUrl' "${PI_AGENT_DIR}/cliproxyapi.json")" == 'http://127.0.0.1:8317' ]] || { echo 'FAIL: keyless client file was rewritten' >&2; exit 1; }
+printf 'PASS: cliproxyapi modes (local, remote, disabled)\n'
