@@ -3161,11 +3161,16 @@ function Mod-Cliproxyapi {
                 }
                 $originalHash = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash
                 $raw = Get-Content -LiteralPath $target -Raw
-                $config = $raw | ConvertFrom-Json
+                try { $config = $raw | ConvertFrom-Json } catch { throw 'the file is not valid JSON' }
                 if ($null -eq $config -or $config -is [array] -or $config -isnot [pscustomobject]) { throw 'the file must contain a JSON object' }
+                # Decode every key token as JSON does, so an escaped spelling ("\u0062aseUrl") counts
+                # as the same key. Nested keys are counted too: rejecting is the safe direction here.
+                $keyTokens = [regex]::Matches($raw, '"((?:[^"\\]|\\.)*)"\s*:') | ForEach-Object {
+                    try { '"' + $_.Groups[1].Value + '"' | ConvertFrom-Json } catch { $_.Groups[1].Value }
+                }
                 foreach ($key in 'baseUrl', 'apiKey') {
                     # ConvertFrom-Json silently keeps the last duplicate; fail closed instead.
-                    if ([regex]::Matches($raw, '"' + $key + '"\s*:').Count -gt 1) { throw "duplicate or ambiguous `"$key`" property" }
+                    if (@($keyTokens | Where-Object { $_ -eq $key }).Count -gt 1) { throw "duplicate or ambiguous `"$key`" property" }
                 }
                 if ($config.apiKey -isnot [string] -or [string]::IsNullOrWhiteSpace($config.apiKey)) { throw 'apiKey must be a non-empty string' }
                 if (-not $config.PSObject.Properties['baseUrl']) { throw 'baseUrl is missing' }

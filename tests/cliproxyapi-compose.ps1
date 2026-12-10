@@ -245,6 +245,27 @@ try {
         }
         if ((Get-Content -LiteralPath $clientFile -Raw) -ne $before) { throw "$($case.Name) rewrote the file" }
     }
+    # An escaped spelling of a key is the same key, and a parser error must not echo the key.
+    Set-Content -LiteralPath $clientFile -Value '{"\u0062aseUrl":"http://a","baseUrl":"http://b","apiKey":"k"}'
+    try { Mod-Cliproxyapi; throw 'Accepted an escaped duplicate' } catch {
+        if ($_.Exception.Message -eq 'Accepted an escaped duplicate') { throw }
+    }
+    Set-Content -LiteralPath $clientFile -Value '{"apiKey":"SENTINEL-SECRET-123", ' -NoNewline
+    try { Mod-Cliproxyapi; throw 'Accepted malformed JSON' } catch {
+        if ($_.Exception.Message -eq 'Accepted malformed JSON') { throw }
+        if ($_.Exception.Message -match 'SENTINEL') { throw 'the apiKey leaked into the message' }
+    }
+    # The URL is validated before the informational paths (dry-run, missing file).
+    $DryRun = $true
+    foreach ($path in 'file', 'missing') {
+        if ($path -eq 'missing') { Remove-Item -LiteralPath $clientFile -Force }
+        $env:CLIPROXYAPI_BASE_URL = 'ftp://10.0.0.5:8317'
+        try { Mod-Cliproxyapi; throw "Accepted an ftp URL ($path)" } catch {
+            if ($_.Exception.Message -eq "Accepted an ftp URL ($path)") { throw }
+        }
+    }
+    $DryRun = $false
+    Set-Content -LiteralPath $clientFile -Value '{"baseUrl":"http://a","apiKey":"k"}'
     foreach ($url in 'ftp://10.0.0.5:8317', 'http://user:pass@10.0.0.5:8317') {
         $env:CLIPROXYAPI_BASE_URL = $url
         Set-Content -LiteralPath $clientFile -Value '{"baseUrl":"http://a","apiKey":"k"}'
