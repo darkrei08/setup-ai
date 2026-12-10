@@ -162,6 +162,11 @@ WORKING_DIRS="${CLIPROXYAPI_DIR}"
 RUNNING_SERVICES=$'cli-proxy-api\ncpa-usage-keeper'
 : > "${HUMAN_LOG}"
 mod_cliproxyapi || { echo 'FAIL: own Compose project was refused' >&2; exit 1; }
+# The same directory spelled with duplicate slashes is still ours (Docker
+# reports the directory as typed; macOS runners hand us // segments).
+WORKING_DIRS="${CLIPROXYAPI_DIR}//"
+: > "${HUMAN_LOG}"
+mod_cliproxyapi || { echo 'FAIL: own Compose project with duplicate slashes was refused' >&2; exit 1; }
 PROJECT_IDS=""
 WORKING_DIRS=""
 

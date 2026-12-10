@@ -3594,6 +3594,18 @@ mod_cliproxyapi() {
     # existing instance (another machine's stack, per cliproxy-stack docs/remote-clients.md),
     # disabled leaves the machine untouched.
     local mode="${CLIPROXYAPI_MODE:-local}"
+    # Comparison key for Compose working directories. Docker reports the directory
+    # as typed at `up` time, which can carry duplicate slashes; collapse those
+    # and a trailing slash on both sides. Deliberately does not resolve
+    # symlinks or platform aliases (/var vs /private/var): a recorded path that
+    # pointed elsewhere when the container started must stay foreign even if a
+    # symlink was retargeted since.
+    compose_path_key() {
+        local path="$1"
+        while [[ "${path}" == *"//"* ]]; do path="${path//\/\//\/}"; done
+        while [[ "${path}" == */ && "${path}" != "/" ]]; do path="${path%/}"; done
+        printf '%s' "${path}"
+    }
     case "${mode}" in
         disabled)
             log_event "INFO" "cliproxyapi" "module_disabled" \
@@ -3835,9 +3847,10 @@ NODE
         -f "${compose_file}" config -q
     # Compose names the project after the directory, so an upstream CLIProxyAPI checkout
     # shares it. Never let `up -d` recreate containers started from another directory.
-    local project_ids project_dirs compose_abs line foreign_dirs=""
+    local project_ids project_dirs compose_abs compose_dir_abs line line_key foreign_dirs=""
     local -a id_list=()
-    compose_abs="$(cd -- "${compose_dir}" && pwd)"
+    compose_dir_abs="$(cd -- "${compose_dir}" && pwd)" || return 1
+    compose_abs="$(compose_path_key "${compose_dir_abs}")"
     capture_cmd project_ids "cliproxyapi" docker compose --project-directory "${compose_dir}" \
         -f "${compose_file}" ps -a -q
     if [[ -n "${project_ids}" ]]; then
@@ -3847,7 +3860,9 @@ NODE
         capture_cmd project_dirs "cliproxyapi" docker inspect \
             --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "${id_list[@]}"
         while IFS= read -r line; do
-            if [[ -n "${line}" && "${line}" != "${compose_abs}" ]]; then foreign_dirs+="${line},"; fi
+            if [[ -z "${line}" ]]; then continue; fi
+            line_key="$(compose_path_key "${line}")"
+            if [[ "${line_key}" != "${compose_abs}" ]]; then foreign_dirs+="${line},"; fi
         done <<<"${project_dirs}"
         if [[ -n "${foreign_dirs}" ]]; then
             log_event "ERROR" "cliproxyapi" "project_conflict" \
