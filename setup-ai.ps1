@@ -3159,6 +3159,7 @@ function Mod-Cliproxyapi {
                 if ($item.LinkTarget -and $item.PSObject.Methods['ResolveLinkTarget']) {
                     $target = $item.ResolveLinkTarget($true).FullName
                 }
+                $originalHash = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash
                 $raw = Get-Content -LiteralPath $target -Raw
                 $config = $raw | ConvertFrom-Json
                 if ($null -eq $config -or $config -is [array] -or $config -isnot [pscustomobject]) { throw 'the file must contain a JSON object' }
@@ -3175,12 +3176,18 @@ function Mod-Cliproxyapi {
                 $json = $config | ConvertTo-Json -Depth 100
                 $temp = Join-Path (Split-Path -Parent $target) ('.' + (Split-Path -Leaf $target) + '.' + [guid]::NewGuid().ToString('N') + '.tmp')
                 try {
-                    # UTF-8 without BOM, then the original ACL or mode, then an atomic replace.
-                    [System.IO.File]::WriteAllText($temp, $json + "`n", (New-Object System.Text.UTF8Encoding($false)))
+                    # Empty file first, then the original ACL or mode, then the content: the key is
+                    # never written into a file with the default permissions.
+                    New-Item -ItemType File -Path $temp | Out-Null
                     if ($env:OS -eq 'Windows_NT') {
                         Set-Acl -LiteralPath $temp -AclObject (Get-Acl -LiteralPath $target)
                     } elseif ($PSVersionTable.PSVersion.Major -ge 6) {
                         [System.IO.File]::SetUnixFileMode($temp, [System.IO.File]::GetUnixFileMode($target))
+                    }
+                    [System.IO.File]::WriteAllText($temp, $json + "`n", (New-Object System.Text.UTF8Encoding($false)))
+                    # Compare-and-swap: another writer must not be silently overwritten.
+                    if ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ne $originalHash) {
+                        throw 'the file changed while it was being updated'
                     }
                     Move-Item -LiteralPath $temp -Destination $target -Force
                 } finally {

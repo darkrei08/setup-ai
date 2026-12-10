@@ -3669,7 +3669,7 @@ mod_cliproxyapi() {
             let fd;
             try {
                 fd = fs.openSync(temp, 'wx', stat.mode & 0o777);
-                fs.writeSync(fd, output);
+                fs.writeFileSync(fd, output); // the full buffer, not a single short write
                 fs.fsyncSync(fd);
                 try { fs.fchmodSync(fd, stat.mode & 0o7777); } catch {}
                 try { fs.fchownSync(fd, stat.uid, stat.gid); } catch (error) { if (error.code !== 'EPERM') throw error; }

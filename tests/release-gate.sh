@@ -12,7 +12,16 @@ need() { command -v "$1" >/dev/null 2>&1 || { printf 'MISSING: %s is required by
 for tool in bash node npm shellcheck pwsh; do need "${tool}"; done
 
 step 'Whitespace and conflict markers'
-git diff --check
+# A clean checkout has no working-tree diff, so compare against the integration base.
+base=''
+if git rev-parse --verify --quiet origin/dev >/dev/null; then
+    base="$(git merge-base HEAD origin/dev)"
+elif git rev-parse --verify --quiet HEAD^ >/dev/null; then
+    base='HEAD^'
+fi
+if [[ -n "${base}" ]]; then
+    git diff --check "${base}...HEAD"
+fi
 
 step 'Bash syntax'
 bash -n setup-ai.sh

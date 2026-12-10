@@ -100,4 +100,10 @@ jobs:
       # The repository is public, so the sigstore provenance bundle is accepted
       # (it was disabled while the source repository was private).
       - name: Publish to npm
-        run: npm publish --access public --provenance
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if npm view "@darkrei08/setup-ai@${version}" version >/dev/null 2>&1; then
+            echo "@darkrei08/setup-ai@${version} is already on the registry; skipping the publish"
+          else
+            npm publish --access public --provenance
+          fi
