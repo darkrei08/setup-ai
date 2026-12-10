@@ -230,19 +230,77 @@ CLIPROXYAPI_MODE=remote CLIPROXYAPI_BASE_URL='http://10.0.0.5:8317' mod_cliproxy
 grep -q 'client_config_missing' "${HUMAN_LOG}" || { echo 'FAIL: missing client file was not logged' >&2; exit 1; }
 [[ ! -s "${DOCKER_CALLS}" ]] || { echo 'FAIL: remote mode invoked Docker' >&2; exit 1; }
 
-# Existing provider file: baseUrl changes, apiKey is byte-preserved, mode stays 600.
-printf '{\n  "baseUrl": "http://127.0.0.1:8317",\n  "apiKey": "private-client-key"\n}\n' > "${PI_AGENT_DIR}/cliproxyapi.json"
-chmod 600 "${PI_AGENT_DIR}/cliproxyapi.json"
-: > "${HUMAN_LOG}"
-CLIPROXYAPI_MODE=remote CLIPROXYAPI_BASE_URL='http://10.0.0.5:8317' mod_cliproxyapi || { echo 'FAIL: remote mode failed' >&2; exit 1; }
-grep -q 'client_configured' "${HUMAN_LOG}" || { echo 'FAIL: remote configuration was not logged' >&2; exit 1; }
-grep -Fq '"baseUrl": "http://10.0.0.5:8317"' "${PI_AGENT_DIR}/cliproxyapi.json" || { echo 'FAIL: baseUrl was not updated' >&2; exit 1; }
-grep -Fq '"apiKey": "private-client-key"' "${PI_AGENT_DIR}/cliproxyapi.json" || { echo 'FAIL: apiKey changed' >&2; exit 1; }
-[[ "$(stat -c %a "${PI_AGENT_DIR}/cliproxyapi.json" 2>/dev/null || stat -f %Lp "${PI_AGENT_DIR}/cliproxyapi.json")" == 600 ]] || { echo 'FAIL: client file mode changed' >&2; exit 1; }
-[[ ! -s "${DOCKER_CALLS}" ]] || { echo 'FAIL: remote mode invoked Docker' >&2; exit 1; }
+# The JSON edit needs node (the installer's own JSON runtime); the other container
+# rows have no node, so they skip these fixtures and the node row covers them.
+if ! command -v node >/dev/null 2>&1; then
+    echo 'SKIP: remote JSON fixtures need node (covered by the node:22-bookworm row)'
+else
+    client="${PI_AGENT_DIR}/cliproxyapi.json"
+    assert_json() { # file, expression over c, message
+        node -e 'const fs=require("node:fs");const c=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));if(!eval(process.argv[2]))process.exit(1)' "$1" "$2" || { echo "FAIL: $3" >&2; exit 1; }
+    }
+    run_remote() { CLIPROXYAPI_MODE=remote CLIPROXYAPI_BASE_URL="$1" mod_cliproxyapi; }
+    file_mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+    no_temp() { [[ -z "$(find "$(dirname "$1")" -maxdepth 1 -name '.*.tmp' -print -quit)" ]] || { echo "FAIL: temporary file left next to $1" >&2; exit 1; }; }
 
-# A provider file without a key is left untouched.
-printf '{"baseUrl": "http://127.0.0.1:8317"}\n' > "${PI_AGENT_DIR}/cliproxyapi.json"
-if CLIPROXYAPI_MODE=remote CLIPROXYAPI_BASE_URL='http://10.0.0.5:8317' mod_cliproxyapi; then echo 'FAIL: keyless client file was accepted' >&2; exit 1; fi
-grep -Fq '"baseUrl": "http://127.0.0.1:8317"' "${PI_AGENT_DIR}/cliproxyapi.json" || { echo 'FAIL: keyless client file was rewritten' >&2; exit 1; }
+    # Formatted JSON: only baseUrl changes (normalized, trailing slash dropped), mode is kept.
+    printf '{\n  "baseUrl": "http://127.0.0.1:8317",\n  "apiKey": "private-client-key",\n  "nested": {\n    "list": [1, {\n      "keep": true\n    }],\n    "value": "x\\"y"\n  }\n}\n' > "${client}"
+    chmod 640 "${client}"
+    : > "${HUMAN_LOG}"
+    run_remote 'https://10.0.0.5:8317/' || { echo 'FAIL: remote mode failed' >&2; exit 1; }
+    grep -q 'client_configured' "${HUMAN_LOG}" || { echo 'FAIL: remote configuration was not logged' >&2; exit 1; }
+    assert_json "${client}" 'c.baseUrl==="https://10.0.0.5:8317"' 'baseUrl was not updated and normalized'
+    assert_json "${client}" 'c.apiKey==="private-client-key"' 'apiKey changed'
+    assert_json "${client}" 'c.nested.list[1].keep===true && c.nested.value==="x\"y"' 'unrelated values changed'
+    [[ "$(file_mode "${client}")" == 640 ]] || { echo 'FAIL: client file mode changed' >&2; exit 1; }
+    [[ ! -s "${DOCKER_CALLS}" ]] || { echo 'FAIL: remote mode invoked Docker' >&2; exit 1; }
+    no_temp "${client}"
+
+    # Compact JSON stays compact, repeated runs are idempotent.
+    printf '{"apiKey":"k","baseUrl":"http://127.0.0.1:8317"}' > "${client}"
+    run_remote 'http://10.0.0.5:8317' || { echo 'FAIL: compact JSON failed' >&2; exit 1; }
+    grep -q '^{"apiKey"' "${client}" || { echo 'FAIL: compact JSON was reformatted' >&2; exit 1; }
+    first="$(cat "${client}")"
+    run_remote 'http://10.0.0.5:8317' || { echo 'FAIL: repeated run failed' >&2; exit 1; }
+    [[ "$(cat "${client}")" == "${first}" ]] || { echo 'FAIL: repeated run changed the file' >&2; exit 1; }
+
+    # Every rejection leaves the file untouched.
+    expect_reject() { # file-content, url, message
+        printf '%s' "$1" > "${client}"
+        before="$(cat "${client}")"
+        if run_remote "$2"; then echo "FAIL: accepted $3" >&2; exit 1; fi
+        [[ "$(cat "${client}")" == "$before" ]] || { echo "FAIL: $3 rewrote the file" >&2; exit 1; }
+        no_temp "${client}"
+    }
+    expect_reject '{"baseUrl": ' 'http://10.0.0.5:8317' 'malformed JSON'
+    expect_reject '{"apiKey": "k"}' 'http://10.0.0.5:8317' 'a file without baseUrl'
+    expect_reject '{"baseUrl": "http://a", "apiKey": ""}' 'http://10.0.0.5:8317' 'an empty apiKey'
+    expect_reject '{"baseUrl": "http://a", "apiKey": 42}' 'http://10.0.0.5:8317' 'a non-string apiKey'
+    expect_reject '{"baseUrl": "http://a", "baseUrl": "http://b", "apiKey": "k"}' 'http://10.0.0.5:8317' 'duplicate baseUrl'
+    expect_reject '{"apiKey": "k", "nested": {"baseUrl": "http://b"}}' 'http://10.0.0.5:8317' 'a nested baseUrl'
+    expect_reject '{"baseUrl": "http://a", "apiKey": "k"}' 'ftp://10.0.0.5:8317' 'an ftp URL'
+    expect_reject '{"baseUrl": "http://a", "apiKey": "k"}' 'http://user:pass@10.0.0.5:8317' 'a URL with credentials'
+    expect_reject '{"baseUrl": "http://a", "apiKey": "k"}' 'http://10.0.0.5:8317/?x=1' 'a URL with a query'
+    expect_reject '[1, 2]' 'http://10.0.0.5:8317' 'a JSON array'
+
+    # A read-only file is refused, not replaced through the directory.
+    printf '{"baseUrl": "http://a", "apiKey": "k"}\n' > "${client}"
+    chmod 400 "${client}"
+    if run_remote 'http://10.0.0.5:8317'; then chmod 600 "${client}"; echo 'FAIL: read-only file was rewritten' >&2; exit 1; fi
+    chmod 600 "${client}"
+    assert_json "${client}" 'c.baseUrl==="http://a"' 'read-only file changed'
+
+    # A symlinked configuration is updated through the link, and the link survives.
+    mkdir -p "${TEST_DIR}/dotenv"; printf '{"baseUrl": "http://a", "apiKey": "k"}\n' > "${TEST_DIR}/dotenv/cliproxyapi.json"
+    ln -sf "${TEST_DIR}/dotenv/cliproxyapi.json" "${client}"
+    run_remote 'http://10.0.0.5:8317' || { echo 'FAIL: symlinked file failed' >&2; exit 1; }
+    [[ -L "${client}" ]] || { echo 'FAIL: the symlink was replaced' >&2; exit 1; }
+    assert_json "${TEST_DIR}/dotenv/cliproxyapi.json" 'c.baseUrl==="http://10.0.0.5:8317"' 'the symlink target was not updated'
+
+    # Custom PI_CODING_AGENT_DIR is honored.
+    PI_AGENT_DIR="${TEST_DIR}/custom-agent"; mkdir -p "${PI_AGENT_DIR}"
+    printf '{"baseUrl": "http://a", "apiKey": "k"}\n' > "${PI_AGENT_DIR}/cliproxyapi.json"
+    run_remote 'http://10.0.0.5:8317' || { echo 'FAIL: custom PI_CODING_AGENT_DIR failed' >&2; exit 1; }
+    assert_json "${PI_AGENT_DIR}/cliproxyapi.json" 'c.baseUrl==="http://10.0.0.5:8317"' 'custom directory was not updated'
+fi
 printf 'PASS: cliproxyapi modes (local, remote, disabled)\n'

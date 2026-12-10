@@ -221,6 +221,36 @@ try {
     if ($saved.baseUrl -ne 'http://10.0.0.5:8317') { throw 'baseUrl was not updated' }
     if ($saved.apiKey -ne 'private-client-key') { throw 'apiKey changed' }
     if (-not ($script:Events -match '^remote_unreachable\|')) { throw 'Unreachable remote was not reported' }
+    # The JSON edit validates the whole document, normalizes the URL and keeps unrelated values.
+    $env:CLIPROXYAPI_BASE_URL = 'https://10.0.0.5:8317/'
+    Set-Content -LiteralPath $clientFile -Value '{"baseUrl":"http://127.0.0.1:8317","apiKey":"private-client-key","nested":{"list":[1,{"keep":true}]}}'
+    Mod-Cliproxyapi
+    $saved = Get-Content -LiteralPath $clientFile -Raw | ConvertFrom-Json
+    if ($saved.baseUrl -ne 'https://10.0.0.5:8317') { throw 'baseUrl was not normalized' }
+    if ($saved.apiKey -ne 'private-client-key') { throw 'apiKey changed' }
+    if ($saved.nested.list[1].keep -ne $true) { throw 'unrelated values changed' }
+    $cases = @(
+        @{ Raw = '{"baseUrl": '; Name = 'malformed JSON' },
+        @{ Raw = '{"baseUrl":"http://a","apiKey":""}'; Name = 'an empty apiKey' },
+        @{ Raw = '{"baseUrl":"http://a","apiKey":42}'; Name = 'a non-string apiKey' },
+        @{ Raw = '{"apiKey":"k"}'; Name = 'a missing baseUrl' },
+        @{ Raw = '{"baseUrl":"http://a","baseUrl":"http://b","apiKey":"k"}'; Name = 'a duplicate baseUrl' },
+        @{ Raw = '{"baseUrl":"http://a","apiKey":"k","n":{"baseUrl":"http://b"}}'; Name = 'a nested baseUrl' }
+    )
+    foreach ($case in $cases) {
+        Set-Content -LiteralPath $clientFile -Value $case.Raw -NoNewline
+        $before = Get-Content -LiteralPath $clientFile -Raw
+        try { Mod-Cliproxyapi; throw "Accepted $($case.Name)" } catch {
+            if ($_.Exception.Message -eq "Accepted $($case.Name)") { throw }
+        }
+        if ((Get-Content -LiteralPath $clientFile -Raw) -ne $before) { throw "$($case.Name) rewrote the file" }
+    }
+    foreach ($url in 'ftp://10.0.0.5:8317', 'http://user:pass@10.0.0.5:8317') {
+        $env:CLIPROXYAPI_BASE_URL = $url
+        Set-Content -LiteralPath $clientFile -Value '{"baseUrl":"http://a","apiKey":"k"}'
+        try { Mod-Cliproxyapi; throw "Accepted $url" } catch { if ($_.Exception.Message -eq "Accepted $url") { throw } }
+    }
+    $env:CLIPROXYAPI_BASE_URL = 'http://10.0.0.5:8317'
     Remove-Item Env:CLIPROXYAPI_MODE -ErrorAction SilentlyContinue
     Remove-Item Env:CLIPROXYAPI_BASE_URL -ErrorAction SilentlyContinue
     Write-Host 'PASS: PowerShell configured, missing-config, missing-Docker/Compose, stopped-service and mode behavior'

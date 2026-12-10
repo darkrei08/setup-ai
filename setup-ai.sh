@@ -3609,28 +3609,80 @@ mod_cliproxyapi() {
                 POST_INSTALL_ACTIONS+=("cliproxyapi: create ${client_file} as {\"baseUrl\": \"${base_url}\", \"apiKey\": \"<client key from the server's access.api-keys>\"} (no local stack was started)")
                 return 0
             fi
-            # No JSON tool is guaranteed here (node is a module, not a prerequisite of
-            # this function), so touch only the baseUrl string and keep every other byte.
-            if ! grep -Eq '"apiKey"[[:space:]]*:[[:space:]]*"[^"]+"' "${client_file}" ||
-                ! grep -Eq '"baseUrl"[[:space:]]*:' "${client_file}"; then
+            # node is the JSON runtime this installer already uses, and it is a core module
+            # installed before this one; grep/sed are not acceptable for a credential-bearing file.
+            local edit_rc=0
+            node - "${client_file}" "${base_url}" <<'NODE' || edit_rc=$?
+            'use strict';
+            const fs = require('node:fs');
+            const path = require('node:path');
+            const crypto = require('node:crypto');
+            const [file, rawUrl] = process.argv.slice(2);
+            const fail = (message) => { process.stderr.write(`cliproxyapi: ${file}: ${message}\n`); process.exit(1); };
+
+            let url;
+            try { url = new URL(rawUrl); } catch { fail('CLIPROXYAPI_BASE_URL is not a valid URL'); }
+            if (url.protocol !== 'http:' && url.protocol !== 'https:') fail('CLIPROXYAPI_BASE_URL must be http or https');
+            if (url.username || url.password) fail('CLIPROXYAPI_BASE_URL must not embed credentials');
+            if (url.search || url.hash) fail('CLIPROXYAPI_BASE_URL must not have a query or fragment');
+            const baseUrl = url.origin + url.pathname.replace(/\/+$/, '');
+
+            let target;
+            try { target = fs.realpathSync(file); } catch { fail('does not exist'); }
+            const stat = fs.statSync(target);
+            if (!stat.isFile()) fail('is not a regular file');
+            // Root can write a 0444 file, but the mode says it is not meant to be edited.
+            if ((stat.mode & 0o222) === 0) fail('is read-only');
+            try { fs.accessSync(target, fs.constants.W_OK); } catch { fail('is not writable'); }
+            const original = fs.readFileSync(target);
+            const digest = crypto.createHash('sha256').update(original).digest('hex');
+            const text = original.toString('utf8');
+
+            let config;
+            try { config = JSON.parse(text); } catch (error) { fail(`is not valid JSON (${error.message})`); }
+            if (config === null || typeof config !== 'object' || Array.isArray(config)) fail('must contain a JSON object');
+            const occurrences = (key) => (text.match(new RegExp(`"${key}"\\s*:`, 'g')) || []).length;
+            for (const key of ['baseUrl', 'apiKey']) {
+                // JSON.parse silently keeps the last duplicate; a credential file must fail closed instead.
+                if (occurrences(key) > 1) fail(`has duplicate or ambiguous "${key}" properties`);
+            }
+            if (typeof config.apiKey !== 'string' || config.apiKey.trim() === '') fail('needs a non-empty string apiKey');
+            if (!Object.hasOwn(config, 'baseUrl')) fail('has no baseUrl property');
+            if (typeof config.baseUrl !== 'string') fail('baseUrl must be a string');
+
+            config.baseUrl = baseUrl;
+            const indent = /^\{\r?\n([ \t]+)"/.exec(text);
+            const output = JSON.stringify(config, null, indent ? indent[1] : 0) + (text.endsWith('\n') ? '\n' : '');
+
+            const directory = path.dirname(target);
+            const temp = path.join(directory, `.${path.basename(target)}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`);
+            let fd;
+            try {
+                fd = fs.openSync(temp, 'wx', stat.mode & 0o777);
+                fs.writeSync(fd, output);
+                fs.fsyncSync(fd);
+                try { fs.fchmodSync(fd, stat.mode & 0o7777); } catch {}
+                try { fs.fchownSync(fd, stat.uid, stat.gid); } catch (error) { if (error.code !== 'EPERM') throw error; }
+                fs.closeSync(fd);
+                fd = undefined;
+                // Compare-and-swap: another writer must not be silently overwritten.
+                if (crypto.createHash('sha256').update(fs.readFileSync(target)).digest('hex') !== digest) {
+                    throw new Error('changed while it was being updated; it was left unchanged');
+                }
+                fs.renameSync(temp, target);
+            } catch (error) {
+                process.stderr.write(`cliproxyapi: ${file}: ${error.message}\n`);
+                process.exitCode = 1;
+            } finally {
+                if (fd !== undefined) { try { fs.closeSync(fd); } catch {} }
+                try { fs.unlinkSync(temp); } catch {}
+            }
+NODE
+            if (( edit_rc != 0 )); then
                 log_event "ERROR" "cliproxyapi" "client_config_invalid" \
-                    "${client_file} needs a non-empty apiKey and a baseUrl; it keeps its previous content" 1
+                    "Could not update ${client_file}; it keeps its previous content" "${edit_rc}"
                 return 1
             fi
-            local escaped="${base_url//\\/\\\\}"
-            escaped="${escaped//&/\\&}"
-            escaped="${escaped//|/\\|}"
-            local updated
-            updated="$(mktemp "${client_file}.XXXXXX")"
-            sed -E "s|(\"baseUrl\"[[:space:]]*:[[:space:]]*\")[^\"]*(\")|\\1${escaped}\\2|" \
-                "${client_file}" > "${updated}"
-            if ! grep -Fq "${base_url}" "${updated}"; then
-                rm -f "${updated}"
-                log_event "ERROR" "cliproxyapi" "client_config_invalid" \
-                    "Could not update ${client_file}; it keeps its previous content" 1
-                return 1
-            fi
-            mv "${updated}" "${client_file}"
             log_event "INFO" "cliproxyapi" "client_configured" \
                 "Pi provider points at the remote CLIProxyAPI" 0 "base_url=${base_url};file=${client_file}"
             # Metadata-only reachability probe; the model catalog needs the key and stays manual.
