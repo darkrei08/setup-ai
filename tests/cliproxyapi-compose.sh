@@ -332,11 +332,25 @@ else
     assert_json "${client}" 'c.baseUrl==="http://a"' 'read-only file changed'
 
     # A symlinked configuration is updated through the link, and the link survives.
+    # Git Bash on Windows without symlink privilege silently copies instead of
+    # linking; there the link premise cannot be established, so skip honestly
+    # (the PowerShell path covers link behavior on Windows).
     mkdir -p "${TEST_DIR}/dotenv"; printf '{"baseUrl": "http://a", "apiKey": "k"}\n' > "${TEST_DIR}/dotenv/cliproxyapi.json"
     ln -sf "${TEST_DIR}/dotenv/cliproxyapi.json" "${client}"
-    run_remote 'http://10.0.0.5:8317' || { echo 'FAIL: symlinked file failed' >&2; exit 1; }
-    [[ -L "${client}" ]] || { echo 'FAIL: the symlink was replaced' >&2; exit 1; }
-    assert_json "${TEST_DIR}/dotenv/cliproxyapi.json" 'c.baseUrl==="http://10.0.0.5:8317"' 'the symlink target was not updated'
+    if [[ -L "${client}" ]]; then
+        run_remote 'http://10.0.0.5:8317' || { echo 'FAIL: symlinked file failed' >&2; exit 1; }
+        [[ -L "${client}" ]] || { echo 'FAIL: the symlink was replaced' >&2; exit 1; }
+        assert_json "${TEST_DIR}/dotenv/cliproxyapi.json" 'c.baseUrl==="http://10.0.0.5:8317"' 'the symlink target was not updated'
+    else
+        case "$(uname -s 2>/dev/null)" in
+            MSYS*|CYGWIN*|MINGW*)
+                echo 'SKIP: symlink not created on this Windows host (no symlink privilege); target-update assertion skipped' >&2
+                ;;
+            *)
+                echo 'FAIL: the symlink was replaced' >&2; exit 1
+                ;;
+        esac
+    fi
 
     # Custom PI_CODING_AGENT_DIR is honored.
     PI_AGENT_DIR="${TEST_DIR}/custom-agent"; mkdir -p "${PI_AGENT_DIR}"
