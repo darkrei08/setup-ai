@@ -56,6 +56,7 @@ jobs:
           bash -n setup-ai.sh
           bash tests/version-parity.sh
           bash tests/gentle-ai-preset-parity.sh
+          bash tests/cliproxyapi-compose.sh
           npm test
 
       - name: PowerShell parse and runtime tests
@@ -64,6 +65,7 @@ jobs:
         run: |
           pwsh -NoProfile -File tests/powershell-run-summary.ps1
           pwsh -NoProfile -File tests/powershell-lifecycle.ps1
+          pwsh -NoProfile -File tests/cliproxyapi-compose.ps1
 
       - name: Base packages through WinGet
         if: runner.os == 'Windows'
