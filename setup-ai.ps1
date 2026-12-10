@@ -2,7 +2,7 @@
 <#
 ==============================================================================
  AI Dev Suite - Engineering Excellence Edition (Windows)
- Version: 4.1.0
+ Version: 4.1.1
 
  Windows-native installer, sibling of setup-ai.sh. Uses each tool's official
  Windows method: winget for language runtimes, vendor installers where documented,
@@ -62,7 +62,7 @@ try {
     Write-Warning "Could not set UTF-8 console encoding: $($_.Exception.Message)"
 }
 
-$ScriptVersion = "4.1.0"
+$ScriptVersion = "4.1.1"
 $ScriptPath = $PSCommandPath
 $ScriptDir = Split-Path -Parent $ScriptPath
 $DryRunRoot = $null
@@ -3131,6 +3131,17 @@ function Mod-Cliproxyapi {
                 Write-Log ERROR $phase 'remote_url_missing' 'CLIPROXYAPI_MODE=remote needs CLIPROXYAPI_BASE_URL (for example http://100.95.65.95:8317)' 1
                 throw 'CLIPROXYAPI_MODE=remote needs CLIPROXYAPI_BASE_URL'
             }
+            $uri = $null
+            if (-not [uri]::TryCreate($baseUrl, [System.UriKind]::Absolute, [ref]$uri) -or $uri.Scheme -notin @('http', 'https')) {
+                Write-Log ERROR $phase 'remote_url_invalid' 'CLIPROXYAPI_BASE_URL must be an absolute http or https URL' 1
+                throw 'CLIPROXYAPI_BASE_URL must be an absolute http or https URL'
+            }
+            if ($uri.UserInfo -or $uri.Query -or $uri.Fragment) {
+                Write-Log ERROR $phase 'remote_url_invalid' 'CLIPROXYAPI_BASE_URL must not embed credentials, a query or a fragment' 1
+                throw 'CLIPROXYAPI_BASE_URL must not embed credentials, a query or a fragment'
+            }
+            # Normalized: scheme://host:port plus a path without its final slash.
+            $baseUrl = $uri.GetLeftPart([System.UriPartial]::Authority) + $uri.AbsolutePath.TrimEnd('/')
             if ($DryRun) {
                 Write-Log INFO $phase 'dry_run_plan' "Would set baseUrl=$baseUrl in $clientFile; no Docker and no local stack"
                 return
@@ -3142,11 +3153,46 @@ function Mod-Cliproxyapi {
                 return
             }
             try {
-                $config = Get-Content -LiteralPath $clientFile -Raw | ConvertFrom-Json
-                if (-not $config.apiKey) { throw 'apiKey missing' }
+                # Follow a linked configuration so the link survives; write next to the real file.
+                $target = $clientFile
+                $item = Get-Item -LiteralPath $clientFile -Force
+                if ($item.LinkTarget -and $item.PSObject.Methods['ResolveLinkTarget']) {
+                    $target = $item.ResolveLinkTarget($true).FullName
+                }
+                $originalHash = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash
+                $raw = Get-Content -LiteralPath $target -Raw
+                $config = $raw | ConvertFrom-Json
+                if ($null -eq $config -or $config -is [array] -or $config -isnot [pscustomobject]) { throw 'the file must contain a JSON object' }
+                foreach ($key in 'baseUrl', 'apiKey') {
+                    # ConvertFrom-Json silently keeps the last duplicate; fail closed instead.
+                    if ([regex]::Matches($raw, '"' + $key + '"\s*:').Count -gt 1) { throw "duplicate or ambiguous `"$key`" property" }
+                }
+                if ($config.apiKey -isnot [string] -or [string]::IsNullOrWhiteSpace($config.apiKey)) { throw 'apiKey must be a non-empty string' }
+                if (-not $config.PSObject.Properties['baseUrl']) { throw 'baseUrl is missing' }
+                if ($config.baseUrl -isnot [string]) { throw 'baseUrl must be a string' }
+                $targetItem = Get-Item -LiteralPath $target -Force
+                if ($targetItem.IsReadOnly) { throw 'the file is read-only' }
                 $config.baseUrl = $baseUrl
-                # Set-Content keeps the file ACL; the key is never printed or moved.
-                ($config | ConvertTo-Json -Depth 10) | Set-Content -LiteralPath $clientFile -Encoding utf8
+                $json = $config | ConvertTo-Json -Depth 100
+                $temp = Join-Path (Split-Path -Parent $target) ('.' + (Split-Path -Leaf $target) + '.' + [guid]::NewGuid().ToString('N') + '.tmp')
+                try {
+                    # Empty file first, then the original ACL or mode, then the content: the key is
+                    # never written into a file with the default permissions.
+                    New-Item -ItemType File -Path $temp | Out-Null
+                    if ($env:OS -eq 'Windows_NT') {
+                        Set-Acl -LiteralPath $temp -AclObject (Get-Acl -LiteralPath $target)
+                    } elseif ($PSVersionTable.PSVersion.Major -ge 6) {
+                        [System.IO.File]::SetUnixFileMode($temp, [System.IO.File]::GetUnixFileMode($target))
+                    }
+                    [System.IO.File]::WriteAllText($temp, $json + "`n", (New-Object System.Text.UTF8Encoding($false)))
+                    # Compare-and-swap: another writer must not be silently overwritten.
+                    if ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ne $originalHash) {
+                        throw 'the file changed while it was being updated'
+                    }
+                    Move-Item -LiteralPath $temp -Destination $target -Force
+                } finally {
+                    if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }
+                }
             } catch {
                 Write-Log ERROR $phase 'client_config_invalid' "Could not update $clientFile; it keeps its previous content: $($_.Exception.Message)" 1
                 throw

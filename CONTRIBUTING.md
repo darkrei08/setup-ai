@@ -26,6 +26,7 @@ Rules that keep the result honest:
 
 - A check that fails for a reason your change did not cause is named in the pull request with its evidence, never reported as passing and never dropped from the command.
 - `.gitattributes` stores every text file as LF and keeps `*.cmd` and `*.bat` at CRLF, so a Linux, macOS or Windows checkout sees the same bytes. Do not bypass it, and do not commit a file whose line endings your editor changed.
+- Commits are reviewed by GGA against `AGENTS.md` through the committed `.gga` profile. Run `gga install` once per clone to install the pre-commit hook; never commit with `--no-verify`. A missing provider fails the review, it does not pass it.
 
 ## Pull requests
 

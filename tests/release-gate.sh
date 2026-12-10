@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# The release gate: every local check that must pass before a tag is published.
+# Used by the ci workflow on pull requests and by the publish workflow before
+# `npm publish`, so a release cannot bypass a gate that a PR runs.
+set -Eeuo pipefail
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+cd -- "${ROOT}"
+
+step() { printf '\n== %s ==\n' "$1"; }
+need() { command -v "$1" >/dev/null 2>&1 || { printf 'MISSING: %s is required by the release gate\n' "$1" >&2; exit 1; }; }
+
+for tool in bash node npm shellcheck pwsh; do need "${tool}"; done
+
+step 'Whitespace and conflict markers'
+# A clean checkout has no working-tree diff, so compare against the integration base.
+base=''
+if git rev-parse --verify --quiet origin/dev >/dev/null; then
+    base="$(git merge-base HEAD origin/dev)"
+elif git rev-parse --verify --quiet HEAD^ >/dev/null; then
+    base='HEAD^'
+fi
+if [[ -n "${base}" ]]; then
+    git diff --check "${base}...HEAD"
+fi
+
+step 'Bash syntax'
+bash -n setup-ai.sh
+
+step 'ShellCheck (the shipped installer)'
+# tests/*.sh are development helpers, not shipped; setup-ai.sh is what runs on a user machine.
+shellcheck setup-ai.sh
+
+step 'Node syntax'
+node --check bin/setup-ai.mjs
+node --check bin/menu.mjs
+
+step 'npm test'
+npm test
+
+step 'Version parity'
+bash tests/version-parity.sh
+
+step 'JSONL schema'
+bash tests/jsonl-schema.sh
+
+step 'Dry-run guards'
+bash tests/dry-run-guards.sh
+
+step 'Agent install parity'
+bash tests/agent-install-parity.sh
+
+step 'CLIProxyAPI configuration and Compose (bash)'
+bash tests/cliproxyapi-compose.sh
+
+step 'PowerShell parse and CLIProxyAPI configuration'
+pwsh -NoProfile -Command '$null = [ScriptBlock]::Create((Get-Content -Raw setup-ai.ps1))'
+pwsh -NoProfile -File tests/cliproxyapi-compose.ps1
+
+step 'Package content'
+node - <<'NODE'
+const { execSync } = require('node:child_process');
+const parsed = JSON.parse(execSync('npm pack --dry-run --json', { encoding: 'utf8' }));
+const packed = Array.isArray(parsed) ? parsed[0] : Object.values(parsed)[0]; // npm <= 11 arrays, npm 12 keys by name
+const files = packed.files.map((entry) => entry.path);
+const required = [
+    'bin/setup-ai.mjs',
+    'bin/menu.mjs',
+    'setup-ai.sh',
+    'setup-ai.ps1',
+    'docs/modules.md',
+    'templates/cliproxyapi/local/docker-compose.yml',
+];
+const missing = required.filter((entry) => !files.includes(entry));
+if (missing.length) {
+    console.error(`missing from the package: ${missing.join(', ')}`);
+    process.exit(1);
+}
+console.log(`package content OK: ${files.length} files`);
+NODE
+
+step 'Release gate passed'

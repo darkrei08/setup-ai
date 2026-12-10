@@ -2,7 +2,7 @@
 
 # ==============================================================================
 # AI Dev Suite - Engineering Excellence Edition
-# Version: 4.1.0
+# Version: 4.1.1
 #
 # Cross-platform (macOS + all major Linux distros) installer for an AI coding
 # toolchain. Windows is handled by the sibling setup-ai.ps1; the Node launcher
@@ -30,7 +30,7 @@
 set -Eeuo pipefail
 IFS=$'\n\t'
 
-SCRIPT_VERSION="4.1.0"
+SCRIPT_VERSION="4.1.1"
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/ai-dev-suite.XXXXXXXX")"
@@ -390,8 +390,8 @@ record_step() {
 write_run_summary() {
     local rc="${1:-0}"
     if (( DRY_RUN == 1 )) && [[ -f "${TMP_DIR}/planned_steps" ]]; then
-        local planned_steps=0 planned_entry
-        while IFS= read -r planned_entry; do
+        local planned_steps=0
+        while IFS= read -r _; do
             planned_steps=$(( planned_steps + 1 ))
         done < "${TMP_DIR}/planned_steps"
         STEP_PLANNED="${planned_steps}"
@@ -1717,6 +1717,7 @@ mod_node() {
     # and keeps the runtime on PATH for version probes; no nvm command runs because they
     # all go through guarded run_cmd.
     # shellcheck disable=SC1090
+    # shellcheck disable=SC1091 # nvm.sh exists only after nvm is installed at runtime
     source "${NVM_DIR}/nvm.sh"
 
     run_cmd "node" nvm install 22
@@ -1844,7 +1845,8 @@ mod_llmlingua() {
         run_cmd "llmlingua" uv venv --python "${LLMLINGUA_PYTHON_VERSION}" "${venv}"
     fi
     if [[ -x "${python_bin}" ]]; then
-        local existing=""
+        # shellcheck disable=SC2034 # capture_cmd writes through the variable name
+        local existing
         if capture_cmd existing "llmlingua" --optional "${python_bin}" -c "${verify_code}"; then
             log_event "INFO" "llmlingua" "runtime_verified" "Existing CPU-only LLMLingua environment verified" 0 "python=${python_bin};version=${LLMLINGUA_VERSION};torch=${LLMLINGUA_TORCH_VERSION}"
             return 0
@@ -1974,6 +1976,7 @@ mod_dotenv() {
             "dotenv/setup_env.sh supports Debian/Ubuntu and Arch only; skipped on ${DISTRO_ID} (${PM})"
         return
     fi
+    local file
 
     if (( DRY_RUN == 1 )); then
         dry_run_note "dotenv" \
@@ -1999,6 +2002,7 @@ mod_dotenv() {
     if grep_probe "dotenv" "${TMP_DIR}/sudo_npm_hits" \
         -rIl --exclude-dir=.git 'sudo npm install -g --prefix /usr/local bun' "${DOTENV_DIR}"; then
         while IFS= read -r file; do
+            # shellcheck disable=SC2016 # the sed replacement must keep $(command -v npm) literal
             run_cmd "dotenv" sed -i 's|sudo npm install -g --prefix /usr/local bun|sudo "$(command -v npm)" install -g --prefix /usr/local bun|g' "${file}"
             log_event "INFO" "dotenv" "reference_patched" "Patched sudo npm call to absolute path" 0 "file=${file}"
         done < "${TMP_DIR}/sudo_npm_hits"
@@ -2006,6 +2010,7 @@ mod_dotenv() {
 
     # ai-memory-kit v0.1.0 fetched tagged refs through refs/heads, which GitHub
     # rejects. Patch old dotenv checkouts before they stream that installer.
+    # shellcheck disable=SC2016 # this is the literal line searched in the dotenv checkout
     if grep_probe "dotenv" "${TMP_DIR}/memory_installer_hits" \
         -rIl --exclude-dir=.git -F 'command -v aimem >/dev/null 2>&1 || AIMEM_REF="${AIMEM_REF}" curl -fsSL "https://raw.githubusercontent.com/darkrei08/ai-memory-kit/${AIMEM_REF}/install.sh" | AIMEM_REF="${AIMEM_REF}" bash -s -- --no-skill' "${DOTENV_DIR}"; then
         while IFS= read -r file; do
@@ -2030,6 +2035,7 @@ PYPATCH
         done < "${TMP_DIR}/memory_installer_hits"
     fi
 
+    # shellcheck disable=SC2016 # this is the literal line searched in the dotenv checkout
     if grep_probe "dotenv" "${TMP_DIR}/treesitter_hits" \
         -rIl --exclude-dir=.git -e 'npm install -g --prefix "\$HOME/.local" tree-sitter-cli' "${DOTENV_DIR}"; then
         while IFS= read -r file; do
@@ -2070,6 +2076,7 @@ PYPATCH
         done < "${TMP_DIR}/treesitter_hits"
     fi
 
+    # shellcheck disable=SC2016 # this is the literal line searched in the dotenv checkout
     if grep_probe "dotenv" "${TMP_DIR}/gga_hook_hits" \
         -rIl --exclude-dir=.git -F '(cd "$REPO_DIR" && gga install)' "${DOTENV_DIR}"; then
         while IFS= read -r file; do
@@ -2939,11 +2946,14 @@ verify_pi_startup() {
     set +m
     (
         watchdog_sleep_pid=""
+        # shellcheck disable=SC2317,SC2329 # only invoked by the trap below
         watchdog_cleanup() {
+            # shellcheck disable=SC2317 # runs in the watchdog subshell, not on this path
             if [[ -n "${watchdog_sleep_pid}" ]]; then
                 if kill -TERM "${watchdog_sleep_pid}" 2>/dev/null; then :; fi
                 if wait "${watchdog_sleep_pid}" 2>/dev/null; then :; fi
             fi
+            # shellcheck disable=SC2317 # runs in the watchdog subshell, not on this path
             exit 0
         }
         trap 'watchdog_cleanup' HUP INT TERM
@@ -3609,28 +3619,80 @@ mod_cliproxyapi() {
                 POST_INSTALL_ACTIONS+=("cliproxyapi: create ${client_file} as {\"baseUrl\": \"${base_url}\", \"apiKey\": \"<client key from the server's access.api-keys>\"} (no local stack was started)")
                 return 0
             fi
-            # No JSON tool is guaranteed here (node is a module, not a prerequisite of
-            # this function), so touch only the baseUrl string and keep every other byte.
-            if ! grep -Eq '"apiKey"[[:space:]]*:[[:space:]]*"[^"]+"' "${client_file}" ||
-                ! grep -Eq '"baseUrl"[[:space:]]*:' "${client_file}"; then
+            # node is the JSON runtime this installer already uses, and it is a core module
+            # installed before this one; grep/sed are not acceptable for a credential-bearing file.
+            local edit_rc=0
+            node - "${client_file}" "${base_url}" <<'NODE' || edit_rc=$?
+            'use strict';
+            const fs = require('node:fs');
+            const path = require('node:path');
+            const crypto = require('node:crypto');
+            const [file, rawUrl] = process.argv.slice(2);
+            const fail = (message) => { process.stderr.write(`cliproxyapi: ${file}: ${message}\n`); process.exit(1); };
+
+            let url;
+            try { url = new URL(rawUrl); } catch { fail('CLIPROXYAPI_BASE_URL is not a valid URL'); }
+            if (url.protocol !== 'http:' && url.protocol !== 'https:') fail('CLIPROXYAPI_BASE_URL must be http or https');
+            if (url.username || url.password) fail('CLIPROXYAPI_BASE_URL must not embed credentials');
+            if (url.search || url.hash) fail('CLIPROXYAPI_BASE_URL must not have a query or fragment');
+            const baseUrl = url.origin + url.pathname.replace(/\/+$/, '');
+
+            let target;
+            try { target = fs.realpathSync(file); } catch { fail('does not exist'); }
+            const stat = fs.statSync(target);
+            if (!stat.isFile()) fail('is not a regular file');
+            // Root can write a 0444 file, but the mode says it is not meant to be edited.
+            if ((stat.mode & 0o222) === 0) fail('is read-only');
+            try { fs.accessSync(target, fs.constants.W_OK); } catch { fail('is not writable'); }
+            const original = fs.readFileSync(target);
+            const digest = crypto.createHash('sha256').update(original).digest('hex');
+            const text = original.toString('utf8');
+
+            let config;
+            try { config = JSON.parse(text); } catch (error) { fail(`is not valid JSON (${error.message})`); }
+            if (config === null || typeof config !== 'object' || Array.isArray(config)) fail('must contain a JSON object');
+            const occurrences = (key) => (text.match(new RegExp(`"${key}"\\s*:`, 'g')) || []).length;
+            for (const key of ['baseUrl', 'apiKey']) {
+                // JSON.parse silently keeps the last duplicate; a credential file must fail closed instead.
+                if (occurrences(key) > 1) fail(`has duplicate or ambiguous "${key}" properties`);
+            }
+            if (typeof config.apiKey !== 'string' || config.apiKey.trim() === '') fail('needs a non-empty string apiKey');
+            if (!Object.hasOwn(config, 'baseUrl')) fail('has no baseUrl property');
+            if (typeof config.baseUrl !== 'string') fail('baseUrl must be a string');
+
+            config.baseUrl = baseUrl;
+            const indent = /^\{\r?\n([ \t]+)"/.exec(text);
+            const output = JSON.stringify(config, null, indent ? indent[1] : 0) + (text.endsWith('\n') ? '\n' : '');
+
+            const directory = path.dirname(target);
+            const temp = path.join(directory, `.${path.basename(target)}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`);
+            let fd;
+            try {
+                fd = fs.openSync(temp, 'wx', stat.mode & 0o777);
+                fs.writeFileSync(fd, output); // the full buffer, not a single short write
+                fs.fsyncSync(fd);
+                try { fs.fchmodSync(fd, stat.mode & 0o7777); } catch {}
+                try { fs.fchownSync(fd, stat.uid, stat.gid); } catch (error) { if (error.code !== 'EPERM') throw error; }
+                fs.closeSync(fd);
+                fd = undefined;
+                // Compare-and-swap: another writer must not be silently overwritten.
+                if (crypto.createHash('sha256').update(fs.readFileSync(target)).digest('hex') !== digest) {
+                    throw new Error('changed while it was being updated; it was left unchanged');
+                }
+                fs.renameSync(temp, target);
+            } catch (error) {
+                process.stderr.write(`cliproxyapi: ${file}: ${error.message}\n`);
+                process.exitCode = 1;
+            } finally {
+                if (fd !== undefined) { try { fs.closeSync(fd); } catch {} }
+                try { fs.unlinkSync(temp); } catch {}
+            }
+NODE
+            if (( edit_rc != 0 )); then
                 log_event "ERROR" "cliproxyapi" "client_config_invalid" \
-                    "${client_file} needs a non-empty apiKey and a baseUrl; it keeps its previous content" 1
+                    "Could not update ${client_file}; it keeps its previous content" "${edit_rc}"
                 return 1
             fi
-            local escaped="${base_url//\\/\\\\}"
-            escaped="${escaped//&/\\&}"
-            escaped="${escaped//|/\\|}"
-            local updated
-            updated="$(mktemp "${client_file}.XXXXXX")"
-            sed -E "s|(\"baseUrl\"[[:space:]]*:[[:space:]]*\")[^\"]*(\")|\\1${escaped}\\2|" \
-                "${client_file}" > "${updated}"
-            if ! grep -Fq "${base_url}" "${updated}"; then
-                rm -f "${updated}"
-                log_event "ERROR" "cliproxyapi" "client_config_invalid" \
-                    "Could not update ${client_file}; it keeps its previous content" 1
-                return 1
-            fi
-            mv "${updated}" "${client_file}"
             log_event "INFO" "cliproxyapi" "client_configured" \
                 "Pi provider points at the remote CLIProxyAPI" 0 "base_url=${base_url};file=${client_file}"
             # Metadata-only reachability probe; the model catalog needs the key and stays manual.
@@ -3795,6 +3857,7 @@ HINT
 # Shell environment
 # ==============================================================================
 
+# shellcheck disable=SC2016 # a template written to the shell rc file, not expanded here
 SHELL_ENV_BLOCK='# ==========================================
 # AI Dev Toolsuite Environment
 # ==========================================
@@ -4057,10 +4120,12 @@ configure_shell_env() {
         fi
         log_event "INFO" "shell" "environment_added" "Shell env added" 0 "file=${shell_config}"
     else
+        # shellcheck disable=SC2016 # the literal rc line, matched as written
         if ! grep -Fq '[ -d "/opt/nvim-linux-x86_64/bin" ] && export PATH="/opt/nvim-linux-x86_64/bin:$PATH"' "${shell_config}" 2>/dev/null; then
             if (( DRY_RUN == 1 )); then
                 dry_run_note "shell" "append the official Neovim x86_64 PATH precedence to ${shell_config}"
             else
+                # shellcheck disable=SC2016 # the literal rc line, written for a later shell
                 printf '\n[ -d "/opt/nvim-linux-x86_64/bin" ] && export PATH="/opt/nvim-linux-x86_64/bin:$PATH"\n' >> "${shell_config}"
             fi
             log_event "INFO" "shell" "nvim_path_added" "Added official Neovim PATH precedence to the existing shell environment" 0 "file=${shell_config}"
@@ -4479,55 +4544,34 @@ UNIT
     printf 'removed: %s\n' "${target}"
 }
 
-uninstall_remove_systemd_unit() {
-    local target="$1" unit="${XDG_CONFIG_HOME:-${HOME}/.config}/systemd/user/$1"
-    if [[ ! -e "${unit}" && ! -L "${unit}" ]]; then
-        printf 'skipped (not present): %s\n' "${target}"
-        return 0
-    fi
-    if (( DRY_RUN == 1 )); then
-        printf 'would remove: %s\n' "${target}"
-        return 0
-    fi
-    if command -v systemctl >/dev/null 2>&1; then
-        run_optional "uninstall" systemctl --user disable --now "${target}"
-    fi
-    if rm -f -- "${unit}"; then
-        printf 'removed: %s\n' "${target}"
-    else
-        log_event "ERROR" "uninstall" "systemd_unit_remove_failed" \
-            "Could not remove catalogued systemd user unit" 1 "unit=${unit}"
-        return 1
-    fi
-}
 
 uninstall_remove_shell_rc_line() {
-    local target="$1" file rc removed=0 present=0
-    for file in "${HOME}/.bashrc" "${HOME}/.zshrc" "${HOME}/.profile"; do
-        [[ -f "${file}" ]] || continue
+    local target="$1" rc_file rc rc_removed=0 rc_present=0
+    for rc_file in "${HOME}/.bashrc" "${HOME}/.zshrc" "${HOME}/.profile"; do
+        [[ -f "${rc_file}" ]] || continue
         if (( DRY_RUN == 1 )); then
-            grep -Fqx -- "${target}" "${file}" 2>/dev/null && present=1
+            grep -Fqx -- "${target}" "${rc_file}" 2>/dev/null && rc_present=1
             continue
         fi
         rc=0
-        remove_line_from_file "${file}" "${target}" || rc=$?
+        remove_line_from_file "${rc_file}" "${target}" || rc=$?
         if (( rc == 0 )); then
-            removed=1
+            rc_removed=1
         elif (( rc > 1 )); then
             log_event "ERROR" "uninstall" "shell_line_remove_failed" \
-                "Could not remove an exact shell rc line" "${rc}" "file=${file};line=${target}"
+                "Could not remove an exact shell rc line" "${rc}" "file=${rc_file};line=${target}"
             return "${rc}"
         fi
     done
     if (( DRY_RUN == 1 )); then
-        if (( present == 1 )); then
+        if (( rc_present == 1 )); then
             printf 'would remove: %s\n' "${target}"
         else
             printf 'skipped (not present): %s\n' "${target}"
         fi
         return 0
     fi
-    if (( removed == 1 )); then
+    if (( rc_removed == 1 )); then
         printf 'removed: %s\n' "${target}"
     else
         printf 'skipped (not present): %s\n' "${target}"
@@ -4583,9 +4627,9 @@ uninstall_entry_selected() {
 }
 
 uninstall_entry_present() {
-    local kind="$1" target="$2" detail="$3" file npm_root
+    local kind="$1" target="$2" file npm_root
     case "${kind}" in
-        path|owned-path|appimage|systemd-unit)
+        path|owned-path|appimage)
             [[ -e "${target}" || -L "${target}" ]] ;;
         legacy-systemd-unit)
             [[ -e "${XDG_CONFIG_HOME:-${HOME}/.config}/systemd/user/${target}" || -L "${XDG_CONFIG_HOME:-${HOME}/.config}/systemd/user/${target}" ]] ;;
@@ -4680,7 +4724,6 @@ run_uninstall() {
             appimage)      uninstall_remove_appimage "${target}" || rc=1 ;;
             npm-global)    uninstall_remove_npm_global "${target}" "${detail}" || rc=1 ;;
             pi-package)    uninstall_remove_pi_package "${target}" || rc=1 ;;
-            systemd-unit)  uninstall_remove_systemd_unit "${target}" || rc=1 ;;
             legacy-systemd-unit) uninstall_remove_legacy_rotator_unit "${target}" || rc=1 ;;
             shell-rc-line) uninstall_remove_shell_rc_line "${target}" || rc=1 ;;
             env-file-line) uninstall_remove_env_file_line "${target}" "${detail}" || rc=1 ;;

@@ -1,0 +1,32 @@
+name: ci
+
+# Every pull request and every push to the integration branches runs the same
+# gate the publish workflow runs before `npm publish` (tests/release-gate.sh).
+on:
+  push:
+    branches:
+      - dev
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+
+      - name: Install ShellCheck
+        run: sudo apt-get update && sudo apt-get install -y shellcheck
+
+      # pwsh is preinstalled on the ubuntu-latest runner image.
+      - name: Release gate
+        run: bash tests/release-gate.sh
