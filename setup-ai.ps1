@@ -176,7 +176,7 @@ $SkillAgentRoots = @{
 # Agents the skills CLI classifies as universal (`agents[type].skillsDir ==
 # ".agents/skills"`, skills 1.5.26): their --global install target IS the shared root
 # and they read it at user scope, so no copy under their own config dir is expected.
-$SkillSharedRootAgents = @('codex')
+$SkillSharedRootAgents = @('codex', 'pi')
 # Candidate skill roots per agent: verification passes if SKILL.md exists in any
 # of them. The agent's own config dir comes first, and the shared ~/.agents/skills
 # root is accepted for every agent because upstream `skills add --global` installs
