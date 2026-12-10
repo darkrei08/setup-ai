@@ -864,7 +864,7 @@ module_desc() {
         antigravity) printf '%s\n' "Google Antigravity CLI (agy)" ;;
         opencode) printf '%s\n' "opencode agent CLI (opencode-ai)" ;;
         cockpit) printf '%s\n' "cockpit-tools desktop GUI app (optional, CC BY-NC-SA)" ;;
-        cliproxyapi) printf '%s\n' "CLIProxyAPI and CPA Usage Keeper Docker Compose stack (optional, opt-in)" ;;
+        cliproxyapi) printf '%s\n' "CLIProxyAPI + CPA Usage Keeper: local Docker Compose stack (default), or a remote client (CLIPROXYAPI_MODE=remote), or disabled (optional, opt-in)" ;;
         extras) printf '%s\n' "Optional shared Taste, Humanizer, HeroUI, Emil design, MJML email, and Impeccable skills" ;;
         *) return 1 ;;
     esac
@@ -3580,6 +3580,75 @@ mod_cockpit() {
 # --- CLIProxyAPI + CPA Usage Keeper (opt-in) -------------------------------
 mod_cliproxyapi() {
     section "CLIProxyAPI + CPA Usage Keeper"
+    # Three modes: local starts the stack below, remote only points the Pi provider at an
+    # existing instance (another machine's stack, per cliproxy-stack docs/remote-clients.md),
+    # disabled leaves the machine untouched.
+    local mode="${CLIPROXYAPI_MODE:-local}"
+    case "${mode}" in
+        disabled)
+            log_event "INFO" "cliproxyapi" "module_disabled" \
+                "CLIPROXYAPI_MODE=disabled; nothing was configured or started"
+            return 0
+            ;;
+        remote)
+            local base_url="${CLIPROXYAPI_BASE_URL:-}"
+            local client_file="${PI_AGENT_DIR}/cliproxyapi.json"
+            if [[ -z "${base_url}" ]]; then
+                log_event "ERROR" "cliproxyapi" "remote_url_missing" \
+                    "CLIPROXYAPI_MODE=remote needs CLIPROXYAPI_BASE_URL (for example http://100.95.65.95:8317)" 1
+                return 1
+            fi
+            if (( DRY_RUN == 1 )); then
+                dry_run_note "cliproxyapi" "set baseUrl=${base_url} in ${client_file}; no Docker and no local stack"
+                return 0
+            fi
+            # The client key stays where it is: this only rewrites baseUrl, never the apiKey.
+            if [[ ! -f "${client_file}" ]]; then
+                log_event "WARN" "cliproxyapi" "client_config_missing" \
+                    "No ${client_file}: the Pi provider is not configured; nothing was installed" 0
+                POST_INSTALL_ACTIONS+=("cliproxyapi: create ${client_file} as {\"baseUrl\": \"${base_url}\", \"apiKey\": \"<client key from the server's access.api-keys>\"} (no local stack was started)")
+                return 0
+            fi
+            local node_rc=0
+            node -e '
+                const fs = require("node:fs");
+                const [file, url] = process.argv.slice(1);
+                const config = JSON.parse(fs.readFileSync(file, "utf8"));
+                if (typeof config.apiKey !== "string" || !config.apiKey) {
+                    console.error("apiKey missing");
+                    process.exit(3);
+                }
+                config.baseUrl = url;
+                const tmp = file + ".tmp";
+                fs.writeFileSync(tmp, JSON.stringify(config, null, 2) + "\n", { mode: fs.statSync(file).mode });
+                fs.renameSync(tmp, file);
+            ' "${client_file}" "${base_url}" || node_rc=$?
+            if (( node_rc != 0 )); then
+                log_event "ERROR" "cliproxyapi" "client_config_invalid" \
+                    "Could not update ${client_file}; it keeps its previous content" "${node_rc}"
+                return 1
+            fi
+            log_event "INFO" "cliproxyapi" "client_configured" \
+                "Pi provider points at the remote CLIProxyAPI" 0 "base_url=${base_url};file=${client_file}"
+            # Metadata-only reachability probe; the model catalog needs the key and stays manual.
+            if command -v curl >/dev/null 2>&1; then
+                if curl -fsS --connect-timeout 3 --max-time 5 "${base_url}/healthz" >/dev/null 2>&1; then
+                    log_event "INFO" "cliproxyapi" "remote_reachable" "Remote CLIProxyAPI answered /healthz" 0 "base_url=${base_url}"
+                else
+                    log_event "WARN" "cliproxyapi" "remote_unreachable" \
+                        "Remote CLIProxyAPI did not answer /healthz; the configuration was still written" 0 "base_url=${base_url}"
+                fi
+            fi
+            POST_INSTALL_ACTIONS+=("cliproxyapi: verify the catalog with curl -fsS -H 'Authorization: Bearer <client key>' '${base_url}/v1/models?client_version=pi' (metadata only, no inference)")
+            return 0
+            ;;
+        local) ;;
+        *)
+            log_event "ERROR" "cliproxyapi" "mode_invalid" \
+                "CLIPROXYAPI_MODE must be local, remote or disabled" 1 "value=${mode}"
+            return 1
+            ;;
+    esac
     # Never read another person's stack by default: templates are seeded into a user-owned directory.
     local compose_dir="${CLIPROXYAPI_DIR:-${HOME}/.config/setup-ai/cliproxyapi}"
     local compose_file="${compose_dir}/docker-compose.yml"

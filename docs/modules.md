@@ -280,7 +280,16 @@ The cockpit-tools desktop GUI app (CC BY-NC-SA).
 
 ## cliproxyapi *(opt-in)*
 
-Sets up a Docker Compose stack that runs CLIProxyAPI and CPA Usage Keeper together,
+Three modes, selected with `CLIPROXYAPI_MODE`:
+
+- `local` (default): the Docker Compose stack described below.
+- `remote`: this machine is only a client of an instance running elsewhere. Requires
+  `CLIPROXYAPI_BASE_URL`; it rewrites only `baseUrl` in `~/.pi/agent/cliproxyapi.json`
+  (the apiKey is never read, printed or moved), starts no Docker and seeds no files.
+  If that file is missing it prints the exact content to create instead.
+- `disabled`: nothing is configured or started.
+
+In local mode it sets up a Docker Compose stack that runs CLIProxyAPI and CPA Usage Keeper together,
 in `~/.config/setup-ai/cliproxyapi` (override with `CLIPROXYAPI_DIR`). On the first
 run it copies generic example templates from `templates/cliproxyapi/` for the
 missing files only and stops, so you can replace every `REPLACE_WITH` value.

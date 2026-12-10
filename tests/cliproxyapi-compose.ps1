@@ -177,9 +177,57 @@ try {
     }
     if (-not ($script:Events -match '^stack_not_running\|')) { throw 'Stopped services were not reported' }
     if ($script:Events -match '^stack_started\|') { throw 'Stopped services were reported as started' }
-    Write-Host 'PASS: PowerShell configured, missing-config, missing-Docker/Compose, and stopped-service behavior'
+    # --- CLIPROXYAPI_MODE ---------------------------------------------------
+    # The default is the local stack; the other modes never touch Docker or seed
+    # templates, and remote only rewrites baseUrl in the Pi provider file.
+    $PiAgentDir = Join-Path $TestDir 'pi-agent'
+    $DryRun = $false
+    New-Item -ItemType Directory -Path $PiAgentDir | Out-Null
+    function Invoke-WebRequest { throw 'offline in tests' }
+    $script:Calls = @()
+    $script:Events = @()
+    $env:CLIPROXYAPI_MODE = 'disabled'
+    Mod-Cliproxyapi
+    if (-not ($script:Events -match '^module_disabled\|')) { throw 'Disabled mode was not logged' }
+    if ($script:Calls.Count -ne 0) { throw 'Disabled mode invoked Docker' }
+
+    $env:CLIPROXYAPI_MODE = 'bogus'
+    try { Mod-Cliproxyapi; throw 'Invalid mode was accepted' } catch {
+        if ($_.Exception.Message -eq 'Invalid mode was accepted') { throw }
+    }
+    if (-not ($script:Events -match '^mode_invalid\|')) { throw 'Invalid mode was not logged' }
+
+    $env:CLIPROXYAPI_MODE = 'remote'
+    Remove-Item Env:CLIPROXYAPI_BASE_URL -ErrorAction SilentlyContinue
+    try { Mod-Cliproxyapi; throw 'Remote mode without a URL was accepted' } catch {
+        if ($_.Exception.Message -eq 'Remote mode without a URL was accepted') { throw }
+    }
+    if (-not ($script:Events -match '^remote_url_missing\|')) { throw 'Missing remote URL was not logged' }
+
+    # No provider file: warn and install nothing.
+    $script:Events = @()
+    $env:CLIPROXYAPI_BASE_URL = 'http://10.0.0.5:8317'
+    Mod-Cliproxyapi
+    if (-not ($script:Events -match '^client_config_missing\|')) { throw 'Missing client file was not logged' }
+    if ($script:Calls.Count -ne 0) { throw 'Remote mode invoked Docker' }
+
+    # Existing provider file: baseUrl changes, apiKey survives.
+    $clientFile = Join-Path $PiAgentDir 'cliproxyapi.json'
+    Set-Content -LiteralPath $clientFile -Value '{"baseUrl":"http://127.0.0.1:8317","apiKey":"private-client-key"}'
+    $script:Events = @()
+    Mod-Cliproxyapi
+    if (-not ($script:Events -match '^client_configured\|')) { throw 'Remote configuration was not logged' }
+    $saved = Get-Content -LiteralPath $clientFile -Raw | ConvertFrom-Json
+    if ($saved.baseUrl -ne 'http://10.0.0.5:8317') { throw 'baseUrl was not updated' }
+    if ($saved.apiKey -ne 'private-client-key') { throw 'apiKey changed' }
+    if (-not ($script:Events -match '^remote_unreachable\|')) { throw 'Unreachable remote was not reported' }
+    Remove-Item Env:CLIPROXYAPI_MODE -ErrorAction SilentlyContinue
+    Remove-Item Env:CLIPROXYAPI_BASE_URL -ErrorAction SilentlyContinue
+    Write-Host 'PASS: PowerShell configured, missing-config, missing-Docker/Compose, stopped-service and mode behavior'
 } finally {
     Remove-Item -LiteralPath $TestDir -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item Env:CLIPROXYAPI_DIR -ErrorAction SilentlyContinue
     Remove-Item Env:CLIPROXYAPI_STORAGE -ErrorAction SilentlyContinue
+    Remove-Item Env:CLIPROXYAPI_MODE -ErrorAction SilentlyContinue
+    Remove-Item Env:CLIPROXYAPI_BASE_URL -ErrorAction SilentlyContinue
 }
