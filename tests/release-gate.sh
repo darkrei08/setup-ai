@@ -49,11 +49,19 @@ bash tests/dry-run-guards.sh
 step 'Agent install parity'
 bash tests/agent-install-parity.sh
 
+step 'Gentle AI preset parity'
+bash tests/gentle-ai-preset-parity.sh
+
+step 'Dotenv workflows link'
+bash tests/dotenv-workflows-link.sh
+
 step 'CLIProxyAPI configuration and Compose (bash)'
 bash tests/cliproxyapi-compose.sh
 
-step 'PowerShell parse and CLIProxyAPI configuration'
+step 'PowerShell parse and runtime suites'
 pwsh -NoProfile -Command '$null = [ScriptBlock]::Create((Get-Content -Raw setup-ai.ps1))'
+pwsh -NoProfile -File tests/powershell-run-summary.ps1
+pwsh -NoProfile -File tests/powershell-lifecycle.ps1
 pwsh -NoProfile -File tests/cliproxyapi-compose.ps1
 
 step 'Package content'
