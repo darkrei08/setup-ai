@@ -3609,25 +3609,28 @@ mod_cliproxyapi() {
                 POST_INSTALL_ACTIONS+=("cliproxyapi: create ${client_file} as {\"baseUrl\": \"${base_url}\", \"apiKey\": \"<client key from the server's access.api-keys>\"} (no local stack was started)")
                 return 0
             fi
-            local node_rc=0
-            node -e '
-                const fs = require("node:fs");
-                const [file, url] = process.argv.slice(1);
-                const config = JSON.parse(fs.readFileSync(file, "utf8"));
-                if (typeof config.apiKey !== "string" || !config.apiKey) {
-                    console.error("apiKey missing");
-                    process.exit(3);
-                }
-                config.baseUrl = url;
-                const tmp = file + ".tmp";
-                fs.writeFileSync(tmp, JSON.stringify(config, null, 2) + "\n", { mode: fs.statSync(file).mode });
-                fs.renameSync(tmp, file);
-            ' "${client_file}" "${base_url}" || node_rc=$?
-            if (( node_rc != 0 )); then
+            # No JSON tool is guaranteed here (node is a module, not a prerequisite of
+            # this function), so touch only the baseUrl string and keep every other byte.
+            if ! grep -Eq '"apiKey"[[:space:]]*:[[:space:]]*"[^"]+"' "${client_file}" ||
+                ! grep -Eq '"baseUrl"[[:space:]]*:' "${client_file}"; then
                 log_event "ERROR" "cliproxyapi" "client_config_invalid" \
-                    "Could not update ${client_file}; it keeps its previous content" "${node_rc}"
+                    "${client_file} needs a non-empty apiKey and a baseUrl; it keeps its previous content" 1
                 return 1
             fi
+            local escaped="${base_url//\\/\\\\}"
+            escaped="${escaped//&/\\&}"
+            escaped="${escaped//|/\\|}"
+            local updated
+            updated="$(mktemp "${client_file}.XXXXXX")"
+            sed -E "s|(\"baseUrl\"[[:space:]]*:[[:space:]]*\")[^\"]*(\")|\\1${escaped}\\2|" \
+                "${client_file}" > "${updated}"
+            if ! grep -Fq "${base_url}" "${updated}"; then
+                rm -f "${updated}"
+                log_event "ERROR" "cliproxyapi" "client_config_invalid" \
+                    "Could not update ${client_file}; it keeps its previous content" 1
+                return 1
+            fi
+            mv "${updated}" "${client_file}"
             log_event "INFO" "cliproxyapi" "client_configured" \
                 "Pi provider points at the remote CLIProxyAPI" 0 "base_url=${base_url};file=${client_file}"
             # Metadata-only reachability probe; the model catalog needs the key and stays manual.
