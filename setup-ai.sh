@@ -1502,7 +1502,7 @@ mod_base() {
 
     if [[ "${OS_FAMILY}" == "macos" ]]; then
         run_cmd "base" brew install \
-            git curl wget jq unzip gnupg python neovim gh go imagemagick
+            git curl wget jq unzip gnupg python neovim gh go imagemagick ripgrep fzf shellcheck
         return
     fi
 
@@ -1510,7 +1510,7 @@ mod_base() {
         apt-get)
             local pkgs=(build-essential rsync sudo curl wget git unzip tar ca-certificates gnupg jq
                        python3 python3-venv python3-pip neovim gh golang-go imagemagick wl-clipboard xclip
-                       x11-apps gedit pulseaudio-utils mesa-utils)
+                       x11-apps gedit pulseaudio-utils mesa-utils ripgrep fzf shellcheck)
             # A debconf question or conffile prompt would stall the run mid-install, so
             # the upgrade runs non-interactive and keeps the installed conffiles.
             run_cmd "base" sudo env DEBIAN_FRONTEND=noninteractive apt-get update
@@ -1523,12 +1523,12 @@ mod_base() {
             ;;
         dnf)
             local pkgs=(gcc gcc-c++ make curl wget git unzip tar ca-certificates gnupg2 jq
-                       python3 python3-pip neovim gh golang ImageMagick wl-clipboard xclip)
+                       python3 python3-pip neovim gh golang ImageMagick wl-clipboard xclip ripgrep fzf ShellCheck)
             run_cmd "base" sudo dnf install -y "${pkgs[@]}"
             ;;
         pacman)
             local pkgs=(base-devel curl wget git unzip tar ca-certificates gnupg jq
-                       python python-pip neovim go imagemagick wl-clipboard xclip)
+                       python python-pip neovim go imagemagick wl-clipboard xclip ripgrep fzf shellcheck)
             # github-cli conflicts with every other package that provides gh (github-cli-git
             # from the AUR, common on CachyOS). --noconfirm answers pacman's removal prompt
             # with "no", so the transaction aborts and takes the whole run with it. Request
@@ -1544,7 +1544,7 @@ mod_base() {
             ;;
         zypper)
             local pkgs=(gcc gcc-c++ make curl wget git unzip tar ca-certificates gpg2 jq
-                       python3 python3-pip neovim gh go ImageMagick wl-clipboard xclip)
+                       python3 python3-pip neovim gh go ImageMagick wl-clipboard xclip ripgrep fzf ShellCheck)
             run_cmd "base" sudo zypper --non-interactive refresh
             run_cmd "base" sudo zypper --non-interactive install --no-recommends "${pkgs[@]}"
             ;;

@@ -1288,6 +1288,10 @@ function Mod-Base {
     Install-Winget -Id "jqlang.jq" -Phase "base"
     Install-Winget -Id "ImageMagick.ImageMagick" -Phase "base"
     Install-Winget -Id "GoLang.Go" -Phase "base"
+    # Search and shell tooling the agent relies on (parity with the Bash base module).
+    Install-Winget -Id "BurntSushi.ripgrep.MSVC" -Phase "base"
+    Install-Winget -Id "junegunn.fzf" -Phase "base"
+    Install-Winget -Id "koalaman.shellcheck" -Phase "base"
     # Build tools (parity with build-essential): VS Build Tools + C++ workload.
     if (-not (Test-Cmd winget)) { throw "winget not available; cannot install build tools" }
     $vsId = "Microsoft.VisualStudio.2022.BuildTools"
