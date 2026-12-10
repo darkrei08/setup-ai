@@ -24,7 +24,10 @@ permissions:
   id-token: write
 
 jobs:
+  # The GitHub Release is created only after npm accepted the package, so a
+  # failed publication cannot look like a complete release.
   release:
+    needs: publish
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -60,7 +63,6 @@ jobs:
           fi
 
   publish:
-    needs: release
     permissions:
       contents: read
       id-token: write
@@ -80,8 +82,9 @@ jobs:
 
       # Trusted publishing (OIDC) needs npm >= 11.5.1; the npm bundled with
       # Node 22 is older and publishes unauthenticated, which npm answers with 404.
+      # Pinned so the same tag publishes with the same npm, not whatever is latest.
       - name: Use an npm that supports trusted publishing
-        run: npm install -g npm@latest
+        run: npm install -g npm@12.2.3
 
       - name: Verify the annotated tag is on main and matches package.json
         run: |
@@ -91,15 +94,10 @@ jobs:
           version="$(node -p "require('./package.json').version")"
           test "v${version}" = "$RELEASE_TAG"
 
-      - name: Verify the package
-        run: |
-          bash -n setup-ai.sh
-          node --check bin/setup-ai.mjs
-          bash tests/version-parity.sh
-          npm pack --dry-run
+      - name: Release gate
+        run: bash tests/release-gate.sh
 
-      # Provenance is disabled: npm rejects a sigstore bundle whose source
-      # repository is private (422). Trusted publishing (OIDC) still authenticates
-      # the job. Flip this to --provenance once the repository is public.
+      # The repository is public, so the sigstore provenance bundle is accepted
+      # (it was disabled while the source repository was private).
       - name: Publish to npm
-        run: npm publish --access public --provenance=false
+        run: npm publish --access public --provenance
