@@ -25,7 +25,7 @@ git diff --check
 Rules that keep the result honest:
 
 - A check that fails for a reason your change did not cause is named in the pull request with its evidence, never reported as passing and never dropped from the command.
-- `.gitattributes` stores every text file as LF and keeps `*.ps1`, `*.cmd` and `*.bat` at CRLF, so a Linux, macOS or Windows checkout sees the same bytes. Do not bypass it, and do not commit a file whose line endings your editor changed.
+- `.gitattributes` stores every text file as LF and keeps `*.cmd` and `*.bat` at CRLF, so a Linux, macOS or Windows checkout sees the same bytes. Do not bypass it, and do not commit a file whose line endings your editor changed.
 
 ## Pull requests
 
