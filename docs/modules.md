@@ -24,8 +24,10 @@ and installs `nala`, then performs the bulk install through `nala install`.
 
 ## node / bun / go / pi
 
-The runtimes the rest of the toolchain needs. Node.js v22 via `nvm` on
-Unix/macOS, `winget` on Windows; `bun`; the Go toolchain; the `pi` CLI through
+The runtimes the rest of the toolchain needs. Node.js 22+ via `nvm` on
+Unix/macOS (v22 LTS), `winget` on Windows; on Windows an existing runtime is kept
+when it is at least 22.19, and the version check after install accepts any
+runtime that meets that minimum. `bun`; the Go toolchain; the `pi` CLI through
 `pi.dev/install.sh` (or `install.ps1`).
 
 ## toon / lea / graphify / llmlingua *(opt-in)*

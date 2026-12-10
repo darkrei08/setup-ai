@@ -1224,7 +1224,7 @@ $GentleAiPreset = @('base','node','pi','pi-workflows','gentle-ai')
 
 $ModuleDesc = [ordered]@{
     'base'         = 'System packages (build tools, git, gh, python, neovim, jq, imagemagick, go, clipboard)'
-    'node'         = 'Node.js v22 + npm@latest (nvm on Unix, winget on Windows)'
+    'node'         = 'Node.js 22+ + npm@latest (nvm on Unix, winget on Windows)'
     'bun'          = 'Bun runtime'
     'toon'         = 'TOON CLI converter (installed; verify: toon --version)'
     'lea'          = 'LEA context encoder (installed vendored module; verify: node -e encodeLEA)'
