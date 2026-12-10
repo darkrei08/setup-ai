@@ -11,6 +11,18 @@ Cross-OS installer for an AI coding toolchain. One command bootstraps
 skill, plus the [Archify](https://github.com/tt-a1i/archify) agent skills
 (`archify`, `archify-pr`) via the `skills` module — each via its **official, current** method for your OS.
 
+## Architecture
+
+![setup-ai architecture: the npx launcher dispatches to setup-ai.sh or setup-ai.ps1, which run the same module registry through the command helpers and official installers, then read the provisioned machine back through the quality gates, while each installing run writes its log, JSONL event stream and engineering report](docs/archify/setup-ai.svg)
+
+The launcher (`bin/setup-ai.mjs`) only detects the OS, resolves the module
+selection and starts the platform script; `setup-ai.sh` and `setup-ai.ps1` are
+parallel implementations of the same module order, so any behavior change has to
+land in both. Installation commands go through one command helper (live output,
+step records), quality gates read the assembled artifacts back instead of trusting
+exit codes, and each installing run writes `logs/setup_<runid>.log`, `logs/setup_<runid>.jsonl` and
+`logs/engineering-report_<runid>.md` (`--dry-run` writes nothing and discards them).
+
 ## Quick start
 
 One command — opens a menu to choose what to set up:
