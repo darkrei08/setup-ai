@@ -3601,9 +3601,22 @@ mod_cliproxyapi() {
     # pointed elsewhere when the container started must stay foreign even if a
     # symlink was retargeted since.
     compose_path_key() {
-        local path="$1"
-        while [[ "${path}" == *"//"* ]]; do path="${path//\/\//\/}"; done
-        while [[ "${path}" == */ && "${path}" != "/" ]]; do path="${path%/}"; done
+        local path="$1" key="" ch=""
+        local i=0 prev_slash=0
+        # Character pass (not pattern substitution): bash 3.2 on macOS does
+        # not reliably rewrite repeated // via ${path//...}, which hung CI.
+        for ((i = 0; i < ${#path}; i++)); do
+            ch="${path:i:1}"
+            if [[ "${ch}" == "/" ]]; then
+                if [[ "${prev_slash}" -eq 1 ]]; then continue; fi
+                prev_slash=1
+            else
+                prev_slash=0
+            fi
+            key="${key}${ch}"
+        done
+        path="${key}"
+        while [[ ${#path} -gt 1 && "${path}" == */ ]]; do path="${path%/}"; done
         printf '%s' "${path}"
     }
     case "${mode}" in
