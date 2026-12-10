@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.1.1] - 2026-12-10
+
+### Fixed
+
+- CLIProxyAPI `remote` mode parses and validates the whole client JSON instead of rewriting `baseUrl` with grep and sed: non-empty string `apiKey`, existing string `baseUrl`, no duplicate or ambiguous keys, absolute http(s) URL without credentials, query or fragment, normalized final slash. The write is atomic, keeps the mode and owner, follows a symlink, refuses a read-only file, checks the hash first and always removes its temporary file. PowerShell has the same validation with `ConvertTo-Json -Depth 100`, an atomic replace and the original ACL or Unix mode.
+- `.gga` is a self-contained profile again instead of a symlink into an adjacent private checkout, so a fresh clone reviews its commits.
+
+### Changed
+
+- `tests/release-gate.sh` is the single gate, run by the new `ci` workflow on pull requests and by the publish job before publication. `publish.yml` pins npm 12.2.3, enables provenance, creates the GitHub Release only after the registry accepted the package and skips a publish when the version already exists.
+- ShellCheck is clean on `setup-ai.sh` (16 findings before).
+
 ## [4.1.0] - 2026-12-10
 
 ### Added
