@@ -4,7 +4,7 @@
 `@darkrei08/setup-ai` is a dependency-free cross-platform installer for an AI coding toolchain. It exposes a Node ESM launcher and parallel Bash and PowerShell implementations.
 
 ## Current status
-GitHub `main` contains the v4.1.1 release line, and `setup-ai` v4.1.1 is released and published (the latest npm version). The old dirty branch is a preserved candidate, not the release branch. Native Windows/macOS runtime verification remains unavailable. Gentle/Engram integration is pinned globally for agent workflows, but is not committed source.
+GitHub `main` contains the v4.1.1 release line and a GitHub Release v4.1.1 exists, but the npm publication is **staged, not public**: `latest` is 4.1.0 and the 4.1.1 endpoints return 404 until the package owner approves the stage with 2FA. v4.1.1 is not certified and was never installed from the registry. `dev` carries the PR #173 fixes. The old dirty branch is a preserved candidate, not the release branch. Native Windows/macOS verification now runs in CI (windows-latest and macos-latest jobs), though not for every installer module. Gentle/Engram integration is pinned globally for agent workflows, but is not committed source.
 
 ## Architecture & structure
 - `bin/setup-ai.mjs` — Node launcher, OS detection, module menu, and fallback behavior.

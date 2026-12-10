@@ -3300,12 +3300,17 @@ function Mod-Cliproxyapi {
     try {
         # Compose names the project after the directory, so an upstream CLIProxyAPI checkout
         # shares it. Never let `up -d` recreate containers started from another directory.
+        # Normalize only path spellings (duplicate separators, separator kind,
+        # trailing separator) on both sides, mirroring compose_path_key in
+        # setup-ai.sh; the recorded directory is not re-resolved here.
+        $toComposeKey = { param($p) $n = $p -replace '\\', '/'; if ($n.StartsWith('//')) { '//' + (($n.TrimStart('/')) -replace '/+', '/').TrimEnd('/') } else { ($n -replace '/+', '/').TrimEnd('/') } }
         $composeAbs = (Resolve-Path -LiteralPath $composeDir).Path
+        $composeKey = & $toComposeKey $composeAbs
         Invoke-Step -Phase $phase -Verify -Action { docker compose --project-directory $composeDir -f $composeFile ps -a -q } -CaptureOutput $runningServicesFile
         $projectIds = @(Get-Content -LiteralPath $runningServicesFile | Where-Object { $_ })
         if ($projectIds.Count -gt 0) {
             Invoke-Step -Phase $phase -Verify -Action { docker inspect --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' @projectIds } -CaptureOutput $runningServicesFile
-            $foreignDirs = @(Get-Content -LiteralPath $runningServicesFile | Where-Object { $_ -and $_ -ne $composeAbs })
+            $foreignDirs = @(Get-Content -LiteralPath $runningServicesFile | Where-Object { $_ -and ((& $toComposeKey $_) -ne $composeKey) })
             if ($foreignDirs.Count -gt 0) {
                 Write-Log ERROR $phase 'project_conflict' 'A Compose project with this name was started from another directory; refusing to recreate its containers' 1 "expected=$composeAbs;found=$($foreignDirs -join ',')"
                 throw 'Compose project name is used by containers started from another directory'

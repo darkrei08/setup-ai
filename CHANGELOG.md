@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- CLIProxyAPI Compose ownership check no longer refuses the stack's own project on macOS when Docker reports the directory with duplicate slashes; normalization is spelling-only (no symlink resolution) and mirrored in PowerShell.
+- `".github/workflows/publish.yml"` distinguishes a staged npm publication (`awaiting-approval`, owner 2FA) from a published-but-not-yet-visible version (`visibility-unverified`) and from other registry conflicts; the classifier is sourced from the default branch so recovery dispatches work for older tags, and `registry-verified` requires the npm provenance attestation in addition to integrity and `gitHead`.
+
 ## [4.1.1] - 2026-12-10
 
 ### Fixed
