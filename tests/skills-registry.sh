@@ -146,7 +146,7 @@ assert_global_skill_cwd
 : > "${TMP}/npx-cwd.log"
 rm -rf "${TMP}/home" "${TMP}/worktree" && mkdir -p "${TMP}/home"
 run_setup --only skills --yes
-expected_skills=$'--yes skills@latest add herdrdev/herdr --skill herdr --global --agent pi --copy --yes\n--yes skills@latest add mattpocock/skills --skill triage grill-me grilling wayfinder domain-modeling prototype research --global --agent pi --copy --yes\n--yes skills@latest add https://github.com/pedronauck/skills --skill typescript-advanced --global --agent pi --copy --yes\n--yes skills@latest add humanlayer/skills --skill show-me --global --agent pi --copy --yes'
+expected_skills=$'--yes skills@latest add herdrdev/herdr --skill herdr --global --agent pi --copy --yes\n--yes skills@latest add mattpocock/skills --skill triage grill-me grilling wayfinder domain-modeling prototype research --global --agent pi --copy --yes\n--yes skills@latest add https://github.com/pedronauck/skills --skill typescript-advanced --global --agent pi --copy --yes\n--yes skills@latest add humanlayer/skills --skill show-me --global --agent pi --copy --yes\n--yes skills@latest add tt-a1i/archify --skill archify archify-pr --global --agent pi --copy --yes'
 [[ "$(cat "${TMP}/npx.log")" == "${expected_skills}" ]] || { cat "${TMP}/npx.log" >&2; fail "unexpected skills argv"; }
 assert_global_skill_cwd
 

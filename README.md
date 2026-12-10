@@ -8,7 +8,8 @@ Cross-OS installer for an AI coding toolchain. One command bootstraps
 [darkrei08/pi-dotenv](https://github.com/darkrei08/pi-dotenv) dotfiles,
 [ai-memory-kit](https://github.com/darkrei08/ai-memory-kit), and the
 [Engineering Excellence](https://github.com/darkrei08/Engineering-Excellence)
-skill — each via its **official, current** method for your OS.
+skill, plus the [Archify](https://github.com/tt-a1i/archify) agent skills
+(`archify`, `archify-pr`) via the `skills` module — each via its **official, current** method for your OS.
 
 ## Quick start
 

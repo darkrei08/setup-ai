@@ -144,6 +144,7 @@ $SkillRegistry = @(
     @{ Id = 'mattpocock'; Module = 'skills'; Source = 'mattpocock/skills';                   Skills = @('triage','grill-me','grilling','wayfinder','domain-modeling','prototype','research');          Agents = @('*') }
     @{ Id = 'pedronauck'; Module = 'skills'; Source = 'https://github.com/pedronauck/skills'; Skills = @('typescript-advanced');                                                                         Agents = @('*') }
     @{ Id = 'humanlayer'; Module = 'skills'; Source = 'humanlayer/skills';                   Skills = @('show-me');                                                                                    Agents = @('*') }
+    @{ Id = 'archify';    Module = 'skills'; Source = 'tt-a1i/archify';                       Skills = @('archify','archify-pr');                                                                           Agents = @('*') }
     @{ Id = 'taste';      Module = 'extras'; Source = 'Leonxlnx/taste-skill';                Skills = @('design-taste-frontend');                                                                      Agents = @('pi') }
     @{ Id = 'humanizer';  Module = 'extras'; Source = 'blader/humanizer';                    Skills = @('humanizer');                                                                                  Agents = @('pi') }
     @{ Id = 'heroui';     Module = 'extras'; Source = 'heroui-inc/heroui';                   Skills = @('heroui-react');                                                                               Agents = @('pi') }
@@ -1239,7 +1240,7 @@ $ModuleDesc = [ordered]@{
     'ai-memory'    = 'ai-memory-kit aimem CLI and templates'
     'skillopt-sleep' = 'SkillOpt-Sleep runtime for recurring-task mining and gated skill evolution (optional)'
     'ee'           = 'Engineering Excellence skill (npx skills add, all detected agents)'
-    'skills'       = 'Upstream agent skills (herdr, grilling, research, typescript-advanced, show-me, ...) via npx skills add'
+    'skills'       = 'Upstream agent skills (herdr, grilling, research, typescript-advanced, show-me, archify, ...) via npx skills add'
     'pi-workflows' = 'pi-extensible-workflows (published release + npm 12 remote sources for pi installs)'
     'herdr'        = 'herdr terminal multiplexer'
     'claude-code'  = 'Anthropic Claude Code CLI'

@@ -45,7 +45,7 @@ const MODULES = [
   { name: "skillopt-sleep", core: false, category: "Memory & review", desc: "SkillOpt-Sleep runtime for recurring-task mining and gated skill evolution (optional)" },
   { name: "go",           core: true,  category: "System", desc: "Go toolchain" },
   { name: "ee",           core: true,  category: "Skills & workflows", desc: "Engineering Excellence skill (npx skills add, all detected agents)" },
-  { name: "skills",       core: true,  category: "Skills & workflows", desc: "Upstream agent skills (herdr, grilling, research, typescript-advanced, show-me, ...) via npx skills add" },
+  { name: "skills",       core: true,  category: "Skills & workflows", desc: "Upstream agent skills (herdr, grilling, research, typescript-advanced, show-me, archify, ...) via npx skills add" },
   { name: "herdr",        core: true,  category: "System", desc: "herdr terminal multiplexer" },
   { name: "claude-code",  core: true,  category: "Agents", desc: "Anthropic Claude Code CLI" },
   { name: "codex",        core: true,  category: "Agents", desc: "OpenAI Codex CLI" },

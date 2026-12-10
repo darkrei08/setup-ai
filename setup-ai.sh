@@ -112,6 +112,7 @@ SKILL_REGISTRY=(
     "mattpocock|skills|mattpocock/skills|triage,grill-me,grilling,wayfinder,domain-modeling,prototype,research|*"
     "pedronauck|skills|https://github.com/pedronauck/skills|typescript-advanced|*"
     "humanlayer|skills|humanlayer/skills|show-me|*"
+    "archify|skills|tt-a1i/archify|archify,archify-pr|*"
     "taste|extras|Leonxlnx/taste-skill|design-taste-frontend|pi"
     "humanizer|extras|blader/humanizer|humanizer|pi"
     "heroui|extras|heroui-inc/heroui|heroui-react|pi"
@@ -855,7 +856,7 @@ module_desc() {
         ai-memory) printf '%s\n' "ai-memory-kit aimem CLI and templates" ;;
         skillopt-sleep) printf '%s\n' "SkillOpt-Sleep runtime for recurring-task mining and gated skill evolution (optional)" ;;
         ee) printf '%s\n' "Engineering Excellence skill (npx skills add, all detected agents)" ;;
-        skills) printf '%s\n' "Upstream agent skills (herdr, grilling, research, typescript-advanced, show-me, ...) via npx skills add" ;;
+        skills) printf '%s\n' "Upstream agent skills (herdr, grilling, research, typescript-advanced, show-me, archify, ...) via npx skills add" ;;
         pi-workflows) printf '%s\n' "pi-extensible-workflows (published release + npm 12 remote sources for pi installs)" ;;
         herdr) printf '%s\n' "herdr terminal multiplexer" ;;
         claude-code) printf '%s\n' "Anthropic Claude Code CLI" ;;
