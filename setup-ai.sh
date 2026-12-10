@@ -3608,6 +3608,21 @@ mod_cliproxyapi() {
                     "CLIPROXYAPI_MODE=remote needs CLIPROXYAPI_BASE_URL (for example http://100.95.65.95:8317)" 1
                 return 1
             fi
+            # Pre-check before the informational paths, so remote, dry-run and missing-file agree.
+            # The parse inside the editor stays authoritative (scheme, credentials, normalization).
+            case "${base_url}" in
+                http://* | https://*) ;;
+                *)
+                    log_event "ERROR" "cliproxyapi" "remote_url_invalid" \
+                        "CLIPROXYAPI_BASE_URL must be an absolute http or https URL" 1
+                    return 1
+                    ;;
+            esac
+            if [[ "${base_url}" == *@* || "${base_url}" == *\?* || "${base_url}" == *\#* ]]; then
+                log_event "ERROR" "cliproxyapi" "remote_url_invalid" \
+                    "CLIPROXYAPI_BASE_URL must not embed credentials, a query or a fragment" 1
+                return 1
+            fi
             if (( DRY_RUN == 1 )); then
                 dry_run_note "cliproxyapi" "set baseUrl=${base_url} in ${client_file}; no Docker and no local stack"
                 return 0
@@ -3621,6 +3636,11 @@ mod_cliproxyapi() {
             fi
             # node is the JSON runtime this installer already uses, and it is a core module
             # installed before this one; grep/sed are not acceptable for a credential-bearing file.
+            if ! command -v node >/dev/null 2>&1; then
+                log_event "ERROR" "cliproxyapi" "node_missing" \
+                    "node is required to update ${client_file} safely; install the node module first" 1
+                return 1
+            fi
             local edit_rc=0
             node - "${client_file}" "${base_url}" <<'NODE' || edit_rc=$?
             'use strict';
@@ -3649,12 +3669,16 @@ mod_cliproxyapi() {
             const text = original.toString('utf8');
 
             let config;
-            try { config = JSON.parse(text); } catch (error) { fail(`is not valid JSON (${error.message})`); }
+            try { config = JSON.parse(text); } catch { fail('is not valid JSON'); }
             if (config === null || typeof config !== 'object' || Array.isArray(config)) fail('must contain a JSON object');
-            const occurrences = (key) => (text.match(new RegExp(`"${key}"\\s*:`, 'g')) || []).length;
+            // Decode every key token as JSON does, so an escaped spelling ("\u0062aseUrl") counts as
+            // the same key. Nested keys are counted too: rejecting is the safe direction for this file.
+            const keyTokens = [...text.matchAll(/"((?:[^"\\]|\\.)*)"\s*:/g)].map((match) => {
+                try { return JSON.parse(`"${match[1]}"`); } catch { return match[1]; }
+            });
             for (const key of ['baseUrl', 'apiKey']) {
                 // JSON.parse silently keeps the last duplicate; a credential file must fail closed instead.
-                if (occurrences(key) > 1) fail(`has duplicate or ambiguous "${key}" properties`);
+                if (keyTokens.filter((token) => token === key).length > 1) fail(`has duplicate or ambiguous "${key}" properties`);
             }
             if (typeof config.apiKey !== 'string' || config.apiKey.trim() === '') fail('needs a non-empty string apiKey');
             if (!Object.hasOwn(config, 'baseUrl')) fail('has no baseUrl property');

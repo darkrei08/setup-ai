@@ -1,7 +1,8 @@
 name: ci
 
-# Every pull request and every push to the integration branches runs the same
-# gate the publish workflow runs before `npm publish` (tests/release-gate.sh).
+# Fast gate on every pull request and integration push, native platform
+# checks on Windows and macOS, and the full container matrix on main only.
+# The publish workflow runs the same release gate before publication.
 on:
   push:
     branches:
@@ -30,3 +31,74 @@ jobs:
       # pwsh is preinstalled on the ubuntu-latest runner image.
       - name: Release gate
         run: bash tests/release-gate.sh
+
+  platform:
+    # Native Windows and macOS evidence for the base packages and the
+    # PowerShell/Bash entrypoints. GitHub-hosted runners are free here
+    # because the repository is public.
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - windows-latest
+          - macos-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+
+      - name: Shell and launcher tests (Git Bash on Windows, system bash on macOS)
+        shell: bash
+        run: |
+          bash -n setup-ai.sh
+          bash tests/version-parity.sh
+          bash tests/gentle-ai-preset-parity.sh
+          npm test
+
+      - name: PowerShell parse and runtime tests
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File tests/powershell-run-summary.ps1
+          pwsh -NoProfile -File tests/powershell-lifecycle.ps1
+
+      - name: Base packages through WinGet
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+            Write-Host '::notice::winget is not available on this runner; WinGet verification NOT RUN'
+            exit 0
+          }
+          foreach ($id in 'BurntSushi.ripgrep.MSVC', 'junegunn.fzf', 'koalaman.shellcheck') {
+            winget install --id $id --exact --silent --accept-source-agreements --accept-package-agreements
+            if ($LASTEXITCODE -ne 0) { throw "winget install $id failed with $LASTEXITCODE" }
+          }
+          $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+          foreach ($cmd in 'rg', 'fzf', 'shellcheck') {
+            $found = Get-Command $cmd -ErrorAction SilentlyContinue
+            if (-not $found) { throw "$cmd is not on PATH after WinGet install" }
+            & $found.Source --version | Select-Object -First 1
+          }
+
+      - name: Base packages through Homebrew
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          brew install ripgrep fzf shellcheck
+          rg --version | sed -n '1p'
+          fzf --version
+          shellcheck --version | sed -n '2p'
+
+  containers:
+    # Full integration matrix: every distribution family the installer claims.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Container matrix
+        run: bash tests/container-matrix.sh

@@ -283,6 +283,21 @@ else
     expect_reject '{"baseUrl": "http://a", "apiKey": "k"}' 'http://10.0.0.5:8317/?x=1' 'a URL with a query'
     expect_reject '[1, 2]' 'http://10.0.0.5:8317' 'a JSON array'
 
+    # An escaped spelling of a key is the same key: the duplicate check must decode it.
+    expect_reject '{"\u0062aseUrl": "http://a", "baseUrl": "http://b", "apiKey": "k"}' 'http://10.0.0.5:8317' 'an escaped duplicate baseUrl'
+
+    # A malformed file that contains a key must not print it in the diagnostic.
+    printf '{"apiKey": "SENTINEL-SECRET-123", ' > "${client}"
+    if leak_out="$(run_remote 'http://10.0.0.5:8317' 2>&1)"; then echo 'FAIL: malformed JSON was accepted' >&2; exit 1; fi
+    [[ "${leak_out}" != *SENTINEL-SECRET-123* ]] || { echo 'FAIL: the apiKey leaked into the diagnostic' >&2; exit 1; }
+
+    # The URL is validated before the informational paths (dry-run, missing file), like PowerShell.
+    DRY_RUN=1
+    if run_remote 'ftp://10.0.0.5:8317'; then DRY_RUN=0; echo 'FAIL: dry-run accepted an ftp URL' >&2; exit 1; fi
+    DRY_RUN=0
+    rm -f "${client}"
+    if run_remote 'ftp://10.0.0.5:8317'; then echo 'FAIL: a missing file accepted an ftp URL' >&2; exit 1; fi
+
     # A read-only file is refused, not replaced through the directory.
     printf '{"baseUrl": "http://a", "apiKey": "k"}\n' > "${client}"
     chmod 400 "${client}"
