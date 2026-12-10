@@ -2946,6 +2946,7 @@ verify_pi_startup() {
     set +m
     (
         watchdog_sleep_pid=""
+        # shellcheck disable=SC2317,SC2329 # only invoked by the trap below
         watchdog_cleanup() {
             # shellcheck disable=SC2317 # runs in the watchdog subshell, not on this path
             if [[ -n "${watchdog_sleep_pid}" ]]; then
