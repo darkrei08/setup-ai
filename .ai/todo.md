@@ -6,8 +6,8 @@
 
 ## Current release state
 
-- GitHub `main` contains the v4.0.0 release line.
-- `setup-ai` v4.0.0 is released and published.
+- GitHub `main` contains the v4.0.15 release line.
+- `setup-ai` v4.0.15 is released and published (the latest npm version).
 - The old dirty branch is a preserved candidate, not the release branch. Do not use it as release state or publish from it.
 - Gentle/Engram integration is pinned globally for agent workflows, but it is not committed source.
 
