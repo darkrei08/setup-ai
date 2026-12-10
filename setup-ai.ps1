@@ -312,9 +312,10 @@ function Write-StepResult {
 # Terminal record for the run, written once from the report block, so a failed run
 # still reports what failed and why.
 function Write-RunSummary {
-    param([string[]]$Selected, [string[]]$Succeeded, [string[]]$FailedModules, [int]$ExitCode)
+    param([string[]]$Selected, [string[]]$Succeeded, [string[]]$FailedModules, [int]$ExitCode, [switch]$DryRun)
 
-    $outcome = if ($ExitCode -eq 0) { 'success' } else { 'failed' }
+    # -DryRun is the same terminal outcome setup-ai.sh writes for a planned run.
+    $outcome = if ($DryRun) { 'dry-run' } elseif ($ExitCode -eq 0) { 'success' } else { 'failed' }
     $level = if ($ExitCode -eq 0) { 'INFO' } else { 'ERROR' }
     if ($script:Interrupted) {
         # The same terminal outcome setup-ai.sh writes when a signal ends the run.
@@ -3753,6 +3754,7 @@ if ($DryRun) {
     }
     Write-Log INFO "bootstrap" "dry_run_completed" "Dry run completed; nothing was installed or written" 0
     Write-Host "DRY RUN: nothing was installed, nothing was written; re-run without -DryRun to apply" -ForegroundColor Magenta
+    Write-RunSummary -Selected $script:SelectedModules -Succeeded $script:SucceededModules -FailedModules $script:FailedModules -ExitCode 0 -DryRun
     if ($DryRunRoot) { Remove-Item -LiteralPath $DryRunRoot -Recurse -Force -ErrorAction SilentlyContinue }
     exit 0
 }
