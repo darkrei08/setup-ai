@@ -11,6 +11,7 @@ const base = {
     integrity,
     tarballIntegrity: integrity,
     gitHead: commit,
+    provenancePredicate: "https://slsa.dev/provenance/v1",
     distTagLatest: "4.1.1"
   }
 };
@@ -20,14 +21,21 @@ assert.equal(classify(base).state, "registry-verified");
 assert.deepEqual(classify(base).warnings, []);
 assert.equal(classify({ ...base, observed: { ...base.observed, distTagLatest: "4.1.0" } }).warnings.length, 1);
 
-// Staged: the publish reported success (or an E409) but nothing is public.
+// Staged: only an explicit staged conflict proves npm staged the version.
 for (const staged of [
-  { ...base, published: true, observed: { version: null } },
   { ...base, failed: true, stagedConflict: true, observed: { version: null } },
   { ...base, stagedConflict: true, observed: { version: null } }
 ]) {
   const result = classify(staged);
   assert.equal(result.state, "awaiting-approval", JSON.stringify(staged));
+  assert.equal(result.ok, false);
+}
+
+// A successful publish that is not yet visible is NOT proof of staging:
+// registry propagation delay looks identical from outside.
+{
+  const result = classify({ ...base, published: true, observed: { version: null } });
+  assert.equal(result.state, "visibility-unverified", JSON.stringify(result));
   assert.equal(result.ok, false);
 }
 
@@ -41,6 +49,9 @@ assert.equal(classify({ ...base, observed: { ...base.observed, integrity: "", ta
 assert.equal(classify({ ...base, observed: { ...base.observed, integrity: null, tarballIntegrity: null } }).state, "failed");
 assert.equal(classify({ ...base, observed: { ...base.observed, gitHead: null } }).state, "failed");
 assert.equal(classify({ ...base, observed: { ...base.observed, gitHead: "b".repeat(40) } }).state, "failed");
+// Integrity agreement without a provenance attestation is not identity.
+assert.equal(classify({ ...base, observed: { ...base.observed, provenancePredicate: null } }).state, "failed");
+assert.equal(classify({ ...base, observed: { ...base.observed, provenancePredicate: "" } }).state, "failed");
 assert.equal(classify({ ...base, observed: { ...base.observed, version: "4.1.0" } }).state, "failed");
 assert.equal(classify({ ...base, expectedVersion: "" }).state, "failed");
 

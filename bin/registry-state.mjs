@@ -17,13 +17,23 @@ export function classify(input) {
   }
 
   if (observed.version === null || observed.version === undefined) {
-    // A successful publish with nothing visible is npm staged publishing: the
-    // version exists for the owner but is not readable by the public registry.
-    if (input.failed === true || input.published === true || input.stagedConflict === true) {
+    // Only an explicit staged conflict (npm's "previously staged version"
+    // error) proves staging. A successful publish whose version is not yet
+    // publicly readable may be staged OR still propagating; an invisible
+    // version alone is not evidence of either.
+    if (input.stagedConflict === true) {
       return {
         state: 'awaiting-approval',
         ok: false,
-        reason: 'the version is not publicly readable; npm staged it and the package owner must approve or reject it',
+        reason: 'npm reported a previously staged version; the package owner must approve or reject it',
+        warnings
+      };
+    }
+    if (input.published === true) {
+      return {
+        state: 'visibility-unverified',
+        ok: false,
+        reason: 'the publish command succeeded but the version is not publicly readable yet; staged publication and registry propagation delay are indistinguishable from here',
         warnings
       };
     }
@@ -46,6 +56,15 @@ export function classify(input) {
   }
   if (observed.gitHead !== expectedCommit) {
     return { state: 'failed', ok: false, reason: `the artifact was published from ${observed.gitHead}, not ${expectedCommit}`, warnings };
+  }
+  // dist.integrity matching the downloaded tarball only proves the registry
+  // serves what it recorded; identity additionally requires the npm
+  // provenance attestation recorded under this version's dist (bound by the
+  // registry to this exact tarball) to carry npm's publish predicate type,
+  // together with the gitHead equality checked above.
+  const NPM_PROVENANCE_PREDICATE = 'https://slsa.dev/provenance/v1';
+  if (observed.provenancePredicate !== NPM_PROVENANCE_PREDICATE) {
+    return { state: 'failed', ok: false, reason: 'the registry reports no npm publish provenance attestation for this version', warnings };
   }
   if (observed.distTagLatest !== expectedVersion) {
     warnings.push(`the "latest" dist-tag still points to ${observed.distTagLatest}`);

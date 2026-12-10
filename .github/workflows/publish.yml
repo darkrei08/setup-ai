@@ -88,7 +88,9 @@ jobs:
             echo "published=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if grep -qE 'E409|Cannot publish over previously staged version' "$log"; then
+          # Only npm's staged-version message proves staging; a bare E409 also
+          # covers publishing over an existing version and other conflicts.
+          if grep -q 'Cannot publish over previously staged version' "$log"; then
             echo "staged=true" >> "$GITHUB_OUTPUT"
             echo "::warning::@darkrei08/setup-ai@${version} is staged on npm; the package owner must approve or reject it with 2FA"
             exit 0
@@ -128,6 +130,7 @@ jobs:
           githead=""
           latest=""
           tarball_integrity=""
+          provenance_predicate=""
           # A failed read is an error, not missing metadata: an absent field
           # (gitHead) exits 0 with empty output, a broken read exits non-zero.
           read_field() {
@@ -144,6 +147,10 @@ jobs:
             integrity="$(read_field "@darkrei08/setup-ai@${version}" dist.integrity)"
             tarball="$(read_field "@darkrei08/setup-ai@${version}" dist.tarball)"
             githead="$(read_field "@darkrei08/setup-ai@${version}" gitHead)"
+            # Provenance attestation recorded by npm at publish time. Like
+            # gitHead, an absent field reads as empty (exit 0) while a failed
+            # read is an error; the classifier rejects the empty case.
+            provenance_predicate="$(read_field "@darkrei08/setup-ai@${version}" dist.attestations.provenance.predicateType)"
             latest="$(read_field @darkrei08/setup-ai dist-tags.latest)"
             tarball_file="$(mktemp)"
             if [[ -z "$tarball" ]] || ! curl -fsSL --max-time 60 --connect-timeout 10 --retry 2 "$tarball" -o "$tarball_file"; then
@@ -156,7 +163,7 @@ jobs:
             PUBLISHED="${{ steps.publish.outputs.published || 'false' }}" \
             STAGED="${{ steps.publish.outputs.staged || 'false' }}" \
             OBSERVED_VERSION="$observed_version" INTEGRITY="$integrity" TARBALL_INTEGRITY="$tarball_integrity" \
-            GITHEAD="$githead" LATEST="$latest" \
+            GITHEAD="$githead" LATEST="$latest" PROVENANCE_PREDICATE="$provenance_predicate" \
             node --input-type=module -e '
               import { classify } from "./bin/registry-state.mjs";
               const env = process.env;
@@ -171,6 +178,7 @@ jobs:
                   integrity: env.INTEGRITY || null,
                   tarballIntegrity: env.TARBALL_INTEGRITY || null,
                   gitHead: env.GITHEAD || null,
+                  provenancePredicate: env.PROVENANCE_PREDICATE || null,
                   distTagLatest: env.LATEST || null
                 }
               });
@@ -200,6 +208,10 @@ jobs:
               ;;
             awaiting-approval)
               echo "::warning::@darkrei08/setup-ai@${version} is staged and not public; owner approval is required"
+              exit 0
+              ;;
+            visibility-unverified)
+              echo "::warning::@darkrei08/setup-ai@${version} published but not yet publicly readable; staged vs propagating is indistinguishable, re-dispatch later to re-check"
               exit 0
               ;;
             *)
