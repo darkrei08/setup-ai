@@ -312,9 +312,9 @@ function Write-StepResult {
 # Terminal record for the run, written once from the report block, so a failed run
 # still reports what failed and why.
 function Write-RunSummary {
-    param([string[]]$Selected, [string[]]$Succeeded, [string[]]$FailedModules, [int]$ExitCode)
+    param([string[]]$Selected, [string[]]$Succeeded, [string[]]$FailedModules, [int]$ExitCode, [switch]$DryRun)
 
-    $outcome = if ($ExitCode -eq 0) { 'success' } else { 'failed' }
+    $outcome = if ($DryRun) { 'dry-run' } elseif ($ExitCode -eq 0) { 'success' } else { 'failed' }
     $level = if ($ExitCode -eq 0) { 'INFO' } else { 'ERROR' }
     if ($script:Interrupted) {
         # The same terminal outcome setup-ai.sh writes when a signal ends the run.
@@ -2843,13 +2843,14 @@ function Link-ExtrasSkill {
         if (Test-Path -LiteralPath $target) {
             $item = Get-Item -Force -LiteralPath $target
             if ($item.LinkType) {
+                #NOTE: Resolve-Path keeps a junction's own path on Windows, so compare the target the link stores.
                 try {
-                    $linkTarget = (Resolve-Path -LiteralPath $target -ErrorAction Stop).Path
-                    $canonicalTarget = (Resolve-Path -LiteralPath $canonical -ErrorAction Stop).Path
+                    $linkTarget = @($item.Target) | ForEach-Object { $_.TrimEnd('\') }
+                    $canonicalTarget = (Resolve-Path -LiteralPath $canonical -ErrorAction Stop).Path.TrimEnd('\')
                 } catch {
                     throw "Could not resolve existing skill link ($target)"
                 }
-                if ($linkTarget -ine $canonicalTarget) { throw "Preserving existing conflicting skill link ($target)" }
+                if ($linkTarget -notcontains $canonicalTarget) { throw "Preserving existing conflicting skill link ($target)" }
             } elseif (-not $item.PSIsContainer -or -not (Test-DirectoryContentEqual $canonical $target)) {
                 throw "Preserving existing conflicting skill copy ($target)"
             }
@@ -3601,6 +3602,7 @@ if ($DryRun) {
     }
     Write-Log INFO "bootstrap" "dry_run_completed" "Dry run completed; nothing was installed or written" 0
     Write-Host "DRY RUN: nothing was installed, nothing was written; re-run without -DryRun to apply" -ForegroundColor Magenta
+    Write-RunSummary -Selected $script:SelectedModules -Succeeded $script:SucceededModules -FailedModules $script:FailedModules -ExitCode 0 -DryRun
     if ($DryRunRoot) { Remove-Item -LiteralPath $DryRunRoot -Recurse -Force -ErrorAction SilentlyContinue }
     exit 0
 }
