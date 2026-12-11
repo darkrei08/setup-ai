@@ -152,6 +152,23 @@ HYPERFRAMES_VERSION="0.10.35"
 TYPESCRIPT_EXPRESS_STARTER_VERSION="11.2.0"
 OPEN_CODE_REVIEW_VERSION="1.14.11"
 
+# SEC-03 pins: elevated latest artifacts (Neovim tarball to /opt, Cockpit
+# .deb/.rpm installed via sudo) run at exact versions with SHA-256 verified
+# before any elevated step. Deliberately NOT env-overridable (same reason as
+# SEC-05: an override must never restore a moving ref/tag). Asset digests are
+# the GitHub API `digest` values of the pinned releases; bump in-repo,
+# byte-identical sh/ps1. Neovim is sh-only (ps1 lazyvim uses winget).
+NVIM_REF="v0.13.0"
+NVIM_TARBALL_SHA256="c5729f72f4e1928b5a986237f6b9e0751471724734389c3d6110dab857a805a0"
+NVIM_TARBALL_URL="https://github.com/neovim/neovim/releases/download/${NVIM_REF}/nvim-linux-x86_64.tar.gz"
+COCKPIT_REF="v1.5.10"
+COCKPIT_DEB_SHA256="4323fabf02c5aef48e2e0be1f1f2531bf66b36594560fe2ba43ba38873e325cc"
+COCKPIT_RPM_SHA256="ce65c663004c53453b55bace72c62268166690855fe6fae1c99ad6db53a605d1"
+COCKPIT_APPIMAGE_SHA256="4b1190cf1bce1aa4317c472e1415e398fc4380cabc44b3174a65283bcc915240"
+# ps1-only pin (the .msi path); declared here for byte-identical parity.
+# shellcheck disable=SC2034
+COCKPIT_MSI_SHA256="48ca3d7a7397861829555fe7c0142803f052b2c7cd5e540358a2f6705e7c9e0b"
+
 ENGINEERING_EXCELLENCE_SLUG="${ENGINEERING_EXCELLENCE_SLUG:-darkrei08/Engineering-Excellence}"
 ENGINEERING_EXCELLENCE_SKILL="engineering-excellence"
 
@@ -1793,9 +1810,11 @@ mod_lazyvim() {
         nvim_bin="/opt/nvim-linux-x86_64/bin"
         if [[ ! -x "${nvim_bin}/nvim" ]]; then
             local archive="${TMP_DIR}/nvim-linux-x86_64.tar.gz"
-            run_cmd "lazyvim" curl -fsSL \
-                https://github.com/neovim/neovim/releases/latest/download/nvim-linux-x86_64.tar.gz \
-                -o "${archive}"
+            # SEC-03: pinned URL + SHA-256 + member-list validation, all before
+            # any sudo step; a mismatch or escaping member fails closed.
+            run_cmd "lazyvim" curl -fsSL "${NVIM_TARBALL_URL}" -o "${archive}"
+            verify_installer_sha256 "lazyvim" "${archive}" "${NVIM_TARBALL_SHA256}" || return 1
+            verify_nvim_tar_members "${archive}" || return 1
             run_cmd "lazyvim" sudo rm -rf /opt/nvim-linux-x86_64
             run_cmd "lazyvim" sudo tar -C /opt -xzf "${archive}"
         fi
@@ -3305,6 +3324,36 @@ verify_gentle_ai_installer() {
     verify_installer_sha256 "gentle-ai" "$1" "${GENTLE_AI_INSTALL_SHA256}"
 }
 
+# SEC-03: the Neovim tarball is extracted with sudo into /opt, so its member
+# list must prove it contains only the expected top-level tree before any
+# extraction: no absolute paths, no `..` components, nothing outside
+# <top>/ and no other top-level entry. Fail closed on any violation.
+verify_nvim_tar_members() {
+    local archive="$1" top="nvim-linux-x86_64" member
+    local listing="${TMP_DIR}/nvim-tar-listing.txt"
+    if ! tar -tzf "${archive}" >"${listing}" 2>/dev/null; then
+        log_event "ERROR" "lazyvim" "tar_listing_failed" "Could not list the pinned Neovim tarball members" 1 "path=${archive}"
+        return 1
+    fi
+    while IFS= read -r member; do
+        case "${member}" in
+            "${top}"|"${top}/"*)
+                case "${member}" in
+                    /*|*"/../"*|"../"*|*"/.."|"..")
+                        log_event "ERROR" "lazyvim" "tar_member_escape" "Neovim tarball member escapes the expected tree" 1 "member=${member}"
+                        return 1
+                        ;;
+                esac
+                ;;
+            *)
+                log_event "ERROR" "lazyvim" "tar_member_unexpected" "Neovim tarball member is outside the expected tree" 1 "member=${member}"
+                return 1
+                ;;
+        esac
+    done <"${listing}"
+    return 0
+}
+
 # Resolve a vendor-installed CLI before and after the installer. The vendor uses
 # /usr/local/bin when it can write there, otherwise the home-local directories.
 resolve_gentle_ai_cli() {
@@ -3848,7 +3897,16 @@ mod_cockpit() {
         return
     fi
 
-    # Linux: fetch the latest .deb (apt/dpkg) or .rpm (dnf) from GitHub Releases.
+    # Linux: fetch the pinned .deb (apt/dpkg) or .rpm (dnf/zypper) from the
+    # pinned GitHub Release (SEC-03). The exact expected asset name and its
+    # SHA-256 are pinned above; nothing elevated runs before verification.
+    local cockpit_ver="${COCKPIT_REF#v}"
+    local asset_name="" expected_sha=""
+    case "${PM}" in
+        apt-get) asset_name="Cockpit.Tools_${cockpit_ver}_amd64.deb"; expected_sha="${COCKPIT_DEB_SHA256}" ;;
+        dnf|zypper) asset_name="Cockpit.Tools-${cockpit_ver}-1.x86_64.rpm"; expected_sha="${COCKPIT_RPM_SHA256}" ;;
+        *) asset_name="Cockpit.Tools_${cockpit_ver}_amd64.AppImage"; expected_sha="${COCKPIT_APPIMAGE_SHA256}" ;;
+    esac
     local release_json="${TMP_DIR}/cockpit-release.json"
     local token api_headers
     token="$(github_api_token)"
@@ -3862,12 +3920,12 @@ mod_cockpit() {
                 'Accept: application/vnd.github+json' > "${api_headers}" )
         fi
         run_optional "cockpit" curl -fsSL --header "@${api_headers}" \
-            "https://api.github.com/repos/${COCKPIT_REPO}/releases/latest" -o "${release_json}"
+            "https://api.github.com/repos/${COCKPIT_REPO}/releases/tags/${COCKPIT_REF}" -o "${release_json}"
     else
         log_event "INFO" "cockpit" "github_api_unauthenticated" \
             "No GitHub API token available; trying the unauthenticated release lookup" 0
         run_optional "cockpit" curl -fsSL -H 'Accept: application/vnd.github+json' \
-            "https://api.github.com/repos/${COCKPIT_REPO}/releases/latest" -o "${release_json}"
+            "https://api.github.com/repos/${COCKPIT_REPO}/releases/tags/${COCKPIT_REF}" -o "${release_json}"
     fi
     if [[ ! -s "${release_json}" ]]; then
         if (( DRY_RUN == 1 )); then
@@ -3879,13 +3937,6 @@ mod_cockpit() {
         return
     fi
 
-    local asset_pat=""
-    case "${PM}" in
-        apt-get) asset_pat='amd64[^"]+\.deb|x86_64[^"]+\.deb|_amd64\.deb' ;;
-        dnf|zypper) asset_pat='x86_64[^"]+\.rpm|\.rpm' ;;
-        *) asset_pat='\.AppImage' ;;
-    esac
-
     local asset_candidates url
     if ! asset_candidates="$(grep -oE '"browser_download_url":[[:space:]]*"[^"]+"' "${release_json}")"; then
         log_event "WARN" "cockpit" "asset_parse_failed" "Could not parse cockpit-tools release assets"
@@ -3893,7 +3944,7 @@ mod_cockpit() {
     fi
 
     if ! url="$(printf '%s\n' "${asset_candidates}" \
-        | cut -d '"' -f4 | grep -iE "${asset_pat}" | sed -n '1p')"; then
+        | cut -d '"' -f4 | grep -F "/${asset_name}" | sed -n '1p')"; then
         log_event "WARN" "cockpit" "no_matching_asset" \
             "No matching cockpit-tools asset for ${PM}; download manually from GitHub Releases"
         return 0
@@ -3903,6 +3954,12 @@ mod_cockpit() {
     run_optional "cockpit" curl -fsSL "${url}" -o "${installer}"
     if [[ ! -s "${installer}" ]]; then
         log_event "WARN" "cockpit" "download_unavailable" "Could not download the selected cockpit-tools asset"
+        return 0
+    fi
+    # SEC-03: verify before any elevated install (or the AppImage placement).
+    # Cockpit is optional: a mismatch warns and returns, never aborts the run.
+    if ! verify_installer_sha256 "cockpit" "${installer}" "${expected_sha}"; then
+        log_event "WARN" "cockpit" "checksum_mismatch" "Cockpit asset does not match the pinned SHA-256; skipping install"
         return 0
     fi
 
