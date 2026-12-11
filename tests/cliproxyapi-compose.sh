@@ -335,8 +335,7 @@ else
 
     # The URL is validated before the informational paths (dry-run, missing file), like PowerShell.
     DRY_RUN=1
-    if 
-run_remote 'ftp://10.0.0.5:8317'; then DRY_RUN=0; echo 'FAIL: dry-run accepted an ftp URL' >&2; exit 1; fi
+    if run_remote 'ftp://10.0.0.5:8317'; then DRY_RUN=0; echo 'FAIL: dry-run accepted an ftp URL' >&2; exit 1; fi
     DRY_RUN=0
     rm -f "${client}"
     if run_remote 'ftp://10.0.0.5:8317'; then echo 'FAIL: a missing file accepted an ftp URL' >&2; exit 1; fi
