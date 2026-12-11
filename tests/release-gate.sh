@@ -77,6 +77,9 @@ bash tests/sec05-npm-pins.sh
 step 'SEC-03 artifact pins'
 bash tests/sec03-artifact-pins.sh
 
+step 'SEC-07 token restore'
+bash tests/sec07-token-restore.sh
+
 step 'Dotenv workflows link'
 bash tests/dotenv-workflows-link.sh
 

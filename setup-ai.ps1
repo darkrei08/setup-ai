@@ -2696,9 +2696,11 @@ function Mod-GentleAi {
     # this machine has; without one the call stays unauthenticated and the upstream error
     # is reported as before.
     $ghToken = Get-GitHubToken
+    $hadPrevGithubToken = Test-Path Env:GITHUB_TOKEN
+    $prevGithubToken = if ($hadPrevGithubToken) { $env:GITHUB_TOKEN } else { $null }
+    $hadPrevGhToken = Test-Path Env:GH_TOKEN
+    $prevGhToken = if ($hadPrevGhToken) { $env:GH_TOKEN } else { $null }
     if ($ghToken) {
-        $env:GITHUB_TOKEN = $ghToken
-        $env:GH_TOKEN = $ghToken
         Write-Log INFO "gentle-ai" "github_token_forwarded" "Forwarding a GitHub token to the gentle-ai configurator for its API calls"
     } else {
         Write-Log INFO "gentle-ai" "github_token_absent" "No GitHub token available; the configurator's GitHub API calls stay unauthenticated"
@@ -2738,6 +2740,11 @@ function Mod-GentleAi {
     if (-not (Test-GentleAiProfilePath)) {
         Write-Log ERROR "gentle-ai" "configurator_unsafe_profile" "The gentle-ai configurator cannot run when the user profile path contains a quote, apostrophe, or space" 1 "profile=$env:USERPROFILE"
         throw "gentle-ai install cannot run with a quote, apostrophe, or space in the user profile path: $env:USERPROFILE"
+    }
+    # Assign immediately before the protected region so no later setup step can leak it (SEC-07).
+    if ($ghToken) {
+        $env:GITHUB_TOKEN = $ghToken
+        $env:GH_TOKEN = $ghToken
     }
     try {
         while ($true) {
@@ -2807,6 +2814,11 @@ function Mod-GentleAi {
             }
         }
     } finally {
+        # The credential lives in this process's environment only for the configurator call (SEC-07, parity with bash).
+        if ($ghToken) {
+            if ($hadPrevGithubToken) { $env:GITHUB_TOKEN = $prevGithubToken } else { Remove-Item Env:GITHUB_TOKEN -ErrorAction SilentlyContinue }
+            if ($hadPrevGhToken) { $env:GH_TOKEN = $prevGhToken } else { Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue }
+        }
         if (Test-Path -LiteralPath $configuratorOutput) {
             try {
                 Remove-Item -LiteralPath $configuratorOutput -Force -ErrorAction Stop
