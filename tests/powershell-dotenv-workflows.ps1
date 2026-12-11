@@ -7,7 +7,7 @@ if ($parseErrors.Count -ne 0) { throw "setup-ai.ps1 has parse errors: $($parseEr
 
 $functionNames = @(
     'Add-LineIfMissing', 'Enable-NpmRemoteSources',
-    'Link-DotenvWorkflowExtensions', 'Mod-PiWorkflows'
+    'Link-DotenvWorkflowExtensions', 'Mod-PiWorkflows', 'Verify-PiWorkflowsRetry'
 )
 $functions = @($ast.FindAll({ param($node)
     $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -in $functionNames
@@ -157,7 +157,7 @@ try {
     $dotenvPackage = Join-Path $fixture.DotenvExt 'node_modules/pi-extensible-workflows/package.json'
     Assert-Equal ((Get-Content -Raw -LiteralPath $dotenvPackage | ConvertFrom-Json).version) '7.8.9' 'dotenv package version was not verified'
 
-    Assert-Equal $script:RetryProbeCalls.Count 3 'transient-rename probe did not cover all three roots'
+    Assert-Equal $script:RetryProbeCalls.Count 2 'transient-rename probe did not cover both installed roots (uninstalled npm root must not count)'
     Assert-True (@($script:RetryProbeCalls | Where-Object { $_ -like "*$($fixture.DotenvExt)*" }).Count -gt 0) 'dotenv root was not probed for transient rename retry'
 
     $targetDir = Join-Path $fixture.PiExtDir 'pi-ext-workflows'
