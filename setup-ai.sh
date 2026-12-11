@@ -1245,16 +1245,26 @@ assert_transient_rename_retry() {
         "path=${io_js};context=${context}"
 }
 
-# Prove every installed workflow copy carries the transient-rename retry.
-# A copy counts only when anchored by its exact package.json path; a root
-# without one holds no installed copy here, so it neither proves nor fails
-# the check. Returns 1 when any installed copy lacks io.js or the marker.
+# Prove every installed workflow copy carries the transient-rename retry
+# AND the selected version. A copy counts only when anchored by its exact
+# package.json path; a root without one holds no installed copy here, so it
+# neither proves nor fails the check. Returns 1 when any installed copy
+# lacks io.js, the marker, or the expected version; a version mismatch is
+# reported with root, expected and actual before returning.
 verify_pi_workflows_retry() {
-    local root root_pkg root_io checked=0 proven=0
+    local expected="${1:-}"; shift
+    local root root_pkg root_io actual checked=0 proven=0
     for root in "$@"; do
         root_pkg="${root}/node_modules/pi-extensible-workflows/package.json"
         [[ -f "${root_pkg}" ]] || continue
         checked=$((checked + 1))
+        actual="$(node -e 'console.log(require(process.argv[1]).version ?? "")' "${root_pkg}" 2>/dev/null || true)"
+        if [[ "${actual}" != "${expected}" ]]; then
+            log_event "ERROR" "pi-workflows" "version_mismatch" \
+                "Installed pi-extensible-workflows version mismatch" 1 \
+                "root=${root};expected=${expected};actual=${actual}"
+            return 1
+        fi
         root_io="${root}/node_modules/pi-extensible-workflows/dist/src/io.js"
         if assert_transient_rename_retry "${root_io}" "pi-workflows" "root=${root}"; then
             proven=$((proven + 1))
@@ -2575,7 +2585,7 @@ mod_pi_workflows() {
     #    release ships. Reading the installed files - not the install command - is the
     #    only proof of which builds were loaded; every installed copy must prove it,
     #    because pi may load any of these roots. Uninstalled roots do not count.
-    verify_pi_workflows_retry "${PI_EXTENSIONS_DIR}" "${DOTENV_EXT_DIR}" "${PI_NPM_DIR}"
+    verify_pi_workflows_retry "${PI_WORKFLOW_VERSION}" "${PI_EXTENSIONS_DIR}" "${DOTENV_EXT_DIR}" "${PI_NPM_DIR}"
 }
 
 # --- pi-packages ------------------------------------------------------------
