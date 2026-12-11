@@ -11,6 +11,12 @@ stay identical):
 base node bun [toon] [lea] [graphify] [llmlingua] pi ai-memory [skillopt-sleep] go ee skills herdr claude-code codex antigravity opencode gentle-ai dotenv lazyvim pi-packages pi-workflows [cockpit] [cliproxyapi] [extras]
 ```
 
+The interactive menu's **Gentle AI** preset installs only
+`base,node,pi,pi-workflows,gentle-ai` — the foundation plus the pi-extensible-workflows
+runtime and the gentle-ai configurator. Non-interactive equivalent:
+`--only base,node,pi,pi-workflows,gentle-ai`. Every other module stays opt-in
+via Custom, `--all`, or an explicit `--only`.
+
 ## base
 
 System packages (build tools, `git`, `gh`, `python`, `neovim`, `jq`,
