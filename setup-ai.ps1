@@ -996,12 +996,14 @@ function Assert-TransientRenameRetry {
     return $true
 }
 
-# Prove every installed workflow copy carries the transient-rename retry.
-# A copy counts only when anchored by its exact package.json path; a root
-# without one holds no installed copy here, so it neither proves nor fails
-# the check. Throws when any installed copy lacks io.js or the marker.
+# Prove every installed workflow copy carries the transient-rename retry
+# AND the selected version. A copy counts only when anchored by its exact
+# package.json path; a root without one holds no installed copy here, so it
+# neither proves nor fails the check. Throws when any installed copy lacks
+# io.js, the marker, or the expected version; a version mismatch is
+# reported with root, expected and actual before throwing.
 function Verify-PiWorkflowsRetry {
-    param([string[]]$Roots)
+    param([string]$ExpectedVersion, [string[]]$Roots)
 
     $checked = 0
     $proven = 0
@@ -1009,6 +1011,12 @@ function Verify-PiWorkflowsRetry {
         $rootPkg = Join-Path $root "node_modules\pi-extensible-workflows\package.json"
         if (-not (Test-Path -LiteralPath $rootPkg -PathType Leaf)) { continue }
         $checked++
+        $actual = ''
+        try { $actual = [string]((Get-Content -Raw -LiteralPath $rootPkg | ConvertFrom-Json).version) } catch { $actual = '' }
+        if ($actual -cne $ExpectedVersion) {
+            Write-Log ERROR "pi-workflows" "version_mismatch" "Installed pi-extensible-workflows version mismatch" 1 "root=$root;expected=$ExpectedVersion;actual=$actual"
+            throw "Installed pi-extensible-workflows version mismatch (root=$root expected=$ExpectedVersion actual=$actual)"
+        }
         $rootIo = Join-Path $root "node_modules\pi-extensible-workflows\dist\src\io.js"
         if (Assert-TransientRenameRetry -IoJs $rootIo -Phase "pi-workflows" -Context "root=$root") { $proven++ }
     }
@@ -1023,9 +1031,13 @@ function Verify-PiWorkflowsRetry {
 # as the workflow package the pi-workflows module owns. Identity comparisons
 # for the readback check live in Get-PiPackageIdentity. An npm spec keeps its
 # scope (the scope is part of the identity: @other/pi-extensible-workflows is
-# not pi-extensible-workflows); git and local sources keep only the basename,
-# so any source form of the owned package is still recognised. A bare
-# @scope/name has no npm: prefix, so it stays a local path, as Get-PiPackageIdentity
+# not pi-extensible-workflows) and its bare form, so only the npm form of the
+# owned package collides with the owned id. Git and local sources keep their
+# full normalized identity (prefix + source with ref and .git stripped, git
+# lowercased, leading ~ expanded, trailing slashes stripped), matching
+# Get-PiPackageIdentity, so an unrelated source that merely shares the
+# basename is never mistaken for the owned package (#188). A bare @scope/name
+# has no npm: prefix, so it stays a local path, as Get-PiPackageIdentity
 # treats it.
 function Get-PiPackageId {
     param([string]$Spec)
@@ -1033,12 +1045,16 @@ function Get-PiPackageId {
     # Windows counterpart of a POSIX path: a local source recorded by pi may use
     # backslashes on either side, so the id must not depend on the separator.
     $spec = $spec.Replace('\', '/')
-    $isNpm = $false
+    $kind = 'local'
     if ($spec.StartsWith('npm:', [StringComparison]::Ordinal)) {
-        $isNpm = $true
+        $kind = 'npm'
         $spec = $spec.Substring(4)
     } elseif ($spec.StartsWith('git:', [StringComparison]::Ordinal)) {
+        $kind = 'git'
         $spec = $spec.Substring(4)
+    } elseif ($spec.StartsWith('github:', [StringComparison]::Ordinal)) {
+        $kind = 'git'
+        $spec = $spec.Substring(7)
     }
     $hash = $spec.IndexOf('#')
     if ($hash -ge 0) { $spec = $spec.Substring(0, $hash) }
@@ -1046,10 +1062,15 @@ function Get-PiPackageId {
     # Strip a trailing @ref/@version, but keep a leading @scope.
     $at = $spec.LastIndexOf('@')
     if ($at -gt 0 -and $spec[$at - 1] -ne '/') { $spec = $spec.Substring(0, $at) }
-    if ($isNpm) { return $spec }
-    $slash = $spec.LastIndexOf('/')
-    if ($slash -ge 0) { $spec = $spec.Substring($slash + 1) }
-    return $spec
+    while ($spec.Length -gt 1 -and $spec.EndsWith('/', [StringComparison]::Ordinal)) { $spec = $spec.Substring(0, $spec.Length - 1) }
+    if ($kind -eq 'npm') { return $spec }
+    if ($kind -eq 'git') { return 'git:' + $spec.ToLowerInvariant() }
+    if ($spec -eq '~') {
+        $spec = $HOME.Replace('\', '/')
+    } elseif ($spec.StartsWith('~/', [StringComparison]::Ordinal)) {
+        $spec = $HOME.Replace('\', '/') + $spec.Substring(1)
+    }
+    return 'local:' + $spec
 }
 
 # Prove pi recorded a package by reading back pi's own registry, not by trusting
@@ -1960,7 +1981,7 @@ function Mod-PiWorkflows {
     # files - not the install command - is the only proof of which builds were loaded; every
     # installed copy must prove it, because pi may load any of these roots. Uninstalled roots
     # do not count.
-    $null = Verify-PiWorkflowsRetry -Roots @($PiExtDir, $dotenvExtDir, $PiNpmDir)
+    $null = Verify-PiWorkflowsRetry -ExpectedVersion $ver -Roots @($PiExtDir, $dotenvExtDir, $PiNpmDir)
 }
 
 # --- pi-packages ------------------------------------------------------------

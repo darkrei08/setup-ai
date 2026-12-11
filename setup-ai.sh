@@ -1245,16 +1245,26 @@ assert_transient_rename_retry() {
         "path=${io_js};context=${context}"
 }
 
-# Prove every installed workflow copy carries the transient-rename retry.
-# A copy counts only when anchored by its exact package.json path; a root
-# without one holds no installed copy here, so it neither proves nor fails
-# the check. Returns 1 when any installed copy lacks io.js or the marker.
+# Prove every installed workflow copy carries the transient-rename retry
+# AND the selected version. A copy counts only when anchored by its exact
+# package.json path; a root without one holds no installed copy here, so it
+# neither proves nor fails the check. Returns 1 when any installed copy
+# lacks io.js, the marker, or the expected version; a version mismatch is
+# reported with root, expected and actual before returning.
 verify_pi_workflows_retry() {
-    local root root_pkg root_io checked=0 proven=0
+    local expected="${1:-}"; shift
+    local root root_pkg root_io actual checked=0 proven=0
     for root in "$@"; do
         root_pkg="${root}/node_modules/pi-extensible-workflows/package.json"
         [[ -f "${root_pkg}" ]] || continue
         checked=$((checked + 1))
+        actual="$(node -e 'console.log(require(process.argv[1]).version ?? "")' "${root_pkg}" 2>/dev/null || true)"
+        if [[ "${actual}" != "${expected}" ]]; then
+            log_event "ERROR" "pi-workflows" "version_mismatch" \
+                "Installed pi-extensible-workflows version mismatch" 1 \
+                "root=${root};expected=${expected};actual=${actual}"
+            return 1
+        fi
         root_io="${root}/node_modules/pi-extensible-workflows/dist/src/io.js"
         if assert_transient_rename_retry "${root_io}" "pi-workflows" "root=${root}"; then
             proven=$((proven + 1))
@@ -1273,15 +1283,19 @@ verify_pi_workflows_retry() {
 # as the workflow package the pi-workflows module owns. Identity comparisons
 # for the readback check live in the Node/PowerShell helper. An npm spec keeps
 # its scope (the scope is part of the identity: @other/pi-extensible-workflows
-# is not pi-extensible-workflows); git and local sources keep only the basename,
-# so any source form of the owned package is still recognised. A bare
-# @scope/name has no npm: prefix, so it stays a local path, as the identity
-# helper treats it.
+# is not pi-extensible-workflows) and its bare form, so only the npm form of
+# the owned package collides with the owned id. Git and local sources keep
+# their full normalized identity (prefix + source with ref and .git stripped,
+# git lowercased, leading ~ expanded, trailing slashes stripped), matching
+# the identity helper, so an unrelated source that merely shares the
+# basename is never mistaken for the owned package (#188). A bare @scope/name
+# has no npm: prefix, so it stays a local path, as the identity helper treats it.
 pi_package_id() {
-    local spec="$1" is_npm=0
+    local spec="$1" kind="local"
     case "${spec}" in
-        npm:*) is_npm=1; spec="${spec#npm:}" ;;
-        git:*) spec="${spec#git:}" ;;
+        npm:*) kind="npm"; spec="${spec#npm:}" ;;
+        git:*) kind="git"; spec="${spec#git:}" ;;
+        github:*) kind="git"; spec="${spec#github:}" ;;
     esac
     spec="${spec%%#*}"
     spec="${spec%.git}"
@@ -1289,11 +1303,24 @@ pi_package_id() {
     if [[ "${spec}" == *@* && "${spec%@*}" == *[!/] ]]; then
         spec="${spec%@*}"
     fi
-    if (( is_npm == 1 )); then
-        printf '%s' "${spec}"
-    else
-        printf '%s' "${spec##*/}"
-    fi
+    while [[ "${spec}" == */ && "${#spec}" -gt 1 ]]; do
+        spec="${spec%/}"
+    done
+    case "${kind}" in
+        npm) printf '%s' "${spec}" ;;
+        git)
+            spec="$(printf '%s' "${spec}" | tr '[:upper:]' '[:lower:]')"
+            printf 'git:%s' "${spec}"
+            ;;
+        *)
+            # shellcheck disable=SC2088 # literal ~/ prefix, expanded manually below
+            case "${spec}" in
+                "~") spec="${HOME}" ;;
+                "~/"*) spec="${HOME}${spec:1}" ;;
+            esac
+            printf 'local:%s' "${spec}"
+            ;;
+    esac
 }
 
 # Node helper for Pi package identity and ownership receipts (issue #103). Modes:
@@ -1760,12 +1787,19 @@ mod_node() {
     # It is only needed by nvm's own shims, so drop it for this process.
     unset npm_config_prefix NPM_CONFIG_PREFIX 2>/dev/null || log_event "WARN" "node" "unset_prefix_failed" "Could not unset npm prefix vars" 0
 
-    # The one deliberate dry-run exception: sourcing nvm's bootstrap is not a mutation
-    # and keeps the runtime on PATH for version probes; no nvm command runs because they
-    # all go through guarded run_cmd.
-    # shellcheck disable=SC1090
-    # shellcheck disable=SC1091 # nvm.sh exists only after nvm is installed at runtime
-    source "${NVM_DIR}/nvm.sh"
+    # Sourcing nvm's bootstrap is not a mutation and keeps the runtime on PATH
+    # for version probes; no nvm command runs because they all go through
+    # guarded run_cmd. On a fresh machine the installer above is only planned
+    # in dry-run mode, so nvm.sh does not exist yet: note it and keep planning
+    # instead of aborting the subshell. Outside dry-run a still-missing
+    # nvm.sh remains a hard failure, as before.
+    if [[ ! -s "${NVM_DIR}/nvm.sh" && "${DRY_RUN:-0}" == "1" ]]; then
+        dry_run_note "node" "source ${NVM_DIR}/nvm.sh (after the planned nvm install)"
+    else
+        # shellcheck disable=SC1090
+        # shellcheck disable=SC1091 # nvm.sh exists only after nvm is installed at runtime
+        source "${NVM_DIR}/nvm.sh"
+    fi
 
     run_cmd "node" nvm install 22
     run_cmd "node" nvm alias default 22
@@ -2551,7 +2585,7 @@ mod_pi_workflows() {
     #    release ships. Reading the installed files - not the install command - is the
     #    only proof of which builds were loaded; every installed copy must prove it,
     #    because pi may load any of these roots. Uninstalled roots do not count.
-    verify_pi_workflows_retry "${PI_EXTENSIONS_DIR}" "${DOTENV_EXT_DIR}" "${PI_NPM_DIR}"
+    verify_pi_workflows_retry "${PI_WORKFLOW_VERSION}" "${PI_EXTENSIONS_DIR}" "${DOTENV_EXT_DIR}" "${PI_NPM_DIR}"
 }
 
 # --- pi-packages ------------------------------------------------------------

@@ -228,7 +228,11 @@ rm -rf "${CLIPROXYAPI_DIR}"; mkdir -p "${CLIPROXYAPI_DIR}"
 : > "${DOCKER_CALLS}"; : > "${HUMAN_LOG}"
 CLIPROXYAPI_MODE=disabled mod_cliproxyapi || { echo 'FAIL: disabled mode failed' >&2; exit 1; }
 grep -q 'module_disabled' "${HUMAN_LOG}" || { echo 'FAIL: disabled mode was not logged' >&2; exit 1; }
-seeded="$(find "${CLIPROXYAPI_DIR}" -mindepth 1 -maxdepth 1 -print -quit)" || { echo 'FAIL: could not list the stack directory' >&2; exit 1; }
+# Glob instead of find: minimal container images (opensuse/leap) may not ship findutils (#193).
+seeded=""
+for entry in "${CLIPROXYAPI_DIR}"/* "${CLIPROXYAPI_DIR}"/.[!.]* "${CLIPROXYAPI_DIR}"/..?*; do
+    if [[ -e "${entry}" || -L "${entry}" ]]; then seeded="${entry}"; break; fi
+done
 [[ -z "${seeded}" ]] || { echo 'FAIL: disabled mode seeded files' >&2; exit 1; }
 [[ ! -s "${DOCKER_CALLS}" ]] || { echo 'FAIL: disabled mode invoked Docker' >&2; exit 1; }
 
@@ -256,9 +260,10 @@ else
     run_remote() { CLIPROXYAPI_MODE=remote CLIPROXYAPI_BASE_URL="$1" mod_cliproxyapi; }
     file_mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
     no_temp() {
-        local leftovers status=0
-        leftovers="$(find "$(dirname "$1")" -maxdepth 1 -name '.*.tmp' -print -quit)" || status=$?
-        [[ "$status" -eq 0 ]] || { echo "FAIL: could not search for temporary files next to $1" >&2; exit 1; }
+        local leftovers="" candidate
+        for candidate in "$(dirname "$1")"/.*.tmp; do
+            if [[ -e "${candidate}" || -L "${candidate}" ]]; then leftovers="${candidate}"; break; fi
+        done
         [[ -z "${leftovers}" ]] || { echo "FAIL: temporary file left next to $1" >&2; exit 1; }
     }
     assert_mode() { # file, mode: NTFS does not keep Unix modes, so only assert them on Unix

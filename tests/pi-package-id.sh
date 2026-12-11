@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# Regression test for issue #177: pi_package_id must keep the npm scope, so
-# @other/pi-extensible-workflows is not mistaken for the pi-workflows module's
-# pi-extensible-workflows. Unscoped, git and local sources keep the basename
-# id callers already expect. Mirror: tests/powershell-pi-package-id.ps1.
+# Regression tests for issues #177 and #188: pi_package_id must keep the npm
+# scope, so @other/pi-extensible-workflows is not mistaken for the
+# pi-workflows module's pi-extensible-workflows; and git/local sources keep
+# their full normalized identity, so an unrelated source that merely shares
+# the basename is not skipped as the owned package. Only the npm form of
+# pi-extensible-workflows maps to the owned id. Mirror:
+# tests/powershell-pi-package-id.ps1.
 set -Eeuo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -57,23 +60,27 @@ expect "npm:plain@version" "plain"
 expect "npm:@other/pi-extensible-workflows" "@other/pi-extensible-workflows"
 expect "npm:@other/pi-extensible-workflows@1.2.3" "@other/pi-extensible-workflows"
 expect "npm:@scope/name@version" "@scope/name"
-# A bare @scope/name has no npm: prefix, so it stays a local path (basename),
+# A bare @scope/name has no npm: prefix, so it stays a local path,
 # exactly as the identity helper in pi_package_node treats it.
-expect "@scope/name@version" "name"
+expect "@scope/name@version" "local:@scope/name"
 
 # Same basename under different scopes never collides, nor with the unscoped name.
 expect_not "npm:@other/pi-extensible-workflows" "${INTENDED}"
 expect_not "npm:@a/pkg" "npm:@b/pkg"
 expect_not "npm:@a/pkg" "npm:pkg"
 
-# Remote and local sources keep the basename id existing callers expect:
-# no id is invented for them, and any source form of the owned package (a git
-# repo or local checkout named pi-extensible-workflows) is still recognised.
-expect "git:github.com/owner/repo@feat/branch" "repo"
-expect "git:github.com/owner/pi-extensible-workflows@main" "pi-extensible-workflows"
-expect "git:https://github.com/owner/repo.git#v1" "repo"
-expect "github:owner/repo" "repo"
-expect "/home/u/git/pi-extensible-workflows" "pi-extensible-workflows"
-expect "~/git/personale/pi-cockpit-tools-sync" "pi-cockpit-tools-sync"
+# Git and local sources keep their full normalized identity (the same
+# normalization the identity helper uses), so they never collide with the
+# owned npm id merely by sharing the basename (#188).
+expect "git:github.com/owner/repo@feat/branch" "git:github.com/owner/repo"
+expect "git:github.com/owner/pi-extensible-workflows@main" "git:github.com/owner/pi-extensible-workflows"
+expect "git:https://github.com/owner/repo.git#v1" "git:https://github.com/owner/repo"
+expect "github:owner/repo" "git:owner/repo"
+expect "/home/u/git/pi-extensible-workflows" "local:/home/u/git/pi-extensible-workflows"
+expect "/home/u/git/pi-extensible-workflows/" "local:/home/u/git/pi-extensible-workflows"
+expect "~/git/personale/pi-cockpit-tools-sync" "local:${HOME}/git/personale/pi-cockpit-tools-sync"
+expect_not "/home/dev/work/pi-extensible-workflows" "${INTENDED}"
+expect_not "git:github.com/someone-else/pi-extensible-workflows" "${INTENDED}"
+expect_not "git:github.com/darkrei08/pi-extensible-workflows" "${INTENDED}"
 
 printf 'PASS: pi-package-id passed all checks\n'
