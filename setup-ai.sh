@@ -1273,15 +1273,19 @@ verify_pi_workflows_retry() {
 # as the workflow package the pi-workflows module owns. Identity comparisons
 # for the readback check live in the Node/PowerShell helper. An npm spec keeps
 # its scope (the scope is part of the identity: @other/pi-extensible-workflows
-# is not pi-extensible-workflows); git and local sources keep only the basename,
-# so any source form of the owned package is still recognised. A bare
-# @scope/name has no npm: prefix, so it stays a local path, as the identity
-# helper treats it.
+# is not pi-extensible-workflows) and its bare form, so only the npm form of
+# the owned package collides with the owned id. Git and local sources keep
+# their full normalized identity (prefix + source with ref and .git stripped,
+# git lowercased, leading ~ expanded, trailing slashes stripped), matching
+# the identity helper, so an unrelated source that merely shares the
+# basename is never mistaken for the owned package (#188). A bare @scope/name
+# has no npm: prefix, so it stays a local path, as the identity helper treats it.
 pi_package_id() {
-    local spec="$1" is_npm=0
+    local spec="$1" kind="local"
     case "${spec}" in
-        npm:*) is_npm=1; spec="${spec#npm:}" ;;
-        git:*) spec="${spec#git:}" ;;
+        npm:*) kind="npm"; spec="${spec#npm:}" ;;
+        git:*) kind="git"; spec="${spec#git:}" ;;
+        github:*) kind="git"; spec="${spec#github:}" ;;
     esac
     spec="${spec%%#*}"
     spec="${spec%.git}"
@@ -1289,11 +1293,24 @@ pi_package_id() {
     if [[ "${spec}" == *@* && "${spec%@*}" == *[!/] ]]; then
         spec="${spec%@*}"
     fi
-    if (( is_npm == 1 )); then
-        printf '%s' "${spec}"
-    else
-        printf '%s' "${spec##*/}"
-    fi
+    while [[ "${spec}" == */ && "${#spec}" -gt 1 ]]; do
+        spec="${spec%/}"
+    done
+    case "${kind}" in
+        npm) printf '%s' "${spec}" ;;
+        git)
+            spec="$(printf '%s' "${spec}" | tr '[:upper:]' '[:lower:]')"
+            printf 'git:%s' "${spec}"
+            ;;
+        *)
+            # shellcheck disable=SC2088 # literal ~/ prefix, expanded manually below
+            case "${spec}" in
+                "~") spec="${HOME}" ;;
+                "~/"*) spec="${HOME}${spec:1}" ;;
+            esac
+            printf 'local:%s' "${spec}"
+            ;;
+    esac
 }
 
 # Node helper for Pi package identity and ownership receipts (issue #103). Modes:
