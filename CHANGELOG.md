@@ -7,10 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- 2026-12-10/11: native CI verification on `windows-latest` and `macos-latest` (#173), staged diff-only GGA review (`gga run --diff-only`, #174), Archify documentation in the README, fixes from #175-#178, documentation updates from #181-#185, and Gentle AI preset parity hardening (#192).
+
 ### Fixed
 
 - CLIProxyAPI Compose ownership check no longer refuses the stack's own project on macOS when Docker reports the directory with duplicate slashes; normalization is spelling-only (no symlink resolution) and mirrored in PowerShell.
 - `".github/workflows/publish.yml"` distinguishes a staged npm publication (`awaiting-approval`, owner 2FA) from a published-but-not-yet-visible version (`visibility-unverified`) and from other registry conflicts; the classifier is sourced from the default branch so recovery dispatches work for older tags, and `registry-verified` requires the npm provenance attestation in addition to integrity and `gitHead`.
+
+### Documentation
+
+- 2026-12-11: v4.1.1 is published to npm as `latest` (public, dist-tags verified 2026-12-11). Status-file hygiene (#157): finished `odd/tasks/` files moved to `odd/archive/` with `Status`/`Updated`/`Evidence`/`Owner` headers, superseded files record `Superseded-by`, and `.ai/CONTEXT.md`/`.ai/todo.md` were reconciled to `main` `8ebd81d` / `dev` `78c0a78`.
 
 ## [4.1.1] - 2026-12-10
 

@@ -1,5 +1,9 @@
 # Change & refactor log
 
+## 2026-12-11 — Docs/status hygiene (#157) and 4.1.1 publication state
+
+npm `latest` is 4.1.1 and public (dist-tags verified 2026-12-11); `main` is `8ebd81d`, `dev` is `78c0a78` including #173/#174, merges #181-#185, and #192. Finished `odd/tasks/` files moved to `odd/archive/` with status headers; `port-forwarding-test-hosts.md` stays open as blocked (D3 transferred to #194, native CI on `windows-latest`/`macos-latest` exists since #173). Registry-install certification of v4.1.1 remains NOT recorded. See `CHANGELOG.md` [Unreleased].
+
 ## 2026-12-07 — Windows live verification and the defects it exposed
 
 Ran the candidate on a Windows 11 VM with a clean local profile instead of a dry run.
@@ -65,7 +69,7 @@ marks, which is the accepted tradeoff for matching gentle-ai's shell. Colors are
 
 ## 2026-10-05 — Release alignment
 
-GitHub `main` contains the v4.0.0 release line, and `setup-ai` v4.0.0 is released and published. The old dirty branch remains a preserved candidate and is not the release branch. Native Windows/macOS runtime verification is still unavailable. Gentle/Engram integration is pinned globally for agent workflows, but is not committed source.
+Superseded-by: 2026-12-11 entry above (current state). Historical text: GitHub `main` contains the v4.0.0 release line, and `setup-ai` v4.0.0 is released and published. The old dirty branch remains a preserved candidate and is not the release branch. Native Windows/macOS runtime verification is still unavailable. Gentle/Engram integration is pinned globally for agent workflows, but is not committed source.
 
 ## 2026-10-04 — Historical issue #105 review
 

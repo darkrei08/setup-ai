@@ -1,6 +1,11 @@
 # Port forwarding so tests can run on the machine that launches or receives commands
 
-Status: study complete, one decision open. No code changed in any repository.
+Status: blocked
+Updated: 2026-12-11
+Evidence: no ssh/forward code in repo; D3 transferred to issue #194
+Owner: maintainer
+
+Study complete, one decision open. No code changed in any repository.
 
 ## Destination
 
@@ -11,8 +16,9 @@ private hostnames in any repository.
 
 ## Why this exists (proven constraints)
 
-- Native Windows verification is a standing gap in this repository (`.ai/todo.md`,
-  `docs/releasing.md`; every release PR says "Windows verification pending").
+- Native CI verification runs on `windows-latest` and `macos-latest` since #173.
+  This file tracks only the separate question of reaching a real Windows host
+  over SSH/port forwarding, which CI does not cover.
 - A local Windows container is **not** available here: `dockur/windows` requires
   `/dev/kvm` and at least 32 GB free (64 GB default disk); this host exposes no KVM
   (Proxmox guest, nested virtualization off) and has 25 GB free.
@@ -106,14 +112,14 @@ side must resolve to the intended configuration before any test run.
 - D2 (answered): a reverse tunnel is needed only for the loopback-only services
   (9222 CDP, 3000, 8190). The gateway on 8317 and 8080 are already reachable over the
   tailnet and need no forwarding.
-- D3 (open, human): does the Windows box run the tests against its own installed tools,
+- D3 (transferred to issue #194): does the Windows box run the tests against its own installed tools,
   or must it also reach this Linux host's models/CLIProxyAPI? If yes, add the two
   `RemoteForward` lines for 9222 and 8190 only.
 
 ## Not yet specified
 
 - Whether setup-ai should ship a `--windows-remote <alias>` launcher flag. Deferred
-  until D1/D2 are answered: it would add a transport concern to an installer that is
+  until D3 (issue #194) is answered: it would add a transport concern to an installer that is
   deliberately dependency-free and OS-agnostic.
 
 ## Out of scope

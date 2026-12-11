@@ -1,6 +1,11 @@
+Status: done
+Updated: 2026-12-11
+Evidence: PR #94 merged c900273; #93 closed
+Owner: maintainer
+
 # Install all requested agents and LazyVim
 
-- **Status:** ready for integration
+- **Status (historical, at time of writing):** ready for integration — superseded by the `Status: done` header above (file archived 2026-12-11)
 - **Issue:** #93 (https://github.com/darkrei08/setup-ai/issues/93)
 - **Branch:** `fix/install-all-agents`
 - **Goal:** Make setup-ai install the requested agent CLIs (pi, Claude Code, Codex, Antigravity, OpenCode, herdr) and bootstrap LazyVim from the official starter without breaking Bash/PowerShell/Node parity.
