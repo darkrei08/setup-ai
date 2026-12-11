@@ -42,6 +42,10 @@ printf '# user edit\n' >> "${unit}"
 uninstall_remove_legacy_rotator_unit tuxevil-rotator.service >/dev/null
 [[ -f "${unit}" ]] || { echo 'FAIL: modified unit was removed' >&2; exit 1; }
 
+# The exact unit names a bin that existed when it was written; recreate it so
+# the physical-parent check in uninstall_path_in_home can resolve its parent.
+mkdir -p "$(dirname -- "${bin}")"
+: > "${bin}"
 cat > "${unit}" <<UNIT
 [Unit]
 Description=tuxevil-rotator multi-account Gemini/Antigravity gateway
@@ -58,6 +62,27 @@ WantedBy=default.target
 UNIT
 uninstall_remove_legacy_rotator_unit tuxevil-rotator.service >/dev/null
 [[ ! -e "${unit}" ]] || { echo 'FAIL: exact setup-ai unit was not removed' >&2; exit 1; }
+
+# In a full --purge uninstall the bin tree (~/.nvm) is removed before this
+# unit is checked, so the exact unit must still be removed when the bin's
+# parent directory is already gone.
+rm -rf -- "${HOME}/.nvm"
+cat > "${unit}" <<UNIT
+[Unit]
+Description=tuxevil-rotator multi-account Gemini/Antigravity gateway
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+ExecStart="${bin}" start
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+UNIT
+uninstall_remove_legacy_rotator_unit tuxevil-rotator.service >/dev/null
+[[ ! -e "${unit}" ]] || { echo 'FAIL: exact unit with already-removed bin tree was not removed' >&2; exit 1; }
 
 if grep -Fq 'npm-global|legacy-rotator|tuxevil-rotator' "${ROOT}/setup-ai.sh" ||
     grep -Fq 'path|legacy-rotator|' "${ROOT}/setup-ai.sh"; then

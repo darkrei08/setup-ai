@@ -4292,11 +4292,48 @@ quality_gates() {
 # ==============================================================================
 
 uninstall_path_in_home() {
-    local path="$1"
-    if [[ "${HOME}" == "/" ]]; then
-        [[ "${path}" == /* ]]
+    local path="$1" home="${HOME:-}" physical_home physical_parent base cursor seg next tail=""
+    [[ -n "${path}" && -n "${home}" && -d "${home}" ]] || return 1
+    physical_home="$(cd -P -- "${home}" && pwd -P)" || return 1
+    while [[ "${path}" == *"/" && "${path}" != "/" ]]; do path="${path%/}"; done
+    # Refuse HOME itself (for HOME=/ the parent check below would not catch it).
+    [[ "${path}" != "${physical_home}" ]] || return 1
+    base="${path##*/}"
+    # A final "." or ".." can name HOME or its parent; refuse those outright.
+    [[ "${base}" != "." && "${base}" != ".." ]] || return 1
+    # Resolve the parent physically: a symlinked segment beneath HOME must not
+    # let rm -rf reach outside it. A symlink that resolves back inside HOME is
+    # allowed, because physical containment is the safety property. A parent
+    # that no longer exists (an earlier catalog entry already removed it)
+    # resolves from its nearest existing ancestor, with the missing tail
+    # normalized segment by segment, so a tail escaping HOME is still refused.
+    # NOTE: a validation-to-delete race remains (components can be swapped for
+    # a symlink before rm -rf); accepted for a user-local uninstall.
+    cursor="$(dirname -- "${path}")" || return 1
+    while [[ ! -d "${cursor}" && ! -L "${cursor}" ]]; do
+        tail="${cursor##*/}
+${tail}"
+        next="$(dirname -- "${cursor}")" || return 1
+        [[ "${next}" != "${cursor}" ]] || return 1
+        cursor="${next}"
+    done
+    physical_parent="$(cd -P -- "${cursor}" 2>/dev/null && pwd -P)" || return 1
+    if [[ -n "${tail}" ]]; then
+        while IFS= read -r seg; do
+            [[ -n "${seg}" && "${seg}" != "." ]] || continue
+            if [[ "${seg}" == ".." ]]; then
+                physical_parent="${physical_parent%/*}"
+                [[ -n "${physical_parent}" ]] || physical_parent="/"
+            else
+                physical_parent="${physical_parent}/${seg}"
+            fi
+        done <<< "${tail}"
+    fi
+    [[ "${physical_parent}/${base}" != "${physical_home}" ]] || return 1
+    if [[ "${physical_home}" == "/" ]]; then
+        [[ "${physical_parent}" == /* ]]
     else
-        [[ "${path}" == "${HOME}" || "${path}" == "${HOME}/"* ]]
+        [[ "${physical_parent}" == "${physical_home}" || "${physical_parent}" == "${physical_home}/"* ]]
     fi
 }
 

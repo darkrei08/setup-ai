@@ -46,6 +46,10 @@ bash tests/jsonl-schema.sh
 step 'Dry-run guards'
 bash tests/dry-run-guards.sh
 
+step 'Uninstall path safety (physical parent)'
+bash tests/uninstall-path-in-home.sh
+bash tests/legacy-rotator-uninstall.sh
+
 step 'Agent install parity'
 bash tests/agent-install-parity.sh
 
@@ -62,6 +66,7 @@ step 'PowerShell parse and runtime suites'
 pwsh -NoProfile -Command '$null = [ScriptBlock]::Create((Get-Content -Raw setup-ai.ps1))'
 pwsh -NoProfile -File tests/powershell-run-summary.ps1
 pwsh -NoProfile -File tests/powershell-lifecycle.ps1
+pwsh -NoProfile -File tests/powershell-uninstall-reparse.ps1
 pwsh -NoProfile -File tests/cliproxyapi-compose.ps1
 
 step 'Package content'
