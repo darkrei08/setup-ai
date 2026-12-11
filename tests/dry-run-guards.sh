@@ -30,7 +30,8 @@ extract_function() {
 
 PRODUCT_FUNCTIONS="${TEST_DIR}/product-functions.sh"
 for function_name in dry_run_note remove_line_from_file remove_stale_quiet_tools_switch \
-    remove_stale_rpiv_question_extension handle_quiet_tools_conflict verify_pi_startup mod_claude_code; do
+    remove_stale_rpiv_question_extension handle_quiet_tools_conflict verify_pi_startup mod_claude_code \
+    mod_node assert_node_minimum; do
     extract_function "${function_name}" >> "${PRODUCT_FUNCTIONS}"
 done
 
@@ -105,6 +106,41 @@ check "Dry-run settings repairs leave a provisioned settings.json byte-identical
 check "The dry-run fixture is repaired outside a dry run" check_fixture_is_repaired_without_dry_run
 check "Dry-run startup verification never executes pi" check_startup_check_does_not_launch_pi
 check "mod_claude_code keeps claude_version local on a fresh install" check_claude_version_stays_local
+
+# Fresh HOME without ~/.nvm: the installer steps are only planned, so nvm.sh
+# never appears on disk. Sourcing it must not abort the dry-run subshell;
+# every later Node step must still be planned (#186).
+check_mod_node_dry_run_plans_all_steps() {
+    local plan="${TEST_DIR}/node-plan.log"
+    : > "${plan}"
+    : > "${HUMAN_LOG}"
+    rm -rf "${HOME}/.nvm"
+    (
+        set -e
+        section() { :; }
+        run_cmd() { local _phase="$1"; shift; printf 'would-run: %s\n' "$*" >> "${plan}"; }
+        run_optional() { local _phase="$1"; shift; printf 'would-run-optional: %s\n' "$*" >> "${plan}"; }
+        require_command() { command -v "$1" >/dev/null; }
+        capture_cmd() {
+            local var="$1"; shift 2
+            local out
+            out="$($@ 2>/dev/null)" || return $?
+            printf -v "${var}" '%s' "${out}"
+        }
+        DRY_RUN=1 TMP_DIR="${TMP_DIR}"
+        mod_node >"${TEST_DIR}/node-dry.out" 2>"${TEST_DIR}/node-dry.err"
+    ) || return 1
+    [[ ! -s "${TEST_DIR}/node-dry.err" ]] || return 1
+    grep -q 'would-run: curl .*install-nvm.sh' "${plan}" || return 1
+    grep -q 'would-run: bash .*install-nvm.sh' "${plan}" || return 1
+    grep -q 'would-run: nvm install 22' "${plan}" || return 1
+    grep -q 'would-run: nvm alias default 22' "${plan}" || return 1
+    grep -q 'would-run: nvm use 22' "${plan}" || return 1
+    grep -q 'would-run: npm install -g npm@latest' "${plan}" || return 1
+    grep -q '|dry_run_note|.*nvm.sh' "${HUMAN_LOG}"
+}
+
+check "mod_node dry-run on a fresh HOME plans all Node steps" check_mod_node_dry_run_plans_all_steps
 
 if (( failures > 0 )); then
     printf '%d dry-run guard check(s) failed\n' "${failures}" >&2
