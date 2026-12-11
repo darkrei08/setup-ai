@@ -1423,16 +1423,29 @@ pi_package_ownership_state() {
     printf 'owned\t%s' "${source}"
 }
 
-# Publish without overwriting. A receipt that already exists is kept, and the caller's
-# ownership check decides whether it vouches for this registration.
+# Publish without overwriting a receipt setup-ai cannot verify. A valid receipt for
+# this identity with a stale source is replaced: the only caller proved this exact
+# registration absent before installing it, so the new source is the one just created.
+# A foreign or corrupt receipt is kept byte-identical, and the caller's ownership
+# check decides whether the result vouches for this registration.
 write_pi_package_receipt() {
-    local spec="$1" source="$2" path json
+    local spec="$1" source="$2" path json existing tmp
     path="$(pi_package_receipt_path "${spec}")" || return 1
     pi_package_receipt_path_safe "${path}" || return 1
-    if [[ -e "${path}" ]]; then return 0; fi
+    json="$(pi_package_node receipt "${spec}" "${source}" "${PI_AGENT_DIR}")" || return 1
+    if [[ -e "${path}" ]]; then
+        if ! existing="$(pi_package_node receipt-source "${path}" "${spec}" "${PI_AGENT_DIR}")" \
+            || [[ "${existing}" == "${source}" ]]; then
+            return 0
+        fi
+        tmp="$(mktemp "$(dirname -- "${path}")/.receipt.XXXXXX")" || return 1
+        printf '%s\n' "${json}" >"${tmp}" || { rm -f -- "${tmp}"; return 1; }
+        pi_package_receipt_path_safe "${path}" || { rm -f -- "${tmp}"; return 1; }
+        mv -- "${tmp}" "${path}" || { rm -f -- "${tmp}"; return 1; }
+        return 0
+    fi
     mkdir -p -- "$(dirname -- "${path}")" || return 1
     pi_package_receipt_path_safe "${path}" || return 1
-    json="$(pi_package_node receipt "${spec}" "${source}" "${PI_AGENT_DIR}")" || return 1
     ( set -o noclobber; printf '%s\n' "${json}" >"${path}" )
 }
 
