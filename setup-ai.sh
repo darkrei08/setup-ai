@@ -2004,7 +2004,9 @@ mod_bun() {
     if capture_cmd bun_version "bun" bun --version; then
         # SEC-02: the pin is only proven if the installed binary reports it;
         # an installer that ignores the requested version must fail here.
-        if [[ "${bun_version}" != "${BUN_VERSION#bun-}" ]]; then
+        # #231: pin is bun-v1.4.5 (installer arg form) but `bun --version` prints 1.4.5.
+        local bun_expected="${BUN_VERSION#bun-}"; bun_expected="${bun_expected#v}"; local bun_actual="${bun_version#v}"
+        if [[ "${bun_actual}" != "${bun_expected}" ]]; then
             log_event "ERROR" "bun" "version_mismatch" "Installed Bun version does not match the pin" 1 "expected=${BUN_VERSION};actual=${bun_version}"
             return 1
         fi
