@@ -1158,22 +1158,51 @@ function Get-PiPackageOwnershipState {
     return & $result 'owned' $receipt.source
 }
 
-# Publish without overwriting. A receipt that already exists is kept, and the caller's
-# ownership check decides whether it vouches for this registration.
+# Publish without overwriting a receipt setup-ai cannot verify. A valid receipt for
+# this identity with a stale source is replaced: the only caller proved this exact
+# registration absent before installing it, so the new source is the one just created.
+# A foreign or corrupt receipt is kept byte-identical, and the caller's ownership
+# check decides whether the result vouches for this registration.
 function Write-PiPackageReceipt {
     param([string]$Spec, [string]$Source)
     $path = Get-PiPackageReceiptPath -Spec $Spec
     if (-not $path -or -not (Test-PiPackageReceiptLocation -Path $path)) { return $false }
-    if (Test-Path -LiteralPath $path) { return $true }
     try {
-        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $path) | Out-Null
-        if (-not (Test-PiPackageReceiptLocation -Path $path)) { return $false }
         $json = [ordered]@{
             schemaVersion = 1
             identity = (Get-PiPackageIdentity -Spec $Spec -BaseDir $PiAgentDir).ToLowerInvariant()
             source = $Source
             agentDir = [IO.Path]::GetFullPath($PiAgentDir)
         } | ConvertTo-Json -Compress
+    } catch {
+        return $false
+    }
+    if (Test-Path -LiteralPath $path) {
+        $receipt = $null
+        try {
+            $receipt = Get-Content -Raw -LiteralPath $path -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+            $want = Get-PiPackageIdentity -Spec $Spec -BaseDir $PiAgentDir
+            $valid = $receipt.schemaVersion -eq 1 -and $receipt.identity -ieq $want -and $receipt.source -is [string] -and
+                ((Get-PiPackageIdentity -Spec $receipt.source -BaseDir $PiAgentDir) -ieq $want) -and
+                $receipt.agentDir -ieq [IO.Path]::GetFullPath($PiAgentDir)
+        } catch {
+            $valid = $false
+        }
+        if (-not $valid -or $receipt.source -ceq $Source) { return $true }
+        $tmp = Join-Path (Split-Path -Parent $path) ([IO.Path]::GetRandomFileName())
+        try {
+            [IO.File]::WriteAllText($tmp, $json)
+            if (-not (Test-PiPackageReceiptLocation -Path $path)) { Remove-Item -LiteralPath $tmp -Force; return $false }
+            Move-Item -LiteralPath $tmp -Destination $path -Force -ErrorAction Stop
+            return $true
+        } catch {
+            if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+            return $false
+        }
+    }
+    try {
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $path) | Out-Null
+        if (-not (Test-PiPackageReceiptLocation -Path $path)) { return $false }
         # Without -Force, New-Item refuses to replace a file created in the meantime.
         New-Item -ItemType File -Path $path -Value $json -ErrorAction Stop | Out-Null
         return $true

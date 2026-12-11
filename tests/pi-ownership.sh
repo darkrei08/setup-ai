@@ -136,6 +136,21 @@ if install_ok; then fail 'a symlinked receipt directory was accepted'; fi
 [[ -z "$(ls -A "${TMP_DIR}/outside")" ]] || fail 'a receipt was written outside the state root'
 [[ "$(registered)" == "${spec}" ]] || fail 'the registration was not preserved after the unsafe receipt path'
 
+new_case stale-receipt
+install_ok || fail 'stale-receipt fixture install failed'
+fake_pi_edit remove "${spec}"
+spec_new='npm:@example/scoped-pkg@2.0.0'
+printf '%s\n' "${spec_new}" >"${PI_PACKAGES_FILE}"
+install_ok || fail 'install over a stale but valid receipt failed'
+node -e '
+    const receipt = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+    if (receipt.source !== process.argv[2]) process.exit(1);
+' "${receipt}" "${spec_new}" || fail 'stale receipt was not updated to the exact new source'
+saved_spec="${spec}"; spec="${spec_new}"
+inventory_state | grep -qw owned || fail 'inventory did not report the updated receipt as owned'
+spec="${saved_spec}"
+[[ "$(registered)" == "${spec_new}" ]] || fail 'stale-receipt install did not register the new source'
+
 new_case dry-run-install
 DRY_RUN=1
 install_ok || fail 'dry-run install plan failed'
@@ -306,6 +321,18 @@ New-Item -ItemType Directory -Force -Path $outside, (Join-Path $env:LOCALAPPDATA
 New-Item -ItemType SymbolicLink -Path (Join-Path $env:LOCALAPPDATA 'setup-ai/ownership') -Target $outside | Out-Null
 if (-not (Test-Refused)) { Fail 'PowerShell accepted a symlinked receipt directory' }
 if (@(Get-ChildItem -Force -LiteralPath $outside).Count -ne 0) { Fail 'PowerShell wrote a receipt outside the state root' }
+
+New-Case stale
+Install-PiPackageOwned -Phase 'pi-packages' -Spec $Spec *>$null
+$staleSettings = Join-Path $PiAgentDir 'settings.json'
+$staleData = Get-Content -Raw -LiteralPath $staleSettings | ConvertFrom-Json -AsHashtable
+$staleData['packages'] = @()
+$staleData | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $staleSettings
+$specNew = 'npm:@example/scoped-pkg@2.0.0'
+Install-PiPackageOwned -Phase 'pi-packages' -Spec $specNew *>$null
+$r = Get-Content -Raw -LiteralPath $Receipt | ConvertFrom-Json
+if ($r.source -cne $specNew) { Fail 'PowerShell did not update a stale but valid receipt to the exact new source' }
+if ((Get-PiPackageOwnershipState -Spec $specNew).State -ne 'owned') { Fail 'PowerShell did not report the updated receipt as owned' }
 
 # A receipt PowerShell writes must be one Bash accepts: the shared state is the contract.
 New-Case shared
