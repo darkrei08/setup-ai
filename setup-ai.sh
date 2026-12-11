@@ -2379,7 +2379,9 @@ link_dotenv_workflow_extensions() {
     fi
 
     run_cmd "dotenv-workflows" mkdir -p "$(dirname -- "${target_dir}")"
-    if [[ ! -e "${target_dir}" ]]; then
+    # -e alone misses dangling symlinks; -L catches them and -n replaces the
+    # link itself instead of nesting inside a directory it points to.
+    if [[ ! -e "${target_dir}" && ! -L "${target_dir}" ]]; then
         run_cmd "dotenv-workflows" ln -s "${source_dir}" "${target_dir}"
     elif [[ -L "${target_dir}" ]]; then
         run_cmd "dotenv-workflows" ln -sfn "${source_dir}" "${target_dir}"
@@ -2393,7 +2395,7 @@ link_dotenv_workflow_extensions() {
 
     if [[ -f "${source_barrel}" ]]; then
         if [[ ! -e "${target_barrel}" ]] || [[ -L "${target_barrel}" ]]; then
-            run_cmd "dotenv-workflows" ln -sf "${source_barrel}" "${target_barrel}"
+            run_cmd "dotenv-workflows" ln -sfn "${source_barrel}" "${target_barrel}"
         fi
         if [[ ! -f "${target_barrel}" ]]; then
             log_event "ERROR" "dotenv-workflows" "barrel_verification_failed" \

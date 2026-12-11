@@ -168,6 +168,20 @@ try {
     Assert-Equal (Get-Item -Force -LiteralPath $targetDir).Target (Resolve-Path -LiteralPath $fixture.DotenvExt).Path 'correct extension symlink was not left valid'
     Assert-Equal (Get-Item -Force -LiteralPath $targetBarrel).Target (Resolve-Path -LiteralPath $fixture.SourceBarrel).Path 'correct barrel symlink was not left valid'
 
+    # Dangling target-dir symlink and barrel symlink-to-directory (parity with bash -e || -L and ln -n)
+    Remove-Item -LiteralPath $targetDir -Force
+    New-Item -ItemType SymbolicLink -Path $targetDir -Target (Join-Path $fixture.Root 'no-such-dir') | Out-Null
+    $barrelDir = Join-Path $fixture.Root 'barrel-target-dir'
+    New-Item -ItemType Directory -Force -Path $barrelDir | Out-Null
+    Set-Content -LiteralPath (Join-Path $barrelDir 'marker.txt') -Value 'keep'
+    Remove-Item -LiteralPath $targetBarrel -Force
+    New-Item -ItemType SymbolicLink -Path $targetBarrel -Target $barrelDir | Out-Null
+    Link-DotenvWorkflowExtensions -SourceDir $fixture.DotenvExt -TargetDir $targetDir -SourceBarrel $fixture.SourceBarrel -TargetBarrel $targetBarrel | Out-Null
+    Assert-Equal (Get-Item -Force -LiteralPath $targetDir).Target (Resolve-Path -LiteralPath $fixture.DotenvExt).Path 'dangling extension symlink was not repointed'
+    Assert-Equal (Get-Item -Force -LiteralPath $targetBarrel).Target (Resolve-Path -LiteralPath $fixture.SourceBarrel).Path 'barrel symlink-to-dir was not repointed'
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $barrelDir 'piextworkflows.ts'))) 'barrel link was nested inside target directory'
+    Assert-True (Test-Path -LiteralPath (Join-Path $barrelDir 'marker.txt')) 'barrel target directory marker was deleted'
+
     $script:FakeNpmMode = 'missing'
     $failedMissing = $false
     try { Invoke-WorkflowModule } catch { $failedMissing = $true }
