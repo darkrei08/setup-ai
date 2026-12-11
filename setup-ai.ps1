@@ -669,6 +669,9 @@ function Install-PinnedRemoteScript {
             }
             if ($Mode -eq 'File') {
                 $pwshPath = (Get-Process -Id $PID).Path
+                # SEC-10 (accepted risk): Bypass is scoped to this already-downloaded,
+                # hash-verified temp script; it removes the policy gate for exactly
+                # the file this installer is about to run, nothing wider.
                 "" | & $pwshPath -NoProfile -ExecutionPolicy Bypass -File $tmp
                 if ($LASTEXITCODE -ne 0) { throw "remote installer exited with code $LASTEXITCODE" }
             } elseif ($ScriptArguments.Count -gt 0) {
@@ -3099,7 +3102,11 @@ function Mod-Cockpit {
         $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/jlcodes99/cockpit-tools/releases/tags/$CockpitRef" -Headers (Get-GitHubApiHeaders)
         $asset = $rel.assets | Where-Object { $_.name -ceq "Cockpit.Tools_${cockpitVersion}_x64_en-US.msi" } | Select-Object -First 1
         if (-not $asset) { Write-Log WARN "cockpit" "no_msi" "No pinned .msi asset in release $CockpitRef; download manually"; return }
-        $msi = Join-Path $env:TEMP $asset.name
+        # SEC-13: the local filename is built from the expected literal, never
+        # from the wire-provided $asset.name (path separators in a crafted
+        # release asset name must not redirect the download).
+        $expectedMsiName = "Cockpit.Tools_${cockpitVersion}_x64_en-US.msi"
+        $msi = Join-Path $env:TEMP $expectedMsiName
         Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $msi
         $msiHash = (Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash.ToLowerInvariant()
         if ($msiHash -cne $CockpitMsiSha256) {
