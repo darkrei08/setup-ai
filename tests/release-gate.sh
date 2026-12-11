@@ -56,6 +56,9 @@ bash tests/pi-workflows-retry.sh
 step 'Pi package id scope (bash)'
 bash tests/pi-package-id.sh
 
+step 'Graphify command lookup (bash)'
+bash tests/graphify-lookup.sh
+
 step 'Agent install parity'
 bash tests/agent-install-parity.sh
 
@@ -75,6 +78,7 @@ pwsh -NoProfile -File tests/powershell-lifecycle.ps1
 pwsh -NoProfile -File tests/powershell-uninstall-reparse.ps1
 pwsh -NoProfile -File tests/powershell-pi-workflows-retry.ps1
 pwsh -NoProfile -File tests/powershell-pi-package-id.ps1
+pwsh -NoProfile -File tests/powershell-graphify-lookup.ps1
 pwsh -NoProfile -File tests/cliproxyapi-compose.ps1
 
 step 'Package content'

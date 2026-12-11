@@ -1900,7 +1900,7 @@ mod_llmlingua() {
 mod_graphify() {
     section "graphify"
     ensure_uv
-    local version="" mcp_bin=""
+    local version="" mcp_bin="" resolved_bin="" graphify_bin="not on PATH"
     if (( DRY_RUN == 1 )); then
         dry_run_note "graphify" "uv tool install \"graphifyy[mcp]\""
         dry_run_note "graphify" "verify graphify --version and graphify-mcp --help"
@@ -1912,11 +1912,12 @@ mod_graphify() {
     # with ModuleNotFoundError, so the plain package installs a broken server.
     run_cmd "graphify" uv tool install "graphifyy[mcp]"
     capture_cmd version "graphify" graphify --version || return 1
+    if resolved_bin="$(command -v graphify)"; then graphify_bin="${resolved_bin}"; fi
     [[ -n "${version}" ]] || {
-        log_event "ERROR" "graphify" "version_empty" "graphify --version printed nothing" 1 "path=$(command -v graphify || true)"
+        log_event "ERROR" "graphify" "version_empty" "graphify --version printed nothing" 1 "path=${graphify_bin}"
         return 1
     }
-    mcp_bin="$(command -v graphify-mcp || true)"
+    if resolved_bin="$(command -v graphify-mcp)"; then mcp_bin="${resolved_bin}"; fi
     [[ -n "${mcp_bin}" ]] || {
         log_event "ERROR" "graphify" "mcp_missing" "graphify-mcp is not on PATH after uv tool install" 1 "version=${version}"
         return 1
