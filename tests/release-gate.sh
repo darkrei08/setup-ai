@@ -86,6 +86,9 @@ bash tests/sec06-npmrc-policy.sh
 step 'SEC-09-14 Low/Info tail'
 bash tests/sec09-14-tail.sh
 
+step 'Brew pins'
+bash tests/brew-pins.sh
+
 step 'SEC-07 token restore'
 bash tests/sec07-token-restore.sh
 
