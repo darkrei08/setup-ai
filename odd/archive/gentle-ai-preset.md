@@ -1,3 +1,8 @@
+Status: done
+Updated: 2026-12-11
+Evidence: 0d1d346 landed; #143 closed
+Owner: maintainer
+
 # Feature: Gentle AI preset and workflow resource safeguards
 
 Issue: #143. Cross-platform launcher/menu change; implementation remains on the issue worktree.

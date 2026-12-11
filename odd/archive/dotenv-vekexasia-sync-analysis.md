@@ -1,3 +1,8 @@
+Status: superseded
+Updated: 2026-12-11
+Superseded-by: dotenv-vekexasia-sync.md outcome (odd/archive/dotenv-vekexasia-sync.md)
+Owner: maintainer
+
 # T1 — Meticulous analysis: vekexasia upstream sync
 
 Evidence base: `/mnt/nvme-1/git/personale/dotenv`, merge-base `b101fd9`,

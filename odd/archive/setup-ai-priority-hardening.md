@@ -1,6 +1,11 @@
+Status: superseded
+Updated: 2026-12-11
+Superseded-by: fresh-machine-hardening.md (odd/archive/fresh-machine-hardening.md)
+Owner: maintainer
+
 # setup-ai priority hardening — fresh-machine initialization
 
-- **Status:** implementation plan
+- **Status (historical, at time of writing):** implementation plan — superseded by the `Status: superseded` header above (file archived 2026-12-11)
 - **Owner:** setup-ai installer
 - **Scope:** Bash/Linux/macOS parity, PowerShell parity, and a separately staged dotenv migration
 - **Source baseline:** `v3.5.1` (`5bf0bf7`)

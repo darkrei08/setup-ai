@@ -14,3 +14,6 @@ Use isolated worktrees for issue candidates. Keep work units within 400 changed 
 
 ## Documentation
 Update the relevant module documentation and changelog with behavior changes, especially ownership, uninstall scope, and unavailable platform verification.
+
+## Status-file hygiene
+Status files (`odd/tasks/`, `odd/archive/`, `.ai/todo.md`, `.ai/CONTEXT.md`) carry `Status`/`Updated`/`Evidence`/`Supersedes`/`Owner` headers as applicable. Update them in the same PR as the event they record (merge, close, release). `done` without `Evidence` is a review failure; a claim with no evidence is marked `NOT VERIFIED`, not asserted. Finished files move to `odd/archive/`; superseded files record `Superseded-by`.

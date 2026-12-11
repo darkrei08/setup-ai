@@ -1,6 +1,11 @@
+Status: done
+Updated: 2026-12-11
+Evidence: #78, #79, #81-#85 closed
+Owner: maintainer
+
 # field report 2026-09-21 hardening — setup-ai + vekexasia extensions
 
-- **Status:** in progress
+- **Status (historical, at time of writing):** in progress — superseded by the `Status: done` header above (file archived 2026-12-11)
 - **Owner:** setup-ai installer, plus fork-and-PR work on vekexasia repositories
 - **Scope:** Bash/PowerShell parity for setup-ai; read-only recon plus fork/PR for the vekexasia extensions
 - **Source baseline:** `v3.6.5` (`43ad9fa`), branch `main`, clean tree

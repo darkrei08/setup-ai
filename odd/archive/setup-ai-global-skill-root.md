@@ -1,3 +1,8 @@
+Status: done
+Updated: 2026-12-11
+Evidence: verified in doc; PR #108
+Owner: maintainer
+
 # Keep skill installation on the canonical global root
 Owner: el Gentleman
 Target: `@darkrei08/setup-ai`

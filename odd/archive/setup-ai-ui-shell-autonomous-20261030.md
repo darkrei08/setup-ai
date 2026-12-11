@@ -1,3 +1,8 @@
+Status: superseded
+Updated: 2026-12-11
+Superseded-by: setup-ai-ps1-parity-fixes.md 7ff9d53 (T10); 2026-12-03 redesign (S3)
+Owner: maintainer
+
 # setup-ai terminal graphics and shell UX (wayfinder map + ODD tracking)
 
 Feature: setup-ai/ui-shell-autonomous · Branch: `feat/setup-ai-ui-shell-autonomous-20261030`

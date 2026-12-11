@@ -1,3 +1,8 @@
+Status: done
+Updated: 2026-12-11
+Evidence: T2-T5 merged/verified
+Owner: maintainer
+
 # Feature: dotenv ↔ vekexasia sync + pi config install fix
 
 ## Problem

@@ -1,6 +1,11 @@
+Status: done
+Updated: 2026-12-11
+Evidence: 7ff9d53 landed
+Owner: maintainer
+
 # setup-ai.ps1 parity fixes from the role-based GGA review
 
-Status: spec ready, implementation pending. Windows runtime verification is NOT RUN on
+Status (historical, at time of writing): spec ready, implementation pending — superseded by the `Status: done` header above (file archived 2026-12-11). Windows runtime verification is NOT RUN on
 this host (no Windows machine reachable yet; see `port-forwarding-test-hosts.md`).
 
 ## Origin

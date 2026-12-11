@@ -1,10 +1,15 @@
+Status: active
+Updated: 2026-12-11
+Evidence: main 8ebd81d; dev 78c0a78; npm latest 4.1.1 public (dist-tags verified 2026-12-11)
+Owner: maintainer
+
 # Project context
 
 ## Purpose
 `@darkrei08/setup-ai` is a dependency-free cross-platform installer for an AI coding toolchain. It exposes a Node ESM launcher and parallel Bash and PowerShell implementations.
 
 ## Current status
-GitHub `main` contains the v4.1.1 release line and a GitHub Release v4.1.1 exists, but the npm publication is **staged, not public**: `latest` is 4.1.0 and the 4.1.1 endpoints return 404 until the package owner approves the stage with 2FA. v4.1.1 is not certified and was never installed from the registry. `dev` carries the PR #173 fixes. The old dirty branch is a preserved candidate, not the release branch. Native Windows/macOS verification now runs in CI (windows-latest and macos-latest jobs), though not for every installer module. Gentle/Engram integration is pinned globally for agent workflows, but is not committed source.
+GitHub `main` (`8ebd81d`) contains the v4.1.1 release line and a GitHub Release v4.1.1 exists. npm `latest` is 4.1.1 and public (dist-tags verified 2026-12-11); `package.json` is 4.1.1. `dev` (`78c0a78`) includes #173/#174 and merges #181-#185, #192. v4.1.1 registry-install certification is NOT recorded — it stays an open item in `.ai/todo.md` with no 2FA-block premise. The old dirty branch is a preserved candidate, not the release branch. Native Windows/macOS verification runs in CI on `windows-latest` and `macos-latest` jobs since #173, though not for every installer module. Gentle/Engram integration is pinned globally for agent workflows, but is not committed source.
 
 ## Architecture & structure
 - `bin/setup-ai.mjs` — Node launcher, OS detection, module menu, and fallback behavior.
@@ -29,7 +34,7 @@ The installer may invoke npm, system package managers, Docker, PowerShell, and o
 
 - `.ai/CONTEXT.md` — this file
 - `.ai/conventions.md` — conventions adopted
-- `.ai/decisions/` — ADRs
+- `.ai/decisions/` — ADRs (no ADRs filed yet)
 - `.ai/changelog.md` — notable changes
 - `.ai/problems.md` — problems and solutions
 - `.ai/reviews/` — review outcomes
