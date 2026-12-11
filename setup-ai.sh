@@ -77,7 +77,8 @@ AIMEM_REF="${AIMEM_REF:-v0.1.0}"
 AIMEM_VERSION="${AIMEM_VERSION:-0.1.0}"
 AIMEM_PREFIX="${AIMEM_PREFIX:-${HOME}/.local}"
 SKILLOPT_REPO="${SKILLOPT_REPO:-https://github.com/darkrei08/SkillOpt.git}"
-SKILLOPT_REF="${SKILLOPT_REF:-main}"
+# SEC-01: pinned to today's HEAD (364 commits past v0.2.0); an env override restores tracking a mutable ref.
+SKILLOPT_REF="${SKILLOPT_REF:-b91a5f02c6206299747f93476f80461092aa5abc}"
 SKILLOPT_HOME="${SKILLOPT_HOME:-${HOME}/.skillopt}"
 SKILLOPT_VENV="${SKILLOPT_VENV:-${SKILLOPT_HOME}/venv}"
 TOON_VERSION="${TOON_VERSION:-2.3.0}"
@@ -91,11 +92,18 @@ LLMLINGUA_PYPI_INDEX_URL="${LLMLINGUA_PYPI_INDEX_URL:-https://pypi.org/simple}"
 LLMLINGUA_PREFIX="${LLMLINGUA_PREFIX:-${HOME}/.local/share/setup-ai/llmlingua}"
 
 DOTENV_REPO="${DOTENV_REPO:-https://github.com/darkrei08/pi-dotenv.git}"
+# SEC-01 pins: the tag names the release, the commit is the fail-closed check (tags can move).
+DOTENV_REF="${DOTENV_REF:-v0.4.61}"
+DOTENV_COMMIT="${DOTENV_COMMIT:-5e2ad8dbe830887a15dbde7a95a5a44666cc3de5}"
 
 # Gentle AI ecosystem configurator installer (macOS/Linux). `gentle-ai install`
 # is the interactive per-agent/per-IDE selector that also wires each agent's MCP
-# servers, so the tools show up under /mcp.
-GENTLE_AI_INSTALL="${GENTLE_AI_INSTALL:-https://raw.githubusercontent.com/Gentleman-Programming/gentle-ai/main/scripts/install.sh}"
+# servers, so the tools show up under /mcp. SEC-01: fetch the pinned release
+# script and verify its SHA-256 before executing it; overriding
+# GENTLE_AI_INSTALL to a custom URL requires overriding the hash too.
+GENTLE_AI_REF="${GENTLE_AI_REF:-v5.3.0}"
+GENTLE_AI_INSTALL_SHA256="${GENTLE_AI_INSTALL_SHA256:-1a9c34b0c2db536ee203186332ed0ef1b6c275411b53feee4818db0d9c054bf8}"
+GENTLE_AI_INSTALL="${GENTLE_AI_INSTALL:-https://raw.githubusercontent.com/Gentleman-Programming/gentle-ai/${GENTLE_AI_REF}/scripts/install.sh}"
 
 ENGINEERING_EXCELLENCE_SLUG="${ENGINEERING_EXCELLENCE_SLUG:-darkrei08/Engineering-Excellence}"
 ENGINEERING_EXCELLENCE_SKILL="engineering-excellence"
@@ -1680,8 +1688,34 @@ mod_skillopt_sleep() {
         return 0
     fi
     mkdir -p "${SKILLOPT_HOME}"
+    local head="" expected="" tree_status=""
     if [[ ! -d "${repo}/.git" ]]; then
-        run_cmd "skillopt-sleep" git clone --depth 1 --branch "${SKILLOPT_REF}" "${SKILLOPT_REPO}" "${repo}"
+        # --branch accepts only branch/tag names, so init+fetch the resolved ref
+        # and detach at it (works for the default full-SHA pin too).
+        run_cmd "skillopt-sleep" git init -q "${repo}" || return 1
+        run_cmd "skillopt-sleep" git -C "${repo}" fetch --depth 1 "${SKILLOPT_REPO}" "${SKILLOPT_REF}" || return 1
+        run_cmd "skillopt-sleep" git -C "${repo}" checkout -q --detach FETCH_HEAD || return 1
+        # Resolve the pin from the just-fetched FETCH_HEAD: a branch-name override
+        # (e.g. main) creates no local ref on fetch, so <ref>^{commit} would fail
+        # to resolve locally even though the checkout is correct.
+        capture_cmd expected "skillopt-sleep" git -C "${repo}" rev-parse FETCH_HEAD || return 1
+    fi
+    # SEC-01: verify the checkout against the pin before pip builds it (preserve an
+    # existing checkout, never move it). Resolve the ref so a mutable override like
+    # main still compares commit-to-commit. HEAD alone is not enough: tracked
+    # edits or untracked files would change what pip builds, so require a clean tree.
+    if [[ -d "${repo}/.git" && -z "${expected}" ]]; then
+        capture_cmd expected "skillopt-sleep" git -C "${repo}" rev-parse --verify "${SKILLOPT_REF}^{commit}" || return 1
+    fi
+    capture_cmd head "skillopt-sleep" git -C "${repo}" rev-parse HEAD || return 1
+    if [[ "${head}" != "${expected}" ]]; then
+        log_event "ERROR" "skillopt-sleep" "repository_revision_mismatch" "SkillOpt checkout does not match the pin" 1 "head=${head};expected=${expected};ref=${SKILLOPT_REF}"
+        return 1
+    fi
+    capture_cmd tree_status "skillopt-sleep" git -C "${repo}" status --porcelain || return 1
+    if [[ -n "${tree_status}" ]]; then
+        log_event "ERROR" "skillopt-sleep" "repository_tree_dirty" "SkillOpt checkout working tree is not clean at the pin" 1 "ref=${SKILLOPT_REF}"
+        return 1
     fi
     [[ -f "${repo}/pyproject.toml" ]] || {
         log_event "ERROR" "skillopt-sleep" "runtime_missing" "SkillOpt checkout has no pyproject.toml" 1 "path=${repo}"
@@ -2072,17 +2106,36 @@ mod_dotenv() {
         return
     fi
     local file
+    local dotenv_head
+    local dotenv_tree
+    local -a dotenv_patched_files=()
 
     if (( DRY_RUN == 1 )); then
         dry_run_note "dotenv" \
-            "$(dirname -- "${DOTENV_DIR}") + git clone ${DOTENV_REPO} ${DOTENV_DIR} + bash ${DOTENV_DIR}/setup_env.sh (plus its in-place reference patches)"
+            "$(dirname -- "${DOTENV_DIR}") + git clone ${DOTENV_REPO}#${DOTENV_REF} ${DOTENV_DIR} + bash ${DOTENV_DIR}/setup_env.sh (plus its in-place reference patches)"
         return 0
     fi
     mkdir -p "$(dirname -- "${DOTENV_DIR}")"
     if [[ ! -d "${DOTENV_DIR}/.git" ]]; then
-        run_cmd "dotenv" git clone -- "${DOTENV_REPO}" "${DOTENV_DIR}"
+        run_cmd "dotenv" git clone --no-checkout -- "${DOTENV_REPO}" "${DOTENV_DIR}"
+        run_cmd "dotenv" git -C "${DOTENV_DIR}" checkout -q --detach "${DOTENV_COMMIT}"
     else
         log_event "INFO" "dotenv" "repository_exists" "Existing dotenv repository preserved"
+    fi
+    # SEC-01: preserve-and-verify. An existing checkout is never moved; a mismatch
+    # fails closed before any patch or setup_env.sh execution. HEAD alone is not
+    # enough: tracked edits or untracked files would change what runs, so require a
+    # clean tree here (the in-place patches below are the only allowed delta and are
+    # re-verified before execution).
+    capture_cmd dotenv_head "dotenv" git -C "${DOTENV_DIR}" rev-parse HEAD || return 1
+    if [[ "${dotenv_head}" != "${DOTENV_COMMIT}" ]]; then
+        log_event "ERROR" "dotenv" "repository_revision_mismatch" "dotenv checkout does not match the pin" 1 "head=${dotenv_head};expected=${DOTENV_COMMIT};ref=${DOTENV_REF}"
+        return 1
+    fi
+    capture_cmd dotenv_tree "dotenv" git -C "${DOTENV_DIR}" status --porcelain || return 1
+    if [[ -n "${dotenv_tree}" ]]; then
+        log_event "ERROR" "dotenv" "repository_tree_dirty" "dotenv checkout working tree is not clean at the pin" 1 "ref=${DOTENV_REF}"
+        return 1
     fi
 
     # Idempotent upstream-quirk patches (no-ops once upstream merges the fixes).
@@ -2091,6 +2144,7 @@ mod_dotenv() {
         while IFS= read -r file; do
             run_cmd "dotenv" sed -i 's|gthelding/monokai-pro.nvim|loctvl842/monokai-pro.nvim|g' "${file}"
             log_event "INFO" "dotenv" "reference_patched" "Updated stale monokai-pro reference" 0 "file=${file}"
+            dotenv_patched_files+=("${file}")
         done < "${TMP_DIR}/monokai_hits"
     fi
 
@@ -2100,6 +2154,7 @@ mod_dotenv() {
             # shellcheck disable=SC2016 # the sed replacement must keep $(command -v npm) literal
             run_cmd "dotenv" sed -i 's|sudo npm install -g --prefix /usr/local bun|sudo "$(command -v npm)" install -g --prefix /usr/local bun|g' "${file}"
             log_event "INFO" "dotenv" "reference_patched" "Patched sudo npm call to absolute path" 0 "file=${file}"
+            dotenv_patched_files+=("${file}")
         done < "${TMP_DIR}/sudo_npm_hits"
     fi
 
@@ -2127,6 +2182,7 @@ with open(path, "w", newline="") as fh:
     fh.write(text.replace(old, new))
 PYPATCH
             log_event "INFO" "dotenv" "reference_patched" "Patched ai-memory-kit tag download URL" 0 "file=${file}"
+            dotenv_patched_files+=("${file}")
         done < "${TMP_DIR}/memory_installer_hits"
     fi
 
@@ -2168,6 +2224,7 @@ if old in text:
         fh.write(text)
 PYPATCH
             log_event "INFO" "dotenv" "reference_patched" "Patched tree-sitter-cli install" 0 "file=${file}"
+            dotenv_patched_files+=("${file}")
         done < "${TMP_DIR}/treesitter_hits"
     fi
 
@@ -2201,10 +2258,40 @@ with open(path, "w", newline="") as fh:
     fh.write(text.replace(old, new))
 PYPATCH
             log_event "INFO" "dotenv" "reference_patched" "Patched GGA hook to use the dotenv Pi bridge" 0 "file=${file}"
+            dotenv_patched_files+=("${file}")
         done < "${TMP_DIR}/gga_hook_hits"
     fi
 
     if [[ -x "${DOTENV_DIR}/setup_env.sh" ]]; then
+        # SEC-01 (post-patch): the only allowed delta from the pin is this module's
+        # own in-place patches. Every status line must be a worktree modification
+        # of a file recorded above at patch time; a staged/deleted/renamed/untracked
+        # entry, or a modified file never recorded, fails closed before execution.
+        # setup_env.sh is covered by the same rule (it stays clean unless a patch
+        # above targeted it, which would have recorded it).
+        capture_cmd dotenv_tree "dotenv" git -C "${DOTENV_DIR}" status --porcelain || return 1
+        local dotenv_bad=0 _st _pf _rec _found
+        while IFS= read -r _st; do
+            [[ -z "${_st}" ]] && continue
+            _pf="${_st:3}"
+            _found=0
+            if (( ${#dotenv_patched_files[@]} > 0 )); then
+                for _rec in "${dotenv_patched_files[@]}"; do
+                    if [[ "${_rec}" == "${DOTENV_DIR}/${_pf}" ]]; then
+                        _found=1
+                        break
+                    fi
+                done
+            fi
+            if [[ "${_st:0:2}" != " M" || "${_found}" -ne 1 ]]; then
+                log_event "ERROR" "dotenv" "repository_tree_dirty" "dotenv tree changed beyond the module patches" 1 "status=${_st}"
+                dotenv_bad=1
+                break
+            fi
+        done <<< "${dotenv_tree}"
+        if (( dotenv_bad == 1 )); then
+            return 1
+        fi
         # setup-ai owns the shared skill stack through mod_skills. Do not let
         # dotenv run its separate manifest: it contains skills that setup-ai
         # does not own and fails closed when those canonical entries are absent.
@@ -3100,6 +3187,23 @@ verify_pi_startup() {
     return 1
 }
 
+# Fail closed unless the downloaded gentle-ai installer matches the pinned
+# SHA-256. A missing hasher is a failure, never a pass.
+verify_gentle_ai_installer() {
+    local installer_path="$1"
+    local actual=""
+    if command -v sha256sum >/dev/null 2>&1; then
+        actual="$(sha256sum "${installer_path}" 2>/dev/null | cut -d ' ' -f1)" || actual=""
+    elif command -v shasum >/dev/null 2>&1; then
+        actual="$(shasum -a 256 "${installer_path}" 2>/dev/null | cut -d ' ' -f1)" || actual=""
+    fi
+    if [[ -z "${actual}" || "${actual}" != "${GENTLE_AI_INSTALL_SHA256}" ]]; then
+        log_event "ERROR" "gentle-ai" "installer_checksum_mismatch" "gentle-ai installer does not match the pinned SHA-256" 1 "path=${installer_path};expected=${GENTLE_AI_INSTALL_SHA256};actual=${actual:-none}"
+        return 1
+    fi
+    return 0
+}
+
 # Resolve a vendor-installed CLI before and after the installer. The vendor uses
 # /usr/local/bin when it can write there, otherwise the home-local directories.
 resolve_gentle_ai_cli() {
@@ -3142,6 +3246,7 @@ mod_gentle_ai() {
     # gentle-ai CLI is missing even if an old gga is on PATH.
     if ! command -v gentle-ai >/dev/null 2>&1; then
         if [[ "${OS_FAMILY}" == "macos" ]]; then
+            # NOTE: Homebrew tap path is unpinned by design decision in #206; pin/replace tracked in #207.
             run_cmd "gentle-ai" brew tap gentleman-programming/tap
             run_cmd "gentle-ai" brew install gentle-ai
         else
@@ -3155,6 +3260,7 @@ mod_gentle_ai() {
                 log_event "ERROR" "gentle-ai" "installer_missing" "gentle-ai installer is empty" 1 "path=${installer}"
                 return 1
             }
+            verify_gentle_ai_installer "${installer}" || return 1
             run_cmd "gentle-ai" bash "${installer}"
         fi
     fi

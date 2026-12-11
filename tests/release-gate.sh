@@ -65,6 +65,9 @@ bash tests/agent-install-parity.sh
 step 'Gentle AI preset parity'
 bash tests/gentle-ai-preset-parity.sh
 
+step 'SEC-01 pins'
+bash tests/sec01-pins.sh
+
 step 'Dotenv workflows link'
 bash tests/dotenv-workflows-link.sh
 
