@@ -88,7 +88,13 @@ $PiAgentDir = if ($env:PI_CODING_AGENT_DIR) { $env:PI_CODING_AGENT_DIR } else { 
 $PiExtDir   = Join-Path $PiAgentDir "extensions"
 $PiNpmDir   = Join-Path $PiAgentDir "npm"
 $SkillOptRepo = if ($env:SKILLOPT_REPO) { $env:SKILLOPT_REPO } else { "https://github.com/darkrei08/SkillOpt.git" }
-$SkillOptRef = if ($env:SKILLOPT_REF) { $env:SKILLOPT_REF } else { "main" }
+# SEC-01: pinned to today's HEAD (364 commits past v0.2.0); an env override restores tracking a mutable ref.
+$SkillOptRef = if ($env:SKILLOPT_REF) { $env:SKILLOPT_REF } else { "b91a5f02c6206299747f93476f80461092aa5abc" }
+# SEC-01 pins: fetch the pinned release script and verify its SHA-256 before
+# executing it. Overriding the ref still requires overriding the hash.
+$GentleAiRef = if ($env:GENTLE_AI_REF) { $env:GENTLE_AI_REF } else { "v5.3.0" }
+$GentleAiInstallSha256 = if ($env:GENTLE_AI_INSTALL_SHA256) { $env:GENTLE_AI_INSTALL_SHA256 } else { "06e71c130006feb2ec0e783b73d85f42837351f660828c5fb87833861520e289" }
+$GentleAiInstall = if ($env:GENTLE_AI_INSTALL) { $env:GENTLE_AI_INSTALL } else { "https://raw.githubusercontent.com/Gentleman-Programming/gentle-ai/$GentleAiRef/scripts/install.ps1" }
 $SkillOptHome = if ($env:SKILLOPT_HOME) { $env:SKILLOPT_HOME } else { Join-Path $HOME ".skillopt" }
 $SkillOptVenv = if ($env:SKILLOPT_VENV) { $env:SKILLOPT_VENV } else { Join-Path $SkillOptHome "venv" }
 $ToonVersion = if ($env:TOON_VERSION) { $env:TOON_VERSION } else { '2.3.0' }
@@ -588,6 +594,32 @@ function Invoke-RemoteScript {
     Invoke-Step -Phase $Phase -Action {
         $script = Invoke-RestMethod -Uri $Url -UseBasicParsing
         Invoke-Expression $script
+    }
+}
+
+# SEC-01: download the pinned gentle-ai installer as raw bytes (-OutFile), so
+# the SHA-256 is over the exact bytes served, then keep the in-session IEX
+# semantics of Invoke-RemoteScript. A mismatch throws before any execution.
+function Install-GentleAiPinned {
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ("setup-ai-gentle-ai-" + [guid]::NewGuid().ToString("N") + ".ps1")
+    try {
+        Invoke-Step -Phase "gentle-ai" -Action {
+            Invoke-WebRequest -UseBasicParsing -Uri $GentleAiInstall -OutFile $tmp
+            $actual = (Get-FileHash -LiteralPath $tmp -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -cne $GentleAiInstallSha256.ToLowerInvariant()) {
+                throw "gentle-ai installer checksum mismatch (expected=$GentleAiInstallSha256;actual=$actual)"
+            }
+            $script = Get-Content -LiteralPath $tmp -Raw
+            Invoke-Expression $script
+        }
+    } finally {
+        if (Test-Path -LiteralPath $tmp) {
+            try {
+                Remove-Item -LiteralPath $tmp -Force -ErrorAction Stop
+            } catch {
+                Write-Log WARN 'gentle-ai' "cleanup_failed" "Could not remove temporary gentle-ai installer: $($_.Exception.Message)"
+            }
+        }
     }
 }
 
@@ -1722,9 +1754,27 @@ function Mod-SkillOptSleep {
     if (-not (Test-Cmd git)) { throw "git is required for skillopt-sleep" }
     if (-not (Test-Cmd python)) { throw "python is required for skillopt-sleep" }
     New-Item -ItemType Directory -Force -Path $SkillOptHome | Out-Null
+    $expected = ""
     if (-not (Test-Path -LiteralPath (Join-Path $repo ".git") -PathType Container)) {
-        Invoke-Step -Phase $phase -Action { git clone --depth 1 --branch $SkillOptRef $SkillOptRepo $repo }
+        # --branch accepts only branch/tag names, so init+fetch the resolved ref
+        # and detach at it (works for the default full-SHA pin too).
+        Invoke-Step -Phase $phase -Action { git init -q $repo }
+        Invoke-Step -Phase $phase -Action { git -C $repo fetch --depth 1 $SkillOptRepo $SkillOptRef }
+        Invoke-Step -Phase $phase -Action { git -C $repo checkout -q --detach FETCH_HEAD }
+        # Resolve from FETCH_HEAD: a branch-name override creates no local ref on
+        # fetch, so <ref>^{commit} would not resolve locally on a fresh checkout.
+        $expected = (git -C $repo rev-parse FETCH_HEAD | Out-String).Trim()
     }
+    # SEC-01: verify the checkout against the pin before pip builds it (preserve an
+    # existing checkout, never move it). HEAD alone is not enough: tracked edits
+    # or untracked files would change what pip builds, so require a clean tree.
+    $head = (git -C $repo rev-parse HEAD | Out-String).Trim()
+    if (-not $expected) {
+        $expected = (git -C $repo rev-parse --verify "$SkillOptRef^{commit}" | Out-String).Trim()
+    }
+    if ($head -cne $expected) { throw "SkillOpt checkout does not match the pin ($head)" }
+    $treeStatus = (git -C $repo status --porcelain | Out-String).Trim()
+    if ($treeStatus) { throw "SkillOpt checkout working tree is not clean at the pin" }
     if (-not (Test-Path -LiteralPath (Join-Path $repo "pyproject.toml") -PathType Leaf)) {
         throw "SkillOpt checkout has no pyproject.toml: $repo"
     }
@@ -2527,7 +2577,7 @@ function Mod-GentleAi {
     Resolve-GentleAiCli
     if (-not (Test-Cmd gentle-ai)) {
         # Vendor's official Windows method installs to GOBIN or GOPATH\bin.
-        Invoke-RemoteScript -Url "https://raw.githubusercontent.com/Gentleman-Programming/gentle-ai/main/scripts/install.ps1" -Phase "gentle-ai"
+        Install-GentleAiPinned
         Update-SessionPath
     }
 
