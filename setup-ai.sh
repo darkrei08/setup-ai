@@ -1876,7 +1876,20 @@ mod_llmlingua() {
     mkdir -p "${LLMLINGUA_PREFIX}"
     local verify_code="from importlib.metadata import version; from llmlingua import PromptCompressor; import torch; assert version('llmlingua') == '${LLMLINGUA_VERSION}'; assert torch.__version__ == '${LLMLINGUA_TORCH_VERSION}'; assert PromptCompressor.__name__ == 'PromptCompressor'; assert not torch.cuda.is_available()"
     if [[ ! -x "${python_bin}" ]]; then
-        run_cmd "llmlingua" uv venv --python "${LLMLINGUA_PYTHON_VERSION}" "${venv}"
+        if [[ -d "${venv}" && ! -L "${venv}" && -f "${venv}/pyvenv.cfg" ]] \
+            && grep -q '^uv = ' "${venv}/pyvenv.cfg"; then
+            # Partial venv (uv-created pyvenv.cfg without python): uv venv
+            # refuses to reuse the existing directory, so recreate it with
+            # --clear. Ownership: the prefix is setup-ai's own state dir
+            # (~/.local/share/setup-ai/llmlingua by default); overriding
+            # LLMLINGUA_PREFIX delegates that venv directory to this
+            # module. The cfg `uv =` line proves uv created the venv, and
+            # this branch is unreachable while python exists, so a working
+            # user venv is never cleared. A non-venv directory never is.
+            run_cmd "llmlingua" uv venv --clear --python "${LLMLINGUA_PYTHON_VERSION}" "${venv}"
+        else
+            run_cmd "llmlingua" uv venv --python "${LLMLINGUA_PYTHON_VERSION}" "${venv}"
+        fi
     fi
     if [[ -x "${python_bin}" ]]; then
         # shellcheck disable=SC2034 # capture_cmd writes through the variable name
