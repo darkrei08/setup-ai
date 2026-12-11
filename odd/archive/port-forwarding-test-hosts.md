@@ -1,11 +1,12 @@
 # Port forwarding so tests can run on the machine that launches or receives commands
 
-Status: blocked
+Status: superseded
 Updated: 2026-12-11
-Evidence: no ssh/forward code in repo; D3 transferred to issue #194
+Evidence: native CI windows-latest/macos-latest platform jobs in .github/workflows/ci.yml since #173 (main CI run 48783456973 green 2026-12-11 incl. containers job, all rows pass); ssh/forwarding search over setup-ai.sh setup-ai.ps1 bin docs .github/workflows/ci.yml matches only docs/software-inventory package names
+Superseded-by: Native CI verification (#173) for test topology; issue #194 resolution
 Owner: maintainer
 
-Study complete, one decision open. No code changed in any repository.
+Study complete, all decisions answered (D3 via #194). No code changed in any repository.
 
 ## Destination
 
@@ -112,15 +113,18 @@ side must resolve to the intended configuration before any test run.
 - D2 (answered): a reverse tunnel is needed only for the loopback-only services
   (9222 CDP, 3000, 8190). The gateway on 8317 and 8080 are already reachable over the
   tailnet and need no forwarding.
-- D3 (transferred to issue #194): does the Windows box run the tests against its own installed tools,
-  or must it also reach this Linux host's models/CLIProxyAPI? If yes, add the two
-  `RemoteForward` lines for 9222 and 8190 only.
+- D3 (answered 2026-12-11 via #194): verification topology is GitHub-hosted
+  `windows-latest`/`macos-latest` runners; no `RemoteForward` is required for verification
+  and reaching Linux-only loopback services (9222/8190) from a test host is not a
+  test-topology requirement; the real-Windows-host SSH path in this study remains an
+  optional local-debugging route (human provisioning), not a verification gate; no
+  setup-ai code ships SSH/forwarding support.
 
 ## Not yet specified
 
-- Whether setup-ai should ship a `--windows-remote <alias>` launcher flag. Deferred
-  until D3 (issue #194) is answered: it would add a transport concern to an installer that is
-  deliberately dependency-free and OS-agnostic.
+- Whether setup-ai should ship a `--windows-remote <alias>` launcher flag: resolved
+  2026-12-11 — not shipped; D3 resolved 2026-12-11 (hosted runners are the topology);
+  revisit only if hosted runners prove insufficient.
 
 ## Out of scope
 
