@@ -1119,6 +1119,9 @@ ensure_npm_remote_sources() {
     # Append-only: an existing .npmrc belongs to the user and may hold other keys.
     # npm 12 gates URL/tarball AND git sources separately (allow-remote, allow-git), and
     # pi's managed installs must be able to fetch a package that depends on either.
+    # SEC-06: `root`, not `all` — only URL/git specs declared in this root's own
+    # package.json may be fetched later, so a future pi install cannot silently
+    # pull an arbitrary URL/git dependency into the tree.
     #
     # allow-scripts is the policy that has to survive `pi update --extensions`: an
     # approval written into package.json's allowScripts field is lost the next time pi
@@ -1126,7 +1129,7 @@ ensure_npm_remote_sources() {
     # a host whose gentle-pi postinstall had already been approved once). npm reads the
     # policy from .npmrc as well, and pi does not own that file.
     local key
-    for key in 'allow-remote=all' 'allow-git=all' \
+    for key in 'allow-remote=root' 'allow-git=root' \
         "allow-scripts=$(IFS=,; printf '%s' "${NPM12_INSTALL_SCRIPT_PACKAGES[*]}")"; do
         if ! grep -qxF "${key}" "${npmrc}" 2>/dev/null; then
             printf '%s\n' "${key}" >> "${npmrc}"
@@ -1134,7 +1137,7 @@ ensure_npm_remote_sources() {
     done
 
     # Verify the file npm will actually read, not the write we intended.
-    for key in 'allow-remote=all' 'allow-git=all' \
+    for key in 'allow-remote=root' 'allow-git=root' \
         "allow-scripts=$(IFS=,; printf '%s' "${NPM12_INSTALL_SCRIPT_PACKAGES[*]}")"; do
         if ! grep -qxF "${key}" "${npmrc}" 2>/dev/null; then
             log_event "ERROR" "${phase}" "remote_sources_unverified" \
@@ -2674,16 +2677,13 @@ mod_pi_workflows() {
 
     if (( DRY_RUN == 1 )); then
         dry_run_note "pi-workflows" "${PI_EXTENSIONS_DIR}"
-        dry_run_note "pi-workflows" "${PI_EXTENSIONS_DIR}/.npmrc: ignore-scripts=false"
     else
         mkdir -p "${PI_EXTENSIONS_DIR}"
         pushd "${PI_EXTENSIONS_DIR}" >/dev/null
-        # Append-only, so the npm 12 remote-source opt-in written above survives.
-        if [[ ! -f .npmrc ]] || ! grep -qxF 'ignore-scripts=false' .npmrc; then
-            printf '%s\n' 'ignore-scripts=false' >> .npmrc
-        fi
+        # SEC-06: lifecycle scripts are enabled per-command below, never persisted
+        # in this root's .npmrc (a later pi install here must not inherit them).
     fi
-    run_cmd "pi-workflows-node" npm install --save-exact --no-audit --no-fund --legacy-peer-deps \
+    run_cmd "pi-workflows-node" npm install --save-exact --no-audit --no-fund --legacy-peer-deps --ignore-scripts=false \
         "pi-extensible-workflows@${PI_WORKFLOW_VERSION}"
     (( DRY_RUN == 1 )) || popd >/dev/null
 
@@ -2714,16 +2714,14 @@ mod_pi_workflows() {
 
     if [[ -d "${DOTENV_EXT_DIR}" ]]; then
         if (( DRY_RUN == 1 )); then
-            dry_run_note "dotenv-workflows" "${DOTENV_EXT_DIR} + ${DOTENV_EXT_DIR}/.npmrc: ignore-scripts=false"
+            dry_run_note "dotenv-workflows" "${DOTENV_EXT_DIR}"
         else
             pushd "${DOTENV_EXT_DIR}" >/dev/null
             # Same npm 12 opt-in for this install root; this also creates the package marker.
             ensure_npm_remote_sources "${DOTENV_EXT_DIR}"
-            if [[ ! -f .npmrc ]] || ! grep -qxF 'ignore-scripts=false' .npmrc; then
-                printf '%s\n' 'ignore-scripts=false' >> .npmrc
-            fi
+            # SEC-06: lifecycle scripts per-command below, not persisted in .npmrc.
         fi
-        run_cmd "dotenv-workflows" npm install --save-exact --no-audit --no-fund --legacy-peer-deps \
+        run_cmd "dotenv-workflows" npm install --save-exact --no-audit --no-fund --legacy-peer-deps --ignore-scripts=false \
             "pi-extensible-workflows@${PI_WORKFLOW_VERSION}"
         (( DRY_RUN == 1 )) || popd >/dev/null
 
