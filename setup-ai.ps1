@@ -1572,6 +1572,9 @@ function Mod-Bun {
         return
     }
     Install-PinnedRemoteScript -Phase "bun" -Url "https://bun.sh/install.ps1" -Sha256 $BunInstallSha256 -Mode Iex -ScriptArguments @{ Version = $BunVersion }
+    # #229: the installer updates the User PATH registry, not this process; re-read
+    # it (same pattern as Mod-Pi) or Test-Cmd reports a false install_missing.
+    Update-SessionPath
     if (Test-Cmd bun) {
         $bunVersionActual = (bun --version).Trim()
         if ($bunVersionActual -cne ($BunVersion -replace '^bun-', '')) {
@@ -2195,6 +2198,8 @@ function Mod-Herdr {
         return
     }
     Install-PinnedRemoteScript -Phase "herdr" -Url $HerdrInstall -Sha256 $HerdrInstallSha256 -Mode Iex
+    # #229: see Mod-Bun — refresh the living PATH from the registry before probing.
+    Update-SessionPath
     if (Test-Cmd herdr) {
         Write-Log INFO "herdr" "installed" "herdr available after remote installer"
     } else {
@@ -2905,6 +2910,8 @@ function Mod-Codex {
         $env:CODEX_NON_INTERACTIVE = $previousCodexNonInteractive
         $env:CODEX_RELEASE = $previousCodexRelease
     }
+    # #229: see Mod-Bun — refresh the living PATH from the registry before probing.
+    Update-SessionPath
     if (Test-Cmd codex) {
         $codexVersionActual = (codex --version | Out-String).Trim()
         if ($codexVersionActual -match '([0-9]+\.[0-9]+\.[0-9]+)') { $codexVersionActual = $Matches[1] }
