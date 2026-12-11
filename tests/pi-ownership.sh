@@ -228,6 +228,18 @@ remove_target || fail 'uninstall failed although the registration is already gon
 install_ok || fail 'reinstall over a leftover matching receipt failed'
 inventory_state | grep -qw owned || fail 'a leftover matching receipt did not vouch for the fresh reinstall'
 
+# A local checkout that merely shares the owned package's basename is a
+# developer's own source: it must install, while the npm form stays skipped
+# because the pi-workflows module owns it (#188).
+new_case manifest-local-basename
+local_pkg="${TMP_DIR}/case-manifest-local-basename/work/pi-extensible-workflows"
+mkdir -p "${local_pkg}"
+printf '%s\nnpm:pi-extensible-workflows\n' "${local_pkg}" >"${PI_PACKAGES_FILE}"
+install_ok || fail 'manifest with a local same-basename package failed'
+grep -q "^install ${local_pkg}$" "${FAKE_PI_LOG}" || fail 'local same-basename package was not installed'
+if grep -q '^install npm:pi-extensible-workflows' "${FAKE_PI_LOG}"; then fail 'npm:pi-extensible-workflows manifest line was not skipped'; fi
+[[ "$(registered)" == "${local_pkg}" ]] || fail 'local same-basename registration missing from settings'
+
 new_case catalog
 catalog="$(uninstall_catalog)"
 [[ "${catalog}" != *'path|pi|'* ]] || fail 'the uninstall catalog still deletes Pi roots, package data or the pi binary'
