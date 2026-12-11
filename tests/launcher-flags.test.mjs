@@ -21,7 +21,7 @@ const stubIsWindows = process.platform === "win32";
 const stubDir = mkdtempSync(join(tmpdir(), "setup-ai-launcher-"));
 const pwshStub = stubIsWindows ? "pwsh" : join(stubDir, "pwsh-stub");
 if (!stubIsWindows) {
-  const stubSource = "#!/bin/sh\nfor arg in \"$@\"; do [ \"$arg\" = \"-DryRun\" ] && exit 0; done\nprintf '%s\\n' 'missing -DryRun' >&2\nexit 91\n";
+  const stubSource = "#!/bin/sh\nprintf '%s\\n' \"$@\"\nfor arg in \"$@\"; do [ \"$arg\" = \"-DryRun\" ] && exit 0; done\nprintf '%s\\n' 'missing -DryRun' >&2\nexit 91\n";
   writeFileSync(pwshStub, stubSource);
   chmodSync(pwshStub, 0o755);
 }
@@ -31,6 +31,16 @@ try {
   assert.match(dryRun.stdout, /setup-ai launcher · win32/);
   assert.doesNotMatch(dryRun.stderr, /not implemented/);
 
+  // Gentle AI preset (Refs #143): its module csv must reach setup-ai.ps1 as -Only.
+  // Stub-only: on native Windows pwshStub is real PowerShell, whose install
+  // dry run exits non-zero, so the arg capture cannot run there.
+  if (!stubIsWindows) {
+    const preset = runAsWindows(["--only", "base,node,pi,pi-workflows,gentle-ai", "--dry-run"], pwshStub);
+    assert.equal(preset.status, 0, preset.stderr);
+    assert.match(preset.stdout, /-Only\nbase,node,pi,pi-workflows,gentle-ai\n/);
+    assert.match(preset.stdout, /-DryRun/);
+  }
+
   const purge = runAsWindows(["--uninstall", "--purge"]);
   assert.equal(purge.status, 2, purge.stderr);
   assert.match(purge.stdout, /setup-ai launcher · win32/);
@@ -39,4 +49,4 @@ try {
   rmSync(stubDir, { recursive: true, force: true });
 }
 
-console.log("Windows launcher forwards dry-run and rejects unsupported purge");
+console.log("Windows launcher forwards dry-run, the Gentle AI preset as -Only, and rejects unsupported purge");
