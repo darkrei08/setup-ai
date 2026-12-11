@@ -922,20 +922,23 @@ function Enable-NpmRemoteSources {
     }
 
     # Append-only: an existing .npmrc belongs to the user and may hold other keys.
+    # SEC-06: allow-remote/allow-git are scoped to `root` (only URL/git specs in
+    # this root's own package.json), never `all`, so a later pi install here
+    # cannot silently fetch an arbitrary URL/git dependency.
     #
     # allow-scripts is the policy that has to survive `pi update --extensions`: an
     # approval written into package.json's allowScripts field is lost the next time pi
     # rewrites that file, and the blocked scripts come back as "pending". npm reads the
     # policy from .npmrc as well, and pi does not own that file.
     $allowScriptsLine = 'allow-scripts=' + ($Npm12InstallScriptPackages -join ',')
-    Add-LineIfMissing -Path $npmrc -Line 'allow-remote=all'
-    Add-LineIfMissing -Path $npmrc -Line 'allow-git=all'
+    Add-LineIfMissing -Path $npmrc -Line 'allow-remote=root'
+    Add-LineIfMissing -Path $npmrc -Line 'allow-git=root'
     Add-LineIfMissing -Path $npmrc -Line $allowScriptsLine
 
     # Verify the file npm will actually read, not the write we intended.
     $verified = $false
     if (Test-Path -LiteralPath $npmrc -PathType Leaf) {
-        $verified = [bool](Select-String -LiteralPath $npmrc -CaseSensitive -Pattern '^allow-remote=all$' -Quiet) -and [bool](Select-String -LiteralPath $npmrc -CaseSensitive -Pattern '^allow-git=all$' -Quiet) -and [bool](Select-String -LiteralPath $npmrc -CaseSensitive -Pattern ('^' + [regex]::Escape($allowScriptsLine) + '$') -Quiet)
+        $verified = [bool](Select-String -LiteralPath $npmrc -CaseSensitive -Pattern '^allow-remote=root$' -Quiet) -and [bool](Select-String -LiteralPath $npmrc -CaseSensitive -Pattern '^allow-git=root$' -Quiet) -and [bool](Select-String -LiteralPath $npmrc -CaseSensitive -Pattern ('^' + [regex]::Escape($allowScriptsLine) + '$') -Quiet)
     }
     if (-not $verified) {
         Write-Log ERROR $phase "remote_sources_unverified" "Could not enable remote sources; pi install/update would fail with EALLOWREMOTE" 1 "npmrc=$npmrc"
@@ -2067,12 +2070,11 @@ function Mod-PiWorkflows {
     # inspects the separate extensions-root copy.
     Install-PiPackageOwned -Phase "pi-workflows" -Spec "npm:pi-extensible-workflows@$ver"
     New-Item -ItemType Directory -Force -Path $PiExtDir | Out-Null
-    # Append-only, so the npm 12 remote-source opt-in written above survives.
-    Add-LineIfMissing -Path (Join-Path $PiExtDir ".npmrc") -Line "ignore-scripts=false"
+    # SEC-06: lifecycle scripts are enabled per-command below, never persisted in .npmrc.
     Push-Location $PiExtDir
     try {
         Invoke-Step -Phase "pi-workflows" -Action {
-            npm install --save-exact --no-audit --no-fund --legacy-peer-deps "pi-extensible-workflows@$ver"
+            npm install --save-exact --no-audit --no-fund --legacy-peer-deps --ignore-scripts=false "pi-extensible-workflows@$ver"
         }
     } finally { Pop-Location }
 
@@ -2097,11 +2099,11 @@ function Mod-PiWorkflows {
     $dotenvBarrel = Join-Path $DotenvDir "pi\agent\extensions\piextworkflows.ts"
     if (Test-Path -LiteralPath $dotenvExtDir -PathType Container) {
         Enable-NpmRemoteSources -Dir $dotenvExtDir
-        Add-LineIfMissing -Path (Join-Path $dotenvExtDir ".npmrc") -Line "ignore-scripts=false"
+        # SEC-06: lifecycle scripts per-command below, not persisted in .npmrc.
         Push-Location $dotenvExtDir
         try {
             Invoke-Step -Phase "dotenv-workflows" -Action {
-                npm install --save-exact --no-audit --no-fund --legacy-peer-deps "pi-extensible-workflows@$ver"
+                npm install --save-exact --no-audit --no-fund --legacy-peer-deps --ignore-scripts=false "pi-extensible-workflows@$ver"
             }
         } finally { Pop-Location }
 
