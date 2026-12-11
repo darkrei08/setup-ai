@@ -117,6 +117,18 @@ $CodexInstallSha256 = if ($env:CODEX_INSTALL_SHA256) { $env:CODEX_INSTALL_SHA256
 $CodexInstall = if ($env:CODEX_INSTALL) { $env:CODEX_INSTALL } else { "https://github.com/openai/codex/releases/download/rust-v$CodexVersion/install.ps1" }
 $AntigravityInstallSha256 = if ($env:ANTIGRAVITY_INSTALL_SHA256) { $env:ANTIGRAVITY_INSTALL_SHA256 } else { "51c2cb4fada22ce0228da71b9506370383d6544bfebcec85fe7616a52b805344" }
 $OpencodeVersion = if ($env:OPENCODE_VERSION) { $env:OPENCODE_VERSION } else { "1.19.6" }
+# SEC-05 pins: npm/npx installs run at exact versions, never at the latest dist-tag. The
+# opencode npm fallback was already pinned in SEC-02; these cover the rest.
+# Deliberately NOT env-overridable (unlike the SEC-02 refs): an env override could
+# restore a dist-tag and defeat the pin. Bump in-repo, byte-identical to setup-ai.sh.
+$NpmVersion = "12.2.3"
+$SkillsCliVersion = "1.10.1"
+$SkillsCliSpec = "skills@$SkillsCliVersion"
+$ClaudeCodeNpmVersion = "2.1.341"
+$ImpeccableVersion = "4.13.8"
+$HyperframesVersion = "0.10.35"
+$TypescriptExpressStarterVersion = "11.2.0"
+$OpenCodeReviewVersion = "1.14.11"
 $SkillOptHome = if ($env:SKILLOPT_HOME) { $env:SKILLOPT_HOME } else { Join-Path $HOME ".skillopt" }
 $SkillOptVenv = if ($env:SKILLOPT_VENV) { $env:SKILLOPT_VENV } else { Join-Path $SkillOptHome "venv" }
 $ToonVersion = if ($env:TOON_VERSION) { $env:TOON_VERSION } else { '2.3.0' }
@@ -166,7 +178,7 @@ $Npm12InstallScriptPackages = @('gentle-pi','node-pty','pi-tool-display')
 # Module 'extras' entries are selectable one by one (-Extras id[,id...]); their agents
 # must be universal (shared ~/.agents/skills root) because they are staged before the
 # canonical copy. Every install runs:
-#   npx skills@latest add <source> --skill <skill> --global --agent <agent> --copy --yes
+#   npx $SkillsCliSpec add <source> --skill <skill> --global --agent <agent> --copy --yes
 $SkillRegistry = @(
     @{ Id = 'herdr';      Module = 'skills'; Source = 'herdrdev/herdr';                      Skills = @('herdr');                                                                                      Agents = @('*') }
     @{ Id = 'mattpocock'; Module = 'skills'; Source = 'mattpocock/skills';                   Skills = @('triage','grill-me','grilling','wayfinder','domain-modeling','prototype','research');          Agents = @('*') }
@@ -1392,7 +1404,7 @@ $GentleAiPreset = @('base','node','pi','pi-workflows','gentle-ai')
 
 $ModuleDesc = [ordered]@{
     'base'         = 'System packages (build tools, git, gh, python, neovim, jq, imagemagick, go, clipboard)'
-    'node'         = 'Node.js 22+ + npm@latest (nvm on Unix, winget on Windows)'
+    'node'         = 'Node.js 22+ + pinned npm (nvm on Unix, winget on Windows)'
     'bun'          = 'Bun runtime'
     'toon'         = 'TOON CLI converter (installed; verify: toon --version)'
     'lea'          = 'LEA context encoder (installed vendored module; verify: node -e encodeLEA)'
@@ -1520,7 +1532,16 @@ function Mod-Node {
     if (-not (Test-Cmd npm)) {
         throw "npm not found on PATH after Node.js install"
     }
-    Invoke-Step -Phase "node" -Action { npm install -g npm@latest }
+    # SEC-05: pinned npm (not the latest dist-tag); readback fails closed on drift.
+    # Dry-run plans the install only - the pinned binary does not exist yet to read back.
+    Invoke-Step -Phase "node" -Action { npm install -g "npm@$NpmVersion" }
+    if (-not $DryRun) {
+        Invoke-Step -Phase "node" -Verify -Action { $script:SetupAiNpmVersionReadback = (npm --version | Out-String).Trim() }
+        if ($script:SetupAiNpmVersionReadback -cne $NpmVersion) {
+            Write-Log ERROR "node" "version_mismatch" "Installed npm version does not match the pin" 1
+            throw "Installed npm version '$script:SetupAiNpmVersionReadback' does not match the pin '$NpmVersion'"
+        }
+    }
     Assert-NodeMinimum
 }
 
@@ -1905,7 +1926,7 @@ function Mod-Ee {
         Push-Location -LiteralPath $HOME
         try {
             Invoke-Step -Phase "engineering-excellence" -Action {
-                npx --yes skills@latest add $EE_Slug --skill $EE_Skill --global --agent $a --copy --yes
+                npx --yes $SkillsCliSpec add $EE_Slug --skill $EE_Skill --global --agent $a --copy --yes
             }
         } finally { Pop-Location }
     }
@@ -1920,7 +1941,7 @@ function New-SkillInstallArguments {
     # then reads "triage grill-me ..." as a single skill name and matches nothing.
     # Splat the result so each skill name stays its own argument.
     $skillList = @($Skills | ForEach-Object { $_ -split '\s+' } | Where-Object { $_ })
-    return @('--yes', 'skills@latest', 'add', $Source, '--skill') + $skillList + @('--global', '--agent', $Agent, '--copy', '--yes')
+    return @('--yes', $SkillsCliSpec, 'add', $Source, '--skill') + $skillList + @('--global', '--agent', $Agent, '--copy', '--yes')
 }
 
 function Mod-Skills {
@@ -2172,11 +2193,20 @@ function Mod-ClaudeCode {
         if (Test-NpmInstallScriptsSupport -Phase "claude-code") {
             $allowScripts = @('--allow-scripts=@anthropic-ai/claude-code')
         }
-        Invoke-Step -Phase "claude-code" -Action { npm install -g @anthropic-ai/claude-code @allowScripts }
+        # SEC-05: pin the fallback too (mirror opencode SEC-02); readback below
+        # fails closed on drift.
+        Invoke-Step -Phase "claude-code" -Action { npm install -g "@anthropic-ai/claude-code@$ClaudeCodeNpmVersion" @allowScripts }
         Update-SessionPath
         if (-not (Test-Cmd claude)) {
             Write-Log ERROR "claude-code" "install_missing" "claude not found on PATH after npm install" 1
             throw "claude not found on PATH after npm install"
+        }
+        Invoke-Step -Phase "claude-code" -Verify -Action { $script:SetupAiClaudeVersionReadback = (claude --version | Out-String).Trim() }
+        $claudeVersionMatch = [regex]::Match($script:SetupAiClaudeVersionReadback, '\d+\.\d+\.\d+')
+        $claudeVersionActual = if ($claudeVersionMatch.Success) { $claudeVersionMatch.Value } else { '' }
+        if ($claudeVersionActual -cne $ClaudeCodeNpmVersion) {
+            Write-Log ERROR "claude-code" "version_mismatch" "Installed Claude Code version does not match the pin" 1
+            throw "Installed Claude Code version '$script:SetupAiClaudeVersionReadback' does not match the pin '$ClaudeCodeNpmVersion'"
         }
     } else {
         Write-Log INFO "claude-code" "already_present" "Claude Code already installed"
@@ -3179,7 +3209,7 @@ function Install-ExtrasSkill {
         $env:HOME = $stageHome; $env:USERPROFILE = $stageHome
         try {
             Push-Location -LiteralPath $stageHome
-            try { Invoke-Step -Phase 'extras' -Action { npx --yes skills@latest add $Source --skill $Skill --global --agent $Agent --copy --yes } }
+            try { Invoke-Step -Phase 'extras' -Action { npx --yes $SkillsCliSpec add $Source --skill $Skill --global --agent $Agent --copy --yes } }
             finally { Pop-Location }
         } finally { $env:HOME = $oldHome; $env:USERPROFILE = $oldProfile }
         if (-not (Test-Path -LiteralPath (Join-Path $staged 'SKILL.md') -PathType Leaf)) { throw "Staged $Skill has no SKILL.md ($staged)" }
@@ -3244,8 +3274,9 @@ function Test-ExtrasMarker {
 }
 
 # A global package is verified only as a real directory whose package.json names it exactly.
+# With -ExpectedVersion the installed version must equal the SEC-05 pin too.
 function Test-ExtrasNpmPackage {
-    param([string]$Package, [string]$PackageDir)
+    param([string]$Package, [string]$PackageDir, [string]$ExpectedVersion = '')
     if ($Package.StartsWith('@')) {
         $scope = Get-Item -Force -LiteralPath (Split-Path -Parent $PackageDir) -ErrorAction SilentlyContinue
         if (-not $scope -or $scope.LinkType -or -not $scope.PSIsContainer) { return $false }
@@ -3256,23 +3287,28 @@ function Test-ExtrasNpmPackage {
     if (-not $item -or $item.LinkType -or -not $item.PSIsContainer -or
         -not $packageJsonItem -or $packageJsonItem.LinkType -or
         ($packageJsonItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
-    try { return (Get-Content -Raw -LiteralPath $packageJson | ConvertFrom-Json).name -ceq $Package } catch { return $false }
+    try {
+        $parsed = Get-Content -Raw -LiteralPath $packageJson | ConvertFrom-Json
+        if ($parsed.name -cne $Package) { return $false }
+        return (-not $ExpectedVersion -or $parsed.version -ceq $ExpectedVersion)
+    } catch { return $false }
 }
 
 # Only a package this run installed gets the ownership marker; an existing one is verified and left unowned.
+# SEC-05: -ExpectedVersion is the pin; an existing install at another version fails closed.
 function Install-ExtrasGlobalPackage {
-    param([string]$Package)
+    param([string]$Package, [string]$ExpectedVersion)
     $npmRoot = (npm root -g | Out-String).Trim()
     $packageDir = Join-Path $npmRoot ($Package.Replace('/', [IO.Path]::DirectorySeparatorChar))
     $marker = Join-Path $packageDir '.setup-ai-owned'
     $expected = "setup-ai extras npm-global $Package"
     if (Get-Item -Force -LiteralPath $packageDir -ErrorAction SilentlyContinue) {
-        if (-not (Test-ExtrasNpmPackage -Package $Package -PackageDir $packageDir)) { throw "Preserving an existing global package whose identity could not be verified ($packageDir)" }
+        if (-not (Test-ExtrasNpmPackage -Package $Package -PackageDir $packageDir -ExpectedVersion $ExpectedVersion)) { throw "Preserving an existing global package whose identity or pinned version could not be verified ($packageDir; expected $ExpectedVersion)" }
         Write-Log INFO 'extras' 'package_preserved' 'Existing global package verified and left in place' 0 "path=$packageDir"
         return
     }
-    Invoke-Step -Phase 'extras' -Action { npm install -g $Package }
-    if (-not (Test-ExtrasNpmPackage -Package $Package -PackageDir $packageDir)) { throw "Installed global package identity could not be verified ($packageDir)" }
+    Invoke-Step -Phase 'extras' -Action { npm install -g "$Package@$ExpectedVersion" }
+    if (-not (Test-ExtrasNpmPackage -Package $Package -PackageDir $packageDir -ExpectedVersion $ExpectedVersion)) { throw "Installed global package identity or pinned version could not be verified ($packageDir; expected $ExpectedVersion)" }
     [IO.File]::WriteAllText($marker, "$expected`n")
     if (-not (Test-ExtrasMarker -Marker $marker -Expected $expected)) { throw "Global package ownership marker could not be verified ($marker)" }
     Write-Log INFO 'extras' 'package_verified' 'Global package installed and marked as setup-ai-owned' 0 "path=$packageDir"
@@ -3342,11 +3378,32 @@ function Mod-Extras {
     }
     # -Extras narrows the module to the chosen registry entries.
     if ($ExtrasOnly) { return }
-    Invoke-Step -Phase 'extras' -Action { npx --yes impeccable install -y --providers=claude,codex,opencode,gemini,antigravity,pi --scope=global --no-hooks }
+    # SEC-05: pinned npx tools with fail-closed version readbacks. Both CLIs
+    # answer --version with their npm package version (impeccable shim prints
+    # pkg.version; hyperframes root --version prints the package version).
+    Invoke-Step -Phase 'extras' -Action { npx --yes "impeccable@$ImpeccableVersion" install -y --providers=claude,codex,opencode,gemini,antigravity,pi --scope=global --no-hooks }
+    if (-not $DryRun) {
+        Invoke-Step -Phase 'extras' -Verify -Action { $script:SetupAiImpeccableReadback = (& npx --yes "impeccable@$ImpeccableVersion" --version | Out-String).Trim() }
+        $impeccableMatch = [regex]::Match($script:SetupAiImpeccableReadback, '\d+\.\d+\.\d+')
+        $impeccableActual = if ($impeccableMatch.Success) { $impeccableMatch.Value } else { '' }
+        if ($impeccableActual -cne $ImpeccableVersion) {
+            Write-Log ERROR 'extras' 'version_mismatch' 'Impeccable version readback does not match the pin' 1
+            throw "Impeccable version readback '$script:SetupAiImpeccableReadback' does not match the pin '$ImpeccableVersion'"
+        }
+    }
     # Redirected stdin, like </dev/null in Bash: the update never waits on a prompt.
-    Invoke-Step -Phase 'extras' -Action { '' | npx --yes hyperframes skills update }
-    Install-ExtrasGlobalPackage -Package 'typescript-express-starter'
-    Install-ExtrasGlobalPackage -Package '@alibaba-group/open-code-review'
+    Invoke-Step -Phase 'extras' -Action { '' | npx --yes "hyperframes@$HyperframesVersion" skills update }
+    if (-not $DryRun) {
+        Invoke-Step -Phase 'extras' -Verify -Action { $script:SetupAiHyperframesReadback = (& npx --yes "hyperframes@$HyperframesVersion" --version | Out-String).Trim() }
+        $hyperframesMatch = [regex]::Match($script:SetupAiHyperframesReadback, '\d+\.\d+\.\d+')
+        $hyperframesActual = if ($hyperframesMatch.Success) { $hyperframesMatch.Value } else { '' }
+        if ($hyperframesActual -cne $HyperframesVersion) {
+            Write-Log ERROR 'extras' 'version_mismatch' 'HyperFrames version readback does not match the pin' 1
+            throw "HyperFrames version readback '$script:SetupAiHyperframesReadback' does not match the pin '$HyperframesVersion'"
+        }
+    }
+    Install-ExtrasGlobalPackage -Package 'typescript-express-starter' -ExpectedVersion $TypescriptExpressStarterVersion
+    Install-ExtrasGlobalPackage -Package '@alibaba-group/open-code-review' -ExpectedVersion $OpenCodeReviewVersion
     Install-CliAnything
 }
 

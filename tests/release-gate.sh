@@ -71,6 +71,9 @@ bash tests/sec01-pins.sh
 step 'SEC-02 vendor pins'
 bash tests/sec02-vendor-pins.sh
 
+step 'SEC-05 npm pins'
+bash tests/sec05-npm-pins.sh
+
 step 'Dotenv workflows link'
 bash tests/dotenv-workflows-link.sh
 
