@@ -129,6 +129,13 @@ $ImpeccableVersion = "4.13.8"
 $HyperframesVersion = "0.10.35"
 $TypescriptExpressStarterVersion = "11.2.0"
 $OpenCodeReviewVersion = "1.14.11"
+# SEC-03 pins: the Cockpit .msi runs elevated via msiexec at an exact version
+# with SHA-256 verified before install. Deliberately NOT env-overridable (same
+# reason as SEC-05). Digests are the GitHub API digest values of the pinned
+# release; bump in-repo, byte-identical to setup-ai.sh. Neovim is sh-only
+# here (ps1 lazyvim uses winget).
+$CockpitRef = "v1.5.10"
+$CockpitMsiSha256 = "48ca3d7a7397861829555fe7c0142803f052b2c7cd5e540358a2f6705e7c9e0b"
 $SkillOptHome = if ($env:SKILLOPT_HOME) { $env:SKILLOPT_HOME } else { Join-Path $HOME ".skillopt" }
 $SkillOptVenv = if ($env:SKILLOPT_VENV) { $env:SKILLOPT_VENV } else { Join-Path $SkillOptHome "venv" }
 $ToonVersion = if ($env:TOON_VERSION) { $env:TOON_VERSION } else { '2.3.0' }
@@ -3066,11 +3073,18 @@ function Mod-Cockpit {
     Write-Log INFO "cockpit" "start" "cockpit-tools (GUI)"
     Write-Log INFO "cockpit" "license_notice" "cockpit-tools is a desktop GUI app under CC BY-NC-SA 4.0"
     try {
-        $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/jlcodes99/cockpit-tools/releases/latest" -Headers (Get-GitHubApiHeaders)
-        $asset = $rel.assets | Where-Object { $_.name -match '\.msi$' } | Select-Object -First 1
-        if (-not $asset) { Write-Log WARN "cockpit" "no_msi" "No .msi asset in latest release; download manually"; return }
+        # SEC-03: pinned release + exact expected .msi asset; SHA-256 verified
+        # before msiexec. A mismatch fails closed into the WARN path below.
+        $cockpitVersion = $CockpitRef.TrimStart('v')
+        $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/jlcodes99/cockpit-tools/releases/tags/$CockpitRef" -Headers (Get-GitHubApiHeaders)
+        $asset = $rel.assets | Where-Object { $_.name -ceq "Cockpit.Tools_${cockpitVersion}_x64_en-US.msi" } | Select-Object -First 1
+        if (-not $asset) { Write-Log WARN "cockpit" "no_msi" "No pinned .msi asset in release $CockpitRef; download manually"; return }
         $msi = Join-Path $env:TEMP $asset.name
         Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $msi
+        $msiHash = (Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($msiHash -cne $CockpitMsiSha256) {
+            throw "Cockpit .msi SHA-256 does not match the pin (expected $CockpitMsiSha256, got $msiHash)"
+        }
         Invoke-Step -Phase "cockpit" -Optional -Action {
             $process = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qb" -Wait -PassThru
             if ($process.ExitCode -ne 0) { throw "msiexec exited with code $($process.ExitCode)" }
