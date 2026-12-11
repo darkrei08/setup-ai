@@ -1563,8 +1563,9 @@ function Mod-Bun {
     if (Test-Cmd bun) {
         Invoke-Step -Phase "bun" -Verify -Action { bun --version }
         # Parity with mod_bun (sh): a pre-existing bun still proves the pin.
-        $bunVersionActual = (bun --version).Trim()
-        if ($bunVersionActual -cne ($BunVersion -replace '^bun-', '')) {
+        $bunVersionActual = ((bun --version).Trim() -replace '^v', '')
+        # #231: pin is 'bun-v1.4.5' (installer arg form) but `bun --version` prints '1.4.5'.
+        if ($bunVersionActual -cne (($BunVersion -replace '^bun-', '') -replace '^v', '')) {
             Write-Log ERROR "bun" "version_mismatch" "Installed Bun version does not match the pin" 1
             throw "Installed Bun version '$bunVersionActual' does not match the pin '$BunVersion'"
         }
@@ -1576,8 +1577,9 @@ function Mod-Bun {
     # it (same pattern as Mod-Pi) or Test-Cmd reports a false install_missing.
     Update-SessionPath
     if (Test-Cmd bun) {
-        $bunVersionActual = (bun --version).Trim()
-        if ($bunVersionActual -cne ($BunVersion -replace '^bun-', '')) {
+        $bunVersionActual = ((bun --version).Trim() -replace '^v', '')
+        # #231: pin is 'bun-v1.4.5' (installer arg form) but `bun --version` prints '1.4.5'.
+        if ($bunVersionActual -cne (($BunVersion -replace '^bun-', '') -replace '^v', '')) {
             Write-Log ERROR "bun" "version_mismatch" "Installed Bun version does not match the pin" 1
             throw "Installed Bun version '$bunVersionActual' does not match the pin '$BunVersion'"
         }

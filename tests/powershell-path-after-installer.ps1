@@ -87,7 +87,7 @@ function Install-PinnedRemoteScript {
     param($Phase, $Url, $Sha256, $Mode, $ScriptArguments)
     if ($Phase -ne 'bun') { throw "unexpected phase $Phase" }
 }
-$null = Reset-Fixture -BinName 'bun' -VersionOutput 'v1.4.5'
+$null = Reset-Fixture -BinName 'bun' -VersionOutput '1.4.5'
 Mod-Bun
 Assert-Logged -Phase 'bun' -Event 'installed'
 Write-Host 'ok: Mod-Bun resolves bun after installer-only registry PATH update (#229)'
