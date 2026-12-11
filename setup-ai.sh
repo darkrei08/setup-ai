@@ -1760,12 +1760,19 @@ mod_node() {
     # It is only needed by nvm's own shims, so drop it for this process.
     unset npm_config_prefix NPM_CONFIG_PREFIX 2>/dev/null || log_event "WARN" "node" "unset_prefix_failed" "Could not unset npm prefix vars" 0
 
-    # The one deliberate dry-run exception: sourcing nvm's bootstrap is not a mutation
-    # and keeps the runtime on PATH for version probes; no nvm command runs because they
-    # all go through guarded run_cmd.
-    # shellcheck disable=SC1090
-    # shellcheck disable=SC1091 # nvm.sh exists only after nvm is installed at runtime
-    source "${NVM_DIR}/nvm.sh"
+    # Sourcing nvm's bootstrap is not a mutation and keeps the runtime on PATH
+    # for version probes; no nvm command runs because they all go through
+    # guarded run_cmd. On a fresh machine the installer above is only planned
+    # in dry-run mode, so nvm.sh does not exist yet: note it and keep planning
+    # instead of aborting the subshell. Outside dry-run a still-missing
+    # nvm.sh remains a hard failure, as before.
+    if [[ ! -s "${NVM_DIR}/nvm.sh" && "${DRY_RUN:-0}" == "1" ]]; then
+        dry_run_note "node" "source ${NVM_DIR}/nvm.sh (after the planned nvm install)"
+    else
+        # shellcheck disable=SC1090
+        # shellcheck disable=SC1091 # nvm.sh exists only after nvm is installed at runtime
+        source "${NVM_DIR}/nvm.sh"
+    fi
 
     run_cmd "node" nvm install 22
     run_cmd "node" nvm alias default 22
