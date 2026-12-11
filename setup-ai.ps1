@@ -3457,6 +3457,22 @@ function Mod-Cliproxyapi {
                 Write-Log ERROR $phase 'remote_url_invalid' 'CLIPROXYAPI_BASE_URL must be an absolute http or https URL' 1
                 throw 'CLIPROXYAPI_BASE_URL must be an absolute http or https URL'
             }
+            # SEC-08: plain http carries the apiKey in cleartext; allow only validated loopback/private/CGNAT IPs or exact localhost/::1.
+            if ($uri.Scheme -eq 'http') {
+                $h = $uri.Host.ToLowerInvariant().Trim('[', ']')
+                $isPrivate = $false
+                if ($h -eq 'localhost' -or $h -eq '::1') { $isPrivate = $true }
+                elseif ($h -match '^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$') {
+                    $o = @($Matches[1], $Matches[2], $Matches[3], $Matches[4] | ForEach-Object { [int]$_ })
+                    if ($o[0] -le 255 -and $o[1] -le 255 -and $o[2] -le 255 -and $o[3] -le 255) {
+                        $isPrivate = ($o[0] -eq 127 -or $o[0] -eq 10 -or ($o[0] -eq 192 -and $o[1] -eq 168) -or ($o[0] -eq 172 -and $o[1] -ge 16 -and $o[1] -le 31) -or ($o[0] -eq 100 -and $o[1] -ge 64 -and $o[1] -le 127))
+                    }
+                }
+                if (-not $isPrivate) {
+                    Write-Log ERROR $phase 'remote_url_insecure_http' 'CLIPROXYAPI_BASE_URL uses plain http to a non-private host; use https or a loopback/private/tailnet address' 1
+                    throw 'CLIPROXYAPI_BASE_URL uses plain http to a non-private host; use https or a loopback/private/tailnet address'
+                }
+            }
             if ($uri.UserInfo -or $uri.Query -or $uri.Fragment) {
                 Write-Log ERROR $phase 'remote_url_invalid' 'CLIPROXYAPI_BASE_URL must not embed credentials, a query or a fragment' 1
                 throw 'CLIPROXYAPI_BASE_URL must not embed credentials, a query or a fragment'

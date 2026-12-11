@@ -313,6 +313,17 @@ else
     expect_reject '{"baseUrl": "http://a", "apiKey": "k"}' 'http://user:pass@10.0.0.5:8317' 'a URL with credentials'
     expect_reject '{"baseUrl": "http://a", "apiKey": "k"}' 'http://10.0.0.5:8317/?x=1' 'a URL with a query'
     expect_reject '[1, 2]' 'http://10.0.0.5:8317' 'a JSON array'
+    expect_reject '{"baseUrl":"http://a","apiKey":"k"}' 'http://10.attacker.example:8317' 'a hostname-prefix bypass'
+
+    # SEC-08: plain http to a public host is rejected and leaves the file untouched.
+    for pub in 'http://8.8.8.8:8317' 'http://example.com:8317' 'http://100.128.0.1:8317' 'http://172.32.0.1:8317' 'http://10.attacker.example:8317' 'http://localhost.attacker.example:8317' 'http://999.10.0.1:8317' 'http://010.0.0.1:8317'; do
+        if run_remote "$pub"; then echo "FAIL: SEC-08 accepted public http $pub" >&2; exit 1; fi
+    done
+    # SEC-08: private/tailnet http and public https stay accepted.
+    printf '%s' '{"baseUrl":"http://127.0.0.1:8317","apiKey":"k"}' > "${client}"
+    for ok in 'http://127.0.0.1:8317' 'http://10.0.0.5:8317' 'http://100.95.65.95:8317' 'https://example.com:8317' 'http://[::1]:8317'; do
+        run_remote "$ok" || { echo "FAIL: SEC-08 rejected $ok" >&2; exit 1; }
+    done
 
     # An escaped spelling of a key is the same key: the duplicate check must decode it.
     expect_reject '{"\u0062aseUrl": "http://a", "baseUrl": "http://b", "apiKey": "k"}' 'http://10.0.0.5:8317' 'an escaped duplicate baseUrl'
@@ -324,7 +335,8 @@ else
 
     # The URL is validated before the informational paths (dry-run, missing file), like PowerShell.
     DRY_RUN=1
-    if run_remote 'ftp://10.0.0.5:8317'; then DRY_RUN=0; echo 'FAIL: dry-run accepted an ftp URL' >&2; exit 1; fi
+    if 
+run_remote 'ftp://10.0.0.5:8317'; then DRY_RUN=0; echo 'FAIL: dry-run accepted an ftp URL' >&2; exit 1; fi
     DRY_RUN=0
     rm -f "${client}"
     if run_remote 'ftp://10.0.0.5:8317'; then echo 'FAIL: a missing file accepted an ftp URL' >&2; exit 1; fi
