@@ -1503,7 +1503,19 @@ function Mod-Llmlingua {
     $python = Join-Path $venv 'Scripts\python.exe'
     New-Item -ItemType Directory -Force -Path $LlmlinguaPrefix | Out-Null
     if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
-        Invoke-Step -Phase $phase -Action { uv venv --python $LlmlinguaPythonVersion $venv }
+        if ((Test-Path -LiteralPath $venv -PathType Container) -and (Test-Path -LiteralPath (Join-Path $venv 'pyvenv.cfg') -PathType Leaf) -and (-not (Get-Item -LiteralPath $venv -Force).LinkType) -and (Select-String -LiteralPath (Join-Path $venv 'pyvenv.cfg') -Pattern '^uv = ' -Quiet)) {
+            # Partial venv (uv-created pyvenv.cfg without python): uv venv
+            # refuses to reuse the existing directory, so recreate it with
+            # --clear. Ownership: the prefix is setup-ai's own state dir
+            # (~/.local/share/setup-ai/llmlingua by default); overriding
+            # LLMLINGUA_PREFIX delegates that venv directory to this
+            # module. The cfg `uv =` line proves uv created the venv, and
+            # this branch is unreachable while python exists, so a working
+            # user venv is never cleared. A non-venv directory never is.
+            Invoke-Step -Phase $phase -Action { uv venv --clear --python $LlmlinguaPythonVersion $venv }
+        } else {
+            Invoke-Step -Phase $phase -Action { uv venv --python $LlmlinguaPythonVersion $venv }
+        }
     }
     $verifyCode = "from importlib.metadata import version; from llmlingua import PromptCompressor; import torch; assert version('llmlingua') == '$LlmlinguaVersion'; assert torch.__version__ == '$LlmlinguaTorchVersion'; assert PromptCompressor.__name__ == 'PromptCompressor'; assert not torch.cuda.is_available(); print(torch.__version__)"
     $script:SetupAiLlmlinguaRuntime = ''
