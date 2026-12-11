@@ -1019,16 +1019,23 @@ function Verify-PiWorkflowsRetry {
     return $true
 }
 
-# Derive the last path segment of a Pi package source, so a manifest line can be
-# recognised as the workflow package the pi-workflows module owns. Identity
-# comparisons for the readback check live in the Node/PowerShell helper.
+# Derive the id of a Pi package source, so a manifest line can be recognised
+# as the workflow package the pi-workflows module owns. Identity comparisons
+# for the readback check live in Get-PiPackageIdentity. An npm spec keeps its
+# scope (the scope is part of the identity: @other/pi-extensible-workflows is
+# not pi-extensible-workflows); git and local sources keep only the basename,
+# so any source form of the owned package is still recognised. A bare
+# @scope/name has no npm: prefix, so it stays a local path, as Get-PiPackageIdentity
+# treats it.
 function Get-PiPackageId {
     param([string]$Spec)
     $spec = ([string]$Spec).Trim()
     # Windows counterpart of a POSIX path: a local source recorded by pi may use
     # backslashes on either side, so the id must not depend on the separator.
     $spec = $spec.Replace('\', '/')
+    $isNpm = $false
     if ($spec.StartsWith('npm:', [StringComparison]::Ordinal)) {
+        $isNpm = $true
         $spec = $spec.Substring(4)
     } elseif ($spec.StartsWith('git:', [StringComparison]::Ordinal)) {
         $spec = $spec.Substring(4)
@@ -1039,6 +1046,7 @@ function Get-PiPackageId {
     # Strip a trailing @ref/@version, but keep a leading @scope.
     $at = $spec.LastIndexOf('@')
     if ($at -gt 0 -and $spec[$at - 1] -ne '/') { $spec = $spec.Substring(0, $at) }
+    if ($isNpm) { return $spec }
     $slash = $spec.LastIndexOf('/')
     if ($slash -ge 0) { $spec = $spec.Substring($slash + 1) }
     return $spec
