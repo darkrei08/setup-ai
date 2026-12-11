@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.2.1] - 2026-12-11
+
+### Fixed
+
+- `mod_node` dry-run on a fresh machine no longer aborts at sourcing the not-yet-installed `nvm.sh`: the source is noted as planned and all remaining Node steps are planned; real installs keep the hard failure when `nvm.sh` is still missing (#186).
+- Pi package identity: git/local manifest sources keep their full normalized identity instead of the basename, so an unrelated local or git `pi-extensible-workflows` source installs instead of being silently skipped; only the npm form is skipped as owned by pi-workflows (#188).
+- Every installed `pi-extensible-workflows` copy (including the managed npm root) is now version-checked against the selected release during retry verification; a mismatch fails with root, expected and actual version instead of passing on the retry marker alone (#191).
+
+### Changed
+
+- `tests/cliproxyapi-compose.sh` uses bash globs instead of `find(1)`, so the container matrix passes on opensuse/leap images without findutils (#193).
+
 ## [4.2.0] - 2026-12-11
 
 ### Added
