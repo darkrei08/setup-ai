@@ -53,6 +53,9 @@ bash tests/legacy-rotator-uninstall.sh
 step 'Pi workflows retry verification (bash)'
 bash tests/pi-workflows-retry.sh
 
+step 'Pi package id scope (bash)'
+bash tests/pi-package-id.sh
+
 step 'Agent install parity'
 bash tests/agent-install-parity.sh
 
@@ -71,6 +74,7 @@ pwsh -NoProfile -File tests/powershell-run-summary.ps1
 pwsh -NoProfile -File tests/powershell-lifecycle.ps1
 pwsh -NoProfile -File tests/powershell-uninstall-reparse.ps1
 pwsh -NoProfile -File tests/powershell-pi-workflows-retry.ps1
+pwsh -NoProfile -File tests/powershell-pi-package-id.ps1
 pwsh -NoProfile -File tests/cliproxyapi-compose.ps1
 
 step 'Package content'

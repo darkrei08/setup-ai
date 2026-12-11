@@ -1269,13 +1269,18 @@ verify_pi_workflows_retry() {
     return 0
 }
 
-# Derive the last path segment of a Pi package source, so a manifest line can be
-# recognised as the workflow package the pi-workflows module owns. Identity
-# comparisons for the readback check live in the Node/PowerShell helper.
+# Derive the id of a Pi package source, so a manifest line can be recognised
+# as the workflow package the pi-workflows module owns. Identity comparisons
+# for the readback check live in the Node/PowerShell helper. An npm spec keeps
+# its scope (the scope is part of the identity: @other/pi-extensible-workflows
+# is not pi-extensible-workflows); git and local sources keep only the basename,
+# so any source form of the owned package is still recognised. A bare
+# @scope/name has no npm: prefix, so it stays a local path, as the identity
+# helper treats it.
 pi_package_id() {
-    local spec="$1"
+    local spec="$1" is_npm=0
     case "${spec}" in
-        npm:*) spec="${spec#npm:}" ;;
+        npm:*) is_npm=1; spec="${spec#npm:}" ;;
         git:*) spec="${spec#git:}" ;;
     esac
     spec="${spec%%#*}"
@@ -1284,7 +1289,11 @@ pi_package_id() {
     if [[ "${spec}" == *@* && "${spec%@*}" == *[!/] ]]; then
         spec="${spec%@*}"
     fi
-    printf '%s' "${spec##*/}"
+    if (( is_npm == 1 )); then
+        printf '%s' "${spec}"
+    else
+        printf '%s' "${spec##*/}"
+    fi
 }
 
 # Node helper for Pi package identity and ownership receipts (issue #103). Modes:
