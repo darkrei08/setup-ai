@@ -1773,6 +1773,8 @@ function Mod-AiMemory {
     $phase = "ai-memory"
     Write-Log INFO $phase "start" "ai-memory-kit"
     $aimemRef = if ($env:AIMEM_REF) { $env:AIMEM_REF.Trim() } else { "v0.1.0" }
+    # SEC-04 pin: verify the downloaded installer SHA-256 before patching/executing it.
+    $aimemInstallSha256 = if ($env:AIMEM_INSTALL_SHA256) { $env:AIMEM_INSTALL_SHA256.Trim() } else { "9bfc75eb5d64d2c5844bd685f4fa73c64cff1d3edd46b0d604d00efa385992c7" }
     $aimemVersion = if ($env:AIMEM_VERSION) { $env:AIMEM_VERSION.Trim().TrimStart('v') } else { "0.1.0" }
     $aimemPrefix = if ($env:AIMEM_PREFIX) { $env:AIMEM_PREFIX.Trim() } else { Join-Path $HOME ".local" }
     $aimemBin = Join-Path $aimemPrefix "bin\aimem"
@@ -1798,6 +1800,10 @@ function Mod-AiMemory {
     try {
         Invoke-Step -Phase $phase -Action {
             Invoke-WebRequest -Uri "https://raw.githubusercontent.com/darkrei08/ai-memory-kit/$aimemRef/install.ps1" -OutFile $installer
+            $actual = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -cne $aimemInstallSha256.ToLowerInvariant()) {
+                throw "ai-memory installer checksum mismatch (expected=$aimemInstallSha256;actual=$actual)"
+            }
             $text = Get-Content -LiteralPath $installer -Raw
             $text = $text.Replace('/tar.gz/refs/heads/$Ref', '/tar.gz/$Ref')
             Set-Content -LiteralPath $installer -Value $text -Encoding utf8
