@@ -1,7 +1,8 @@
-# Regression test for issue #175 (PowerShell mirror): every INSTALLED
-# pi-extensible-workflows copy must prove the transient-rename retry. An
-# installed copy (anchored by its exact <root>/node_modules/<pkg>/package.json)
-# that lacks dist/src/io.js or the retry marker must fail even when another
+# Regression tests for issues #175 and #191 (PowerShell mirror): every
+# INSTALLED pi-extensible-workflows copy must prove the transient-rename
+# retry AND carry the selected version. An installed copy (anchored by its
+# exact <root>/node_modules/<pkg>/package.json) that lacks dist/src/io.js,
+# the retry marker, or the expected version must fail even when another
 # root passes. Roots with no installed copy (stale artifacts) never count.
 $ErrorActionPreference = 'Stop'
 $setup = Join-Path (Split-Path -Parent $PSScriptRoot) 'setup-ai.ps1'
@@ -33,7 +34,10 @@ function New-Root {
     if ($Kind -in @('complete', 'missing-io', 'no-marker')) {
         Set-Content -LiteralPath (Join-Path $pkg 'package.json') -Value '{"name":"pi-extensible-workflows","version":"1.0.0"}'
     }
-    if ($Kind -eq 'complete') { Set-Content -LiteralPath (Join-Path $ioDir 'io.js') -Value 'renameWithRetry();' }
+    if ($Kind -eq 'wrong-version') {
+        Set-Content -LiteralPath (Join-Path $pkg 'package.json') -Value '{"name":"pi-extensible-workflows","version":"0.0.1"}'
+    }
+    if ($Kind -in @('complete', 'wrong-version')) { Set-Content -LiteralPath (Join-Path $ioDir 'io.js') -Value 'renameWithRetry();' }
     if ($Kind -eq 'no-marker' -or $Kind -eq 'stale') { Set-Content -LiteralPath (Join-Path $ioDir 'io.js') -Value 'bare rename();' }
     return $root
 }
@@ -42,7 +46,7 @@ $script:FixtureRoots = @()
 function Expect {
     param([string]$Label, [bool]$WantPass, [string[]]$Roots)
     try {
-        $null = Verify-PiWorkflowsRetry -Roots $Roots
+        $null = Verify-PiWorkflowsRetry -ExpectedVersion '1.0.0' -Roots $Roots
         $gotPass = $true
     } catch {
         $gotPass = $false
@@ -55,6 +59,7 @@ $good = New-Root 'good' 'complete'; $script:FixtureRoots += $good
 $good2 = New-Root 'good2' 'complete'; $script:FixtureRoots += $good2
 $badIo = New-Root 'bad-io' 'missing-io'; $script:FixtureRoots += $badIo
 $badMarker = New-Root 'bad-marker' 'no-marker'; $script:FixtureRoots += $badMarker
+$wrongVersion = New-Root 'wrong-version' 'wrong-version'; $script:FixtureRoots += $wrongVersion
 $stale = New-Root 'stale' 'stale'; $script:FixtureRoots += $stale
 $empty = Join-Path ([IO.Path]::GetTempPath()) ('setup-ai-retry-empty-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force -Path $empty | Out-Null
@@ -67,6 +72,13 @@ try {
     Expect 'single installed, marker missing' $false @($badMarker)
     Expect 'no installed copies (empty + stale only)' $true @($empty, $stale)
     Expect 'complete beside stale markerless artifact' $true @($good, $stale)
+    Expect 'managed root with marker but wrong version' $false @($wrongVersion)
+    $mismatch = @($script:LogEvents | Where-Object { $_.Event -eq 'version_mismatch' })
+    if ($mismatch.Count -ne 1) { throw "expected one version_mismatch log event, got $($mismatch.Count)" }
+    if ($mismatch[0].Meta -notmatch "root=$([regex]::Escape($wrongVersion))" -or $mismatch[0].Meta -notmatch 'expected=1\.0\.0' -or $mismatch[0].Meta -notmatch 'actual=0\.0\.1') {
+        throw "version mismatch error does not name root, expected and actual: $($mismatch[0].Meta)"
+    }
+    Write-Host 'ok: version mismatch error names root, expected and actual'
 
     Write-Host 'PASS: powershell pi-workflows-retry tests passed successfully.'
 } finally {

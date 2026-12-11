@@ -996,12 +996,14 @@ function Assert-TransientRenameRetry {
     return $true
 }
 
-# Prove every installed workflow copy carries the transient-rename retry.
-# A copy counts only when anchored by its exact package.json path; a root
-# without one holds no installed copy here, so it neither proves nor fails
-# the check. Throws when any installed copy lacks io.js or the marker.
+# Prove every installed workflow copy carries the transient-rename retry
+# AND the selected version. A copy counts only when anchored by its exact
+# package.json path; a root without one holds no installed copy here, so it
+# neither proves nor fails the check. Throws when any installed copy lacks
+# io.js, the marker, or the expected version; a version mismatch is
+# reported with root, expected and actual before throwing.
 function Verify-PiWorkflowsRetry {
-    param([string[]]$Roots)
+    param([string]$ExpectedVersion, [string[]]$Roots)
 
     $checked = 0
     $proven = 0
@@ -1009,6 +1011,12 @@ function Verify-PiWorkflowsRetry {
         $rootPkg = Join-Path $root "node_modules\pi-extensible-workflows\package.json"
         if (-not (Test-Path -LiteralPath $rootPkg -PathType Leaf)) { continue }
         $checked++
+        $actual = ''
+        try { $actual = [string]((Get-Content -Raw -LiteralPath $rootPkg | ConvertFrom-Json).version) } catch { $actual = '' }
+        if ($actual -cne $ExpectedVersion) {
+            Write-Log ERROR "pi-workflows" "version_mismatch" "Installed pi-extensible-workflows version mismatch" 1 "root=$root;expected=$ExpectedVersion;actual=$actual"
+            throw "Installed pi-extensible-workflows version mismatch (root=$root expected=$ExpectedVersion actual=$actual)"
+        }
         $rootIo = Join-Path $root "node_modules\pi-extensible-workflows\dist\src\io.js"
         if (Assert-TransientRenameRetry -IoJs $rootIo -Phase "pi-workflows" -Context "root=$root") { $proven++ }
     }
@@ -1960,7 +1968,7 @@ function Mod-PiWorkflows {
     # files - not the install command - is the only proof of which builds were loaded; every
     # installed copy must prove it, because pi may load any of these roots. Uninstalled roots
     # do not count.
-    $null = Verify-PiWorkflowsRetry -Roots @($PiExtDir, $dotenvExtDir, $PiNpmDir)
+    $null = Verify-PiWorkflowsRetry -ExpectedVersion $ver -Roots @($PiExtDir, $dotenvExtDir, $PiNpmDir)
 }
 
 # --- pi-packages ------------------------------------------------------------
