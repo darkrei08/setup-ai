@@ -1694,6 +1694,9 @@ mod_base() {
             else
                 pkgs+=(github-cli)
             fi
+            # SEC-14 (accepted risk): -Sy refresh + targeted install, not a full
+            # -Syu. A full system upgrade is deliberately not an installer step;
+            # keeping the Arch system fully upgraded remains the operator's duty.
             run_cmd "base" sudo pacman -Sy --needed --noconfirm "${pkgs[@]}"
             ;;
         zypper)
@@ -1935,6 +1938,10 @@ mod_node() {
     local node_bin npm_bin
     node_bin="$(command -v node)"
     npm_bin="$(command -v npm)"
+    # SEC-11 (accepted risk): these links point root-owned paths at user-owned
+    # nvm binaries so downstream `sudo npm` resolves. On a multi-user host root
+    # would later execute user-writable code; the installer targets single-user
+    # machines and the step is optional/logged. Remove the links on shared hosts.
     run_optional "node" sudo ln -sf "${node_bin}" /usr/local/bin/node
     run_optional "node" sudo ln -sf "${npm_bin}" /usr/local/bin/npm
 }
@@ -4768,7 +4775,8 @@ uninstall_path_in_home() {
     # resolves from its nearest existing ancestor, with the missing tail
     # normalized segment by segment, so a tail escaping HOME is still refused.
     # NOTE: a validation-to-delete race remains (components can be swapped for
-    # a symlink before rm -rf); accepted for a user-local uninstall.
+    # a symlink before rm -rf); the caller re-validates immediately before the
+    # deletion (SEC-09), which shrinks but cannot close the window.
     cursor="$(dirname -- "${path}")" || return 1
     while [[ ! -d "${cursor}" && ! -L "${cursor}" ]]; do
         tail="${cursor##*/}
@@ -4929,6 +4937,14 @@ uninstall_remove_path() {
     fi
     if (( DRY_RUN == 1 )); then
         printf 'would remove: %s\n' "${target}"
+        return 0
+    fi
+    # SEC-09: re-validate containment immediately before deletion. This shrinks
+    # the validation-to-delete window to the syscall gap; it cannot close it
+    # without fd-based deletion (openat2/RESOLVE_BENEATH), accepted for a
+    # user-local uninstall against a same-user attacker.
+    if ! uninstall_path_in_home "${target}"; then
+        printf 'skipped (containment changed before removal): %s\n' "${target}"
         return 0
     fi
     if rm -rf -- "${target}"; then

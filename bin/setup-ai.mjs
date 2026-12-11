@@ -93,6 +93,10 @@ function runScript(passArgs) {
   if (isWin) {
     const ps1 = join(PKG_ROOT, "setup-ai.ps1");
     const psExe = process.env.SETUP_AI_PWSH || "pwsh";
+    // SEC-10 (accepted risk): Bypass is scoped to this package's own setup-ai.ps1,
+    // the file the launcher exists to run. SEC-12 (accepted risk): SETUP_AI_PWSH
+    // selects the pwsh binary; only exploitable if another principal controls
+    // the operator environment, and the ps1 side pins+hashes what it executes.
     cmdArgs = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ps1, ...passArgs];
     cmd = psExe;
   } else {
