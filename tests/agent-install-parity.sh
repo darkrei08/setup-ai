@@ -50,12 +50,12 @@ for (const modules of [bashModules, powershellModules, nodeModules]) {
   }
 }
 for (const [name, source, needles] of [
-  ['uv', sh, ['ensure_uv()', 'UV_INSTALL_DIR', 'astral.sh/uv/install.sh']],
+  ['uv', sh, ['ensure_uv()', 'UV_INSTALL_DIR', 'github.com/astral-sh/uv/releases/download/', 'verify_installer_sha256 "uv"']],
   ['toon', sh, ['mod_toon()', 'TOON_VERSION', 'toon --version', 'bun add --global --exact']],
   ['lea', sh, ['mod_lea()', 'vendor/wz-ai-context-formats.cjs', 'encodeLEA']],
   ['graphify', sh, ['mod_graphify()', 'uv tool install "graphifyy[mcp]"', 'graphify --version', 'graphify-mcp', 'import mcp']],
   ['llmlingua', sh, ['mod_llmlingua()', 'pip install --dry-run', 'torch==${LLMLINGUA_TORCH_VERSION}', 'download_guard']],
-  ['uv', ps, ['function Ensure-Uv', 'UV_INSTALL_DIR', 'astral.sh/uv/install.ps1']],
+  ['uv', ps, ['function Ensure-Uv', 'UV_INSTALL_DIR', 'github.com/astral-sh/uv/releases/download/', 'Install-PinnedRemoteScript -Phase "uv"']],
   ['toon', ps, ['function Mod-Toon', 'toon --version', 'bun add --global --exact']],
   ['lea', ps, ['function Mod-Lea', 'vendor\\wz-ai-context-formats.cjs', 'encodeLEA']],
   ['graphify', ps, ['function Mod-Graphify', "uv tool install 'graphifyy[mcp]'", 'graphify --version', 'graphify-mcp', 'import mcp']],

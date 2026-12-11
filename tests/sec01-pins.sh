@@ -180,7 +180,8 @@ export FAKE_GIT_LOG="${TEST_DIR}/git.log"
 ln -s "$(command -v python3)" "${TEST_DIR}/bin/python3"
 export PIP_LOG="${TEST_DIR}/pip.log"
 
-eval "$(extract_function verify_gentle_ai_installer)"
+eval "$(extract_function verify_installer_sha256)"
+eval "$(extract_function verify_gentle_ai_installer)"  # SEC-02: wrapper delegates to the generic helper, extract it too
 eval "$(extract_function mod_skillopt_sleep)"
 eval "$(extract_function mod_dotenv)"
 

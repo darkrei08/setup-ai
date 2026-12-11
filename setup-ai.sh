@@ -105,6 +105,40 @@ GENTLE_AI_REF="${GENTLE_AI_REF:-v5.3.0}"
 GENTLE_AI_INSTALL_SHA256="${GENTLE_AI_INSTALL_SHA256:-1a9c34b0c2db536ee203186332ed0ef1b6c275411b53feee4818db0d9c054bf8}"
 GENTLE_AI_INSTALL="${GENTLE_AI_INSTALL:-https://raw.githubusercontent.com/Gentleman-Programming/gentle-ai/${GENTLE_AI_REF}/scripts/install.sh}"
 
+# SEC-02 pins: every vendor installer below is fetched pinned (versioned URL
+# where the vendor publishes one, content pin where it does not) and its
+# SHA-256 is verified before execution. Overriding a *_VERSION/*_REF or an
+# *_INSTALL URL still requires overriding the matching *_INSTALL_SHA256.
+# uv: pinned GitHub release URL + in-repo SHA-256 (upstream asset digest matches).
+UV_VERSION="${UV_VERSION:-0.13.14}"
+UV_INSTALL_SHA256="${UV_INSTALL_SHA256:-ff643032562f2ad4a85b0553e8c00193521b244b8dfbabaa8b10d4a02b8969b7}"
+UV_INSTALL="${UV_INSTALL:-https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-installer.sh}"
+# bun: no versioned script URL upstream, so content-pin the moving script and
+# pin the binary with the BUN_VERSION argument passed to it.
+BUN_VERSION="${BUN_VERSION:-bun-v1.4.5}"
+BUN_INSTALL_SHA256="${BUN_INSTALL_SHA256:-04882bf41679d49d9af108657a1e5515bf04fdf2940d12c0d0b1e5d79dc53be8}"
+# pi: no versioned script URL / no version env upstream, so content-pin only;
+# the pinned script still resolves the binary version (today 1.9.1) via latest.
+PI_INSTALL_SHA256="${PI_INSTALL_SHA256:-002b54681059b7e0b0d6581d96bfe6502128ba84835d7fc3bfa2a8b63088a137}"
+# herdr: pinned raw GitHub URL at the tag. The script still reads the moving
+# herdr.dev/latest.json manifest for the binary (the manifest remains moving;
+# full binary pin is a follow-up, not SEC-02).
+HERDR_REF="${HERDR_REF:-v0.9.5}"
+HERDR_INSTALL_SHA256="${HERDR_INSTALL_SHA256:-bf83668c944cff30b3365eee5a4fe15ff61a4b749ab0c73b98e7a203f70893dd}"
+HERDR_INSTALL="${HERDR_INSTALL:-https://raw.githubusercontent.com/herdrdev/herdr/${HERDR_REF}/distribution/install.sh}"
+# claude-code (sh only; ps1 is npm-only): content-pin the moving bootstrap.
+CLAUDE_CODE_INSTALL_SHA256="${CLAUDE_CODE_INSTALL_SHA256:-2c5506d110560bf618bbe88f678f2c2a0047c86a9c6585fc84976120b1de0b44}"
+# codex: pinned GitHub release asset URL + CODEX_RELEASE pin for the binary.
+CODEX_VERSION="${CODEX_VERSION:-0.177.1}"
+CODEX_INSTALL_SHA256="${CODEX_INSTALL_SHA256:-a1b306ce2341477eb7d1394055936020e2e1e2889ef02381b2265b57b37b991d}"
+CODEX_INSTALL="${CODEX_INSTALL:-https://github.com/openai/codex/releases/download/rust-v${CODEX_VERSION}/install.sh}"
+# antigravity: no versioned script URL found, so content-pin the moving script.
+ANTIGRAVITY_INSTALL_SHA256="${ANTIGRAVITY_INSTALL_SHA256:-62966c07365423bd4dc209355060744058fb30d60f5323e2d360e39de64e5042}"
+# opencode (sh only; ps1 is npm-only): pinned raw-at-tag URL + --version pin.
+OPENCODE_VERSION="${OPENCODE_VERSION:-1.19.6}"
+OPENCODE_INSTALL_SHA256="${OPENCODE_INSTALL_SHA256:-a2dd59522b9a091b6cdb2e4870c0f2135f7da09807cd5a7e04222d4316925b72}"
+OPENCODE_INSTALL="${OPENCODE_INSTALL:-https://raw.githubusercontent.com/anomalyco/opencode/v${OPENCODE_VERSION}/install}"
+
 ENGINEERING_EXCELLENCE_SLUG="${ENGINEERING_EXCELLENCE_SLUG:-darkrei08/Engineering-Excellence}"
 ENGINEERING_EXCELLENCE_SKILL="engineering-excellence"
 
@@ -682,7 +716,8 @@ ensure_uv() {
     require_command curl
     local installer="${TMP_DIR}/uv-install.sh"
     run_cmd "uv" curl -fsSL --retry 2 --retry-all-errors --retry-delay 2 \
-        --connect-timeout 10 --max-time 120 https://astral.sh/uv/install.sh -o "${installer}"
+        --connect-timeout 10 --max-time 120 "${UV_INSTALL}" -o "${installer}"
+    verify_installer_sha256 "uv" "${installer}" "${UV_INSTALL_SHA256}"
     run_cmd "uv" env UV_INSTALL_DIR="${HOME}/.local/bin" UV_NO_MODIFY_PATH=1 sh "${installer}"
     export PATH="${HOME}/.local/bin:${HOME}/.cargo/bin:${PATH}"
     require_command uv
@@ -1889,12 +1924,19 @@ mod_bun() {
     if [[ ! -x "${BUN_INSTALL}/bin/bun" ]]; then
         local installer="${TMP_DIR}/install-bun.sh"
         run_cmd "bun" curl -fsSL https://bun.sh/install -o "${installer}"
-        run_cmd "bun" bash "${installer}"
+        verify_installer_sha256 "bun" "${installer}" "${BUN_INSTALL_SHA256}"
+        run_cmd "bun" bash "${installer}" "${BUN_VERSION}"
     fi
     export PATH="${BUN_INSTALL}/bin:${PATH}"
     require_command bun
     local bun_version
     if capture_cmd bun_version "bun" bun --version; then
+        # SEC-02: the pin is only proven if the installed binary reports it;
+        # an installer that ignores the requested version must fail here.
+        if [[ "${bun_version}" != "${BUN_VERSION#bun-}" ]]; then
+            log_event "ERROR" "bun" "version_mismatch" "Installed Bun version does not match the pin" 1 "expected=${BUN_VERSION};actual=${bun_version}"
+            return 1
+        fi
         log_event "INFO" "bun" "runtime_ready" "Bun runtime validated" 0 "version=${bun_version}"
     else
         return 1
@@ -2046,6 +2088,7 @@ mod_pi() {
             log_event "ERROR" "pi" "installer_missing" "pi installer is empty" 1 "path=${installer}"
             return 1
         }
+        verify_installer_sha256 "pi" "${installer}" "${PI_INSTALL_SHA256}"
         run_vendor_installer "pi" sh "${installer}"
     fi
     export PATH="${HOME}/.pi/bin:${HOME}/.local/bin:${PATH}"
@@ -2740,10 +2783,24 @@ mod_herdr() {
         return 1
     fi
     if [[ "${OS_FAMILY}" == "macos" ]]; then
+        # SEC-02: brew installs its current formula version; setup-ai cannot
+        # pin a formula version through this invocation (#212 owns the
+        # decision). Readback is WARN-only here, like the codex/opencode brew
+        # branches. The pinned ref is a tag (v<ver>), so compare sans 'v'.
         run_cmd "herdr" brew install herdr
+        if command -v herdr >/dev/null 2>&1; then
+            local brew_herdr_version
+            if capture_cmd brew_herdr_version "herdr" --optional herdr --version; then
+                if [[ "$(printf '%s' "${brew_herdr_version}" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | awk 'NR==1')" != "${HERDR_REF#v}" ]]; then
+                    log_event "WARN" "herdr" "brew_version_mismatch" \
+                        "Homebrew herdr version differs from the SEC-02 pin; brew pinning deferred to #212" 0 \
+                        "expected=${HERDR_REF#v};actual=${brew_herdr_version}"
+                fi
+            fi
+        fi
     else
         local installer="${TMP_DIR}/install-herdr.sh"
-        run_cmd "herdr" curl -fsSL https://herdr.dev/install.sh -o "${installer}"
+        run_cmd "herdr" curl -fsSL "${HERDR_INSTALL}" -o "${installer}"
         if (( DRY_RUN == 1 )); then
             dry_run_note "herdr" "run the downloaded installer, then verify herdr --version"
             return 0
@@ -2752,6 +2809,7 @@ mod_herdr() {
             log_event "ERROR" "herdr" "installer_missing" "herdr installer is empty" 1 "path=${installer}"
             return 1
         }
+        verify_installer_sha256 "herdr" "${installer}" "${HERDR_INSTALL_SHA256}"
         run_cmd "herdr" sh "${installer}"
     fi
     require_command herdr
@@ -2777,7 +2835,8 @@ mod_claude_code() {
         local installer="${TMP_DIR}/install-claude.sh"
         if command -v curl >/dev/null 2>&1 \
             && run_cmd "claude-code" --optional curl -fsSL https://claude.ai/install.sh -o "${installer}" \
-            && [[ -s "${installer}" ]]; then
+            && [[ -s "${installer}" ]] \
+            && verify_installer_sha256 "claude-code" "${installer}" "${CLAUDE_CODE_INSTALL_SHA256}"; then
             if run_vendor_installer "claude-code" bash "${installer}" --optional; then
                 :
             else
@@ -3187,21 +3246,28 @@ verify_pi_startup() {
     return 1
 }
 
-# Fail closed unless the downloaded gentle-ai installer matches the pinned
-# SHA-256. A missing hasher is a failure, never a pass.
-verify_gentle_ai_installer() {
-    local installer_path="$1"
+# Fail closed unless the downloaded installer matches the pinned SHA-256.
+# A missing hasher is a failure, never a pass. SEC-02 generalized the SEC-01
+# gentle-ai check into verify_installer_sha256; verify_gentle_ai_installer
+# stays a thin wrapper (tests/sec01-pins.sh extracts both by name and
+# exercises the wrapper through the generic helper).
+verify_installer_sha256() {
+    local phase="$1" installer_path="$2" expected_sha256="$3"
     local actual=""
     if command -v sha256sum >/dev/null 2>&1; then
         actual="$(sha256sum "${installer_path}" 2>/dev/null | cut -d ' ' -f1)" || actual=""
     elif command -v shasum >/dev/null 2>&1; then
         actual="$(shasum -a 256 "${installer_path}" 2>/dev/null | cut -d ' ' -f1)" || actual=""
     fi
-    if [[ -z "${actual}" || "${actual}" != "${GENTLE_AI_INSTALL_SHA256}" ]]; then
-        log_event "ERROR" "gentle-ai" "installer_checksum_mismatch" "gentle-ai installer does not match the pinned SHA-256" 1 "path=${installer_path};expected=${GENTLE_AI_INSTALL_SHA256};actual=${actual:-none}"
+    if [[ -z "${actual}" || "${actual}" != "${expected_sha256}" ]]; then
+        log_event "ERROR" "${phase}" "installer_checksum_mismatch" "${phase} installer does not match the pinned SHA-256" 1 "path=${installer_path};expected=${expected_sha256};actual=${actual:-none}"
         return 1
     fi
     return 0
+}
+
+verify_gentle_ai_installer() {
+    verify_installer_sha256 "gentle-ai" "$1" "${GENTLE_AI_INSTALL_SHA256}"
 }
 
 # Resolve a vendor-installed CLI before and after the installer. The vendor uses
@@ -3488,11 +3554,25 @@ mod_codex() {
         return
     fi
     if [[ "${OS_FAMILY}" == "macos" ]] && command -v brew >/dev/null 2>&1; then
+        # SEC-02: brew installs its current cask version; setup-ai cannot pin
+        # a cask version through this invocation (#210 owns the decision).
+        # Readback is WARN-only here: the brew cask version is not ours to
+        # fail on, unlike the script path below which is fully pinned.
         run_cmd "codex" brew install --cask codex
+        if command -v codex >/dev/null 2>&1; then
+            local brew_codex_version
+            if capture_cmd brew_codex_version "codex" --optional codex --version; then
+                if [[ "$(printf '%s' "${brew_codex_version}" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | awk 'NR==1')" != "${CODEX_VERSION}" ]]; then
+                    log_event "WARN" "codex" "brew_version_mismatch" \
+                        "Homebrew codex version differs from the SEC-02 pin; brew cask pinning deferred to #210" 0 \
+                        "expected=${CODEX_VERSION};actual=${brew_codex_version}"
+                fi
+            fi
+        fi
     fi
     if ! command -v codex >/dev/null 2>&1; then
         local installer="${TMP_DIR}/install-codex.sh"
-        run_cmd "codex" curl -fsSL https://chatgpt.com/codex/install.sh -o "${installer}"
+        run_cmd "codex" curl -fsSL "${CODEX_INSTALL}" -o "${installer}"
         if (( DRY_RUN == 1 )); then
             dry_run_note "codex" "run the downloaded installer, then verify codex --version"
             return 0
@@ -3501,8 +3581,22 @@ mod_codex() {
             log_event "ERROR" "codex" "installer_missing" "codex installer is empty" 1 "path=${installer}"
             return 1
         }
+        verify_installer_sha256 "codex" "${installer}" "${CODEX_INSTALL_SHA256}"
         # The vendor installer skips its "Start Codex now?" prompt when this is set.
-        run_cmd "codex" env CODEX_NON_INTERACTIVE=1 sh "${installer}"
+        local CODEX_RELEASE="${CODEX_VERSION}"
+        export CODEX_RELEASE
+        run_cmd "codex" env CODEX_NON_INTERACTIVE=1 CODEX_RELEASE="${CODEX_VERSION}" sh "${installer}"
+        # SEC-02: fail closed if the installer ignored CODEX_RELEASE and left a
+        # different version behind; presence alone does not prove the pin.
+        local codex_version
+        if capture_cmd codex_version "codex" codex --version; then
+            if [[ "$(printf '%s' "${codex_version}" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | awk 'NR==1')" != "${CODEX_VERSION}" ]]; then
+                log_event "ERROR" "codex" "version_mismatch" "Installed Codex version does not match the pin" 1 "expected=${CODEX_VERSION};actual=${codex_version}"
+                return 1
+            fi
+        else
+            return 1
+        fi
     fi
     require_command codex
 }
@@ -3524,6 +3618,7 @@ mod_antigravity() {
         log_event "ERROR" "antigravity" "installer_missing" "Antigravity installer is empty" 1 "path=${installer}"
         return 1
     }
+    verify_installer_sha256 "antigravity" "${installer}" "${ANTIGRAVITY_INSTALL_SHA256}"
     run_cmd "antigravity" bash "${installer}"
     require_command agy
 }
@@ -3594,58 +3689,56 @@ mod_opencode() {
         log_event "INFO" "opencode" "already_present" "opencode already installed" 0
     else
         if [[ "${OS_FAMILY}" == "macos" ]]; then
+            # SEC-02: brew installs the tap's current version; setup-ai cannot
+            # pin a formula version through this invocation (#211 owns the
+            # decision). Readback is WARN-only here, like the codex brew
+            # branch: the tap version is not ours to fail on.
             run_cmd "opencode" brew install anomalyco/tap/opencode
+            if command -v opencode >/dev/null 2>&1; then
+                local brew_opencode_version
+                if capture_cmd brew_opencode_version "opencode" --optional opencode --version; then
+                    if [[ "$(printf '%s' "${brew_opencode_version}" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | awk 'NR==1')" != "${OPENCODE_VERSION}" ]]; then
+                        log_event "WARN" "opencode" "brew_version_mismatch" \
+                            "Homebrew opencode version differs from the SEC-02 pin; brew pinning deferred to #211" 0 \
+                            "expected=${OPENCODE_VERSION};actual=${brew_opencode_version}"
+                    fi
+                fi
+            fi
         else
             if (( DRY_RUN == 1 )); then
                 dry_run_note "opencode" \
-                    "curl https://opencode.ai/install + bash install-opencode.sh (with --version when a GitHub token is available), then npm install -g opencode-ai when it fails"
+                    "download the pinned opencode installer (v${OPENCODE_VERSION}) + bash install-opencode.sh --version ${OPENCODE_VERSION}, then npm install -g opencode-ai when it fails"
             else
                 local installer="${TMP_DIR}/install-opencode.sh"
-                local release_json="${TMP_DIR}/opencode-release.json"
-                local token version="" vendor_installed=0
-                token="$(github_api_token)"
+                local vendor_installed=0
 
-                # The vendor installer resolves its release through the
-                # unauthenticated GitHub API, which answers 403 under rate limiting
-                # and then reports "Failed to fetch version information". A token
-                # moves that lookup here and the installer skips its own; without a
-                # token the plain install is still attempted, because the rate limit
-                # is the only thing that made it fail.
-                if [[ -n "${token}" ]]; then
-                    local api_headers="${TMP_DIR}/opencode-github-headers"
-                    # The token stays out of run_cmd's command display: curl reads the header file.
-                    ( umask 077; printf '%s\n' \
-                        "Authorization: Bearer ${token}" \
-                        'Accept: application/vnd.github+json' > "${api_headers}" )
-                    if run_cmd "opencode" --optional curl -fsSL --retry 3 --retry-all-errors --retry-delay 2 \
-                        --header "@${api_headers}" \
-                        "https://api.github.com/repos/anomalyco/opencode/releases/latest" \
-                        -o "${release_json}"; then
-                        if [[ -s "${release_json}" ]]; then
-                            capture_cmd version "opencode" --optional sed -n \
-                                's/.*"tag_name": *"v\([^\"]*\)".*/\1/p' "${release_json}" || version=""
-                        else
-                            log_event "WARN" "opencode" "github_api_empty" \
-                                "GitHub returned no opencode release metadata; leaving the lookup to the vendor installer" 0
-                        fi
-                    else
-                        log_event "WARN" "opencode" "github_api_failed" \
-                            "Could not fetch opencode release metadata; leaving the lookup to the vendor installer" 0
-                    fi
-                else
-                    log_event "INFO" "opencode" "github_api_unauthenticated" \
-                        "No GitHub API token available; the vendor installer does its own release lookup" 0
-                fi
-
-                local -a vendor_args=()
-                [[ -n "${version}" ]] && vendor_args=(--version "${version}")
-                if run_cmd "opencode" --optional curl -fsSL https://opencode.ai/install -o "${installer}" \
-                    && [[ -s "${installer}" ]]; then
-                    if run_cmd "opencode" --optional bash "${installer}" "${vendor_args[@]}"; then
+                # SEC-02: the installer script is fetched from the pinned
+                # raw-at-tag URL and SHA-256-verified before execution, and the
+                # binary is pinned with --version ${OPENCODE_VERSION}. The old
+                # unauthenticated releases/latest lookup is gone: GitHub latest
+                # is now 2.x, which this v1 installer rejects, so resolving it
+                # could only fail into the npm fallback below.
+                if run_cmd "opencode" --optional curl -fsSL "${OPENCODE_INSTALL}" -o "${installer}" \
+                    && [[ -s "${installer}" ]] \
+                    && verify_installer_sha256 "opencode" "${installer}" "${OPENCODE_INSTALL_SHA256}"; then
+                    if run_cmd "opencode" --optional bash "${installer}" "--version" "${OPENCODE_VERSION}"; then
                         if refresh_opencode_path && command -v opencode >/dev/null 2>&1; then
+                            # SEC-02: presence alone does not prove the pin - the
+                            # vendor installer could ignore --version; readback
+                            # fails closed like the npm fallback below.
+                            local opencode_vendor_version
+                            if capture_cmd opencode_vendor_version "opencode" --optional opencode --version; then
+                                if [[ "$(printf '%s' "${opencode_vendor_version}" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | awk 'NR==1')" != "${OPENCODE_VERSION}" ]]; then
+                                    log_event "ERROR" "opencode" "version_mismatch" "Installed opencode version does not match the pin" 1 "expected=${OPENCODE_VERSION};actual=${opencode_vendor_version}"
+                                    return 1
+                                fi
+                            else
+                                log_event "ERROR" "opencode" "version_mismatch" "Installed opencode version does not match the pin" 1 "expected=${OPENCODE_VERSION};actual=<unreadable>"
+                                return 1
+                            fi
                             vendor_installed=1
                             log_event "INFO" "opencode" "vendor_install_succeeded" \
-                                "Installed opencode with the vendor installer" 0 "version=${version:-latest}"
+                                "Installed opencode with the vendor installer" 0 "version=${OPENCODE_VERSION}"
                         else
                             log_event "WARN" "opencode" "vendor_install_unresolved" \
                                 "Vendor installer completed but opencode was not found; using the npm registry fallback" 0
@@ -3656,14 +3749,23 @@ mod_opencode() {
                     fi
                 else
                     log_event "WARN" "opencode" "installer_unavailable" \
-                        "Could not download the vendor installer; using the npm registry fallback" 0 \
+                        "Could not download or verify the vendor installer; using the npm registry fallback" 0 \
                         "path=${installer}"
                 fi
 
                 if (( vendor_installed == 0 )); then
                     log_event "INFO" "opencode" "npm_fallback" "Installing opencode from the npm registry" 0
                     require_command npm
-                    run_cmd "opencode" npm install -g opencode-ai "${allow_scripts[@]}"
+                    # SEC-02: pin the fallback too - an unpinned npm install
+                    # could land a 2.x binary the v1 installer path rejects.
+                    run_cmd "opencode" npm install -g "opencode-ai@${OPENCODE_VERSION}" "${allow_scripts[@]}"
+                    local opencode_fallback_version
+                    if capture_cmd opencode_fallback_version "opencode" --optional opencode --version; then
+                        if [[ "$(printf '%s' "${opencode_fallback_version}" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | awk 'NR==1')" != "${OPENCODE_VERSION}" ]]; then
+                            log_event "ERROR" "opencode" "version_mismatch" "Installed opencode version does not match the pin" 1 "expected=${OPENCODE_VERSION};actual=${opencode_fallback_version}"
+                            return 1
+                        fi
+                    fi
                     log_event "INFO" "opencode" "npm_install_succeeded" \
                         "Installed opencode from the npm registry" 0
                 fi

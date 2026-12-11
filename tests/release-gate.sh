@@ -68,6 +68,9 @@ bash tests/gentle-ai-preset-parity.sh
 step 'SEC-01 pins'
 bash tests/sec01-pins.sh
 
+step 'SEC-02 vendor pins'
+bash tests/sec02-vendor-pins.sh
+
 step 'Dotenv workflows link'
 bash tests/dotenv-workflows-link.sh
 

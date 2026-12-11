@@ -95,6 +95,28 @@ $SkillOptRef = if ($env:SKILLOPT_REF) { $env:SKILLOPT_REF } else { "b91a5f02c620
 $GentleAiRef = if ($env:GENTLE_AI_REF) { $env:GENTLE_AI_REF } else { "v5.3.0" }
 $GentleAiInstallSha256 = if ($env:GENTLE_AI_INSTALL_SHA256) { $env:GENTLE_AI_INSTALL_SHA256 } else { "06e71c130006feb2ec0e783b73d85f42837351f660828c5fb87833861520e289" }
 $GentleAiInstall = if ($env:GENTLE_AI_INSTALL) { $env:GENTLE_AI_INSTALL } else { "https://raw.githubusercontent.com/Gentleman-Programming/gentle-ai/$GentleAiRef/scripts/install.ps1" }
+# SEC-02 pins: vendor installers are fetched pinned (versioned URL where the
+# vendor publishes one, content pin where it does not) and SHA-256-verified
+# before execution. Overriding a version/ref or install URL still requires
+# overriding the matching hash. Version values here are byte-identical to
+# setup-ai.sh; script hashes are per-platform. ps1 has no claude-code vendor
+# script (npm-only there); opencode is npm-only on ps1 and pinned below.
+$UvVersion = if ($env:UV_VERSION) { $env:UV_VERSION } else { "0.13.14" }
+$UvInstallSha256 = if ($env:UV_INSTALL_SHA256) { $env:UV_INSTALL_SHA256 } else { "95087dd5e6bf9cc63fb5b603424cd19024a8761fecd6ff3fbc7121e49ebcdc23" }
+$UvInstall = if ($env:UV_INSTALL) { $env:UV_INSTALL } else { "https://github.com/astral-sh/uv/releases/download/$UvVersion/uv-installer.ps1" }
+$BunVersion = if ($env:BUN_VERSION) { $env:BUN_VERSION } else { "bun-v1.4.5" }
+$BunInstallSha256 = if ($env:BUN_INSTALL_SHA256) { $env:BUN_INSTALL_SHA256 } else { "11195a540a5e7ce6c6992e044b8c0dde17dbb254448098a24d21dd878c796daa" }
+$PiInstallSha256 = if ($env:PI_INSTALL_SHA256) { $env:PI_INSTALL_SHA256 } else { "3ba23d3451e17649495bdee14414ec1f3616ad7ae7246b4edd2e7166e7b3af51" }
+# herdr: pinned raw GitHub URL at the tag. The script still reads the moving
+# herdr.dev/latest.json manifest for the binary: the latest.json manifest remains moving (follow-up, not SEC-02).
+$HerdrRef = if ($env:HERDR_REF) { $env:HERDR_REF } else { "v0.9.5" }
+$HerdrInstallSha256 = if ($env:HERDR_INSTALL_SHA256) { $env:HERDR_INSTALL_SHA256 } else { "369e0d2b5a5f976e11b512f3c4b610a2eba6119732b292a2f587ca8f80fe0baf" }
+$HerdrInstall = if ($env:HERDR_INSTALL) { $env:HERDR_INSTALL } else { "https://raw.githubusercontent.com/herdrdev/herdr/$HerdrRef/distribution/install.ps1" }
+$CodexVersion = if ($env:CODEX_VERSION) { $env:CODEX_VERSION } else { "0.177.1" }
+$CodexInstallSha256 = if ($env:CODEX_INSTALL_SHA256) { $env:CODEX_INSTALL_SHA256 } else { "3b64bb89a409ba3f8f19cc4caf6a44acba1701033e31b70bf0506474c580e980" }
+$CodexInstall = if ($env:CODEX_INSTALL) { $env:CODEX_INSTALL } else { "https://github.com/openai/codex/releases/download/rust-v$CodexVersion/install.ps1" }
+$AntigravityInstallSha256 = if ($env:ANTIGRAVITY_INSTALL_SHA256) { $env:ANTIGRAVITY_INSTALL_SHA256 } else { "51c2cb4fada22ce0228da71b9506370383d6544bfebcec85fe7616a52b805344" }
+$OpencodeVersion = if ($env:OPENCODE_VERSION) { $env:OPENCODE_VERSION } else { "1.19.6" }
 $SkillOptHome = if ($env:SKILLOPT_HOME) { $env:SKILLOPT_HOME } else { Join-Path $HOME ".skillopt" }
 $SkillOptVenv = if ($env:SKILLOPT_VENV) { $env:SKILLOPT_VENV } else { Join-Path $SkillOptHome "venv" }
 $ToonVersion = if ($env:TOON_VERSION) { $env:TOON_VERSION } else { '2.3.0' }
@@ -597,30 +619,61 @@ function Invoke-RemoteScript {
     }
 }
 
-# SEC-01: download the pinned gentle-ai installer as raw bytes (-OutFile), so
-# the SHA-256 is over the exact bytes served, then keep the in-session IEX
-# semantics of Invoke-RemoteScript. A mismatch throws before any execution.
-function Install-GentleAiPinned {
-    $tmp = Join-Path ([IO.Path]::GetTempPath()) ("setup-ai-gentle-ai-" + [guid]::NewGuid().ToString("N") + ".ps1")
+# SEC-01/SEC-02: download a pinned vendor installer as raw bytes (-OutFile),
+# so the SHA-256 is over the exact bytes served, verify it before any
+# execution, then run it in the mode the site already used:
+# -Mode Iex keeps the in-session semantics of Invoke-RemoteScript
+#   (bun/herdr/codex/antigravity/gentle-ai; antigravity must stay in-session:
+#   its script detects sourced execution and an `exit` under IEX would kill
+#   setup-ai, while pwsh -File would flip its throw/exit handling);
+# -Mode File replicates Invoke-RemoteScriptNoPrompt exactly (temp GUID file,
+#   empty-stdin child pwsh -File, throw on non-zero exit, finally cleanup)
+#   for uv/pi.
+# Invoke-RemoteScript / Invoke-RemoteScriptNoPrompt are unchanged; SEC-02
+# call sites stop using them and call this helper instead. A mismatch throws
+# before any execution (fail closed).
+function Install-PinnedRemoteScript {
+    param(
+        [Parameter(Mandatory = $true)][string]$Phase,
+        [Parameter(Mandatory = $true)][string]$Url,
+        [Parameter(Mandatory = $true)][string]$Sha256,
+        [Parameter(Mandatory = $true)][ValidateSet('Iex', 'File')][string]$Mode,
+        [hashtable]$ScriptArguments = @{}
+    )
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ("setup-ai-" + $Phase + "-" + [guid]::NewGuid().ToString("N") + ".ps1")
     try {
-        Invoke-Step -Phase "gentle-ai" -Action {
-            Invoke-WebRequest -UseBasicParsing -Uri $GentleAiInstall -OutFile $tmp
+        Invoke-Step -Phase $Phase -Action {
+            Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $tmp
             $actual = (Get-FileHash -LiteralPath $tmp -Algorithm SHA256).Hash.ToLowerInvariant()
-            if ($actual -cne $GentleAiInstallSha256.ToLowerInvariant()) {
-                throw "gentle-ai installer checksum mismatch (expected=$GentleAiInstallSha256;actual=$actual)"
+            if ($actual -cne $Sha256.ToLowerInvariant()) {
+                throw "$Phase installer checksum mismatch (expected=$Sha256;actual=$actual)"
             }
-            $script = Get-Content -LiteralPath $tmp -Raw
-            Invoke-Expression $script
+            if ($Mode -eq 'File') {
+                $pwshPath = (Get-Process -Id $PID).Path
+                "" | & $pwshPath -NoProfile -ExecutionPolicy Bypass -File $tmp
+                if ($LASTEXITCODE -ne 0) { throw "remote installer exited with code $LASTEXITCODE" }
+            } elseif ($ScriptArguments.Count -gt 0) {
+                $scriptText = Get-Content -LiteralPath $tmp -Raw
+                & ([scriptblock]::Create($scriptText)) @ScriptArguments
+            } else {
+                $scriptText = Get-Content -LiteralPath $tmp -Raw
+                Invoke-Expression $scriptText
+            }
         }
     } finally {
         if (Test-Path -LiteralPath $tmp) {
             try {
                 Remove-Item -LiteralPath $tmp -Force -ErrorAction Stop
             } catch {
-                Write-Log WARN 'gentle-ai' "cleanup_failed" "Could not remove temporary gentle-ai installer: $($_.Exception.Message)"
+                Write-Log WARN $Phase "cleanup_failed" "Could not remove temporary $Phase installer: $($_.Exception.Message)"
             }
         }
     }
+}
+
+# SEC-01 wrapper kept: same name, same IEX semantics, same throw-before-exec.
+function Install-GentleAiPinned {
+    Install-PinnedRemoteScript -Phase "gentle-ai" -Url $GentleAiInstall -Sha256 $GentleAiInstallSha256 -Mode Iex
 }
 
 # Vendor installers decide interactivity from the console, not from flags, so a
@@ -661,7 +714,7 @@ function Ensure-Uv {
     try {
         $env:UV_INSTALL_DIR = $uvDir
         $env:UV_NO_MODIFY_PATH = '1'
-        Invoke-RemoteScriptNoPrompt -Url 'https://astral.sh/uv/install.ps1' -Phase 'uv'
+        Install-PinnedRemoteScript -Phase "uv" -Url $UvInstall -Sha256 $UvInstallSha256 -Mode File
     } finally {
         $env:UV_INSTALL_DIR = $previousInstallDir
         $env:UV_NO_MODIFY_PATH = $previousNoModifyPath
@@ -1475,11 +1528,22 @@ function Mod-Bun {
     Write-Log INFO "bun" "start" "Bun"
     if (Test-Cmd bun) {
         Invoke-Step -Phase "bun" -Verify -Action { bun --version }
+        # Parity with mod_bun (sh): a pre-existing bun still proves the pin.
+        $bunVersionActual = (bun --version).Trim()
+        if ($bunVersionActual -cne ($BunVersion -replace '^bun-', '')) {
+            Write-Log ERROR "bun" "version_mismatch" "Installed Bun version does not match the pin" 1
+            throw "Installed Bun version '$bunVersionActual' does not match the pin '$BunVersion'"
+        }
         Write-Log INFO "bun" "already_present" "bun already installed"
         return
     }
-    Invoke-RemoteScript -Url "https://bun.sh/install.ps1" -Phase "bun"
+    Install-PinnedRemoteScript -Phase "bun" -Url "https://bun.sh/install.ps1" -Sha256 $BunInstallSha256 -Mode Iex -ScriptArguments @{ Version = $BunVersion }
     if (Test-Cmd bun) {
+        $bunVersionActual = (bun --version).Trim()
+        if ($bunVersionActual -cne ($BunVersion -replace '^bun-', '')) {
+            Write-Log ERROR "bun" "version_mismatch" "Installed Bun version does not match the pin" 1
+            throw "Installed Bun version '$bunVersionActual' does not match the pin '$BunVersion'"
+        }
         Invoke-Step -Phase "bun" -Verify -Action { bun --version }
         Write-Log INFO "bun" "installed" "bun available after remote installer"
     } else {
@@ -1647,7 +1711,7 @@ function Mod-Pi {
     # configure it as soon as the root exists - independent of any workflow module.
     Enable-NpmRemoteSources -Dir $PiNpmDir
     if (Test-Cmd pi) { Write-Log INFO "pi" "already_present" "pi already installed"; return }
-    Invoke-RemoteScriptNoPrompt -Url "https://pi.dev/install.ps1" -Phase "pi"
+    Install-PinnedRemoteScript -Phase "pi" -Url "https://pi.dev/install.ps1" -Sha256 $PiInstallSha256 -Mode File
     Update-SessionPath
     if (Test-Cmd pi) {
         Write-Log INFO "pi" "installed" "pi available after remote installer"
@@ -2091,7 +2155,7 @@ function Mod-Herdr {
         Write-Log INFO "herdr" "already_present" "herdr already installed"
         return
     }
-    Invoke-RemoteScript -Url "https://herdr.dev/install.ps1" -Phase "herdr"
+    Install-PinnedRemoteScript -Phase "herdr" -Url $HerdrInstall -Sha256 $HerdrInstallSha256 -Mode Iex
     if (Test-Cmd herdr) {
         Write-Log INFO "herdr" "installed" "herdr available after remote installer"
     } else {
@@ -2772,13 +2836,22 @@ function Mod-Codex {
     # The vendor installer reads CODEX_NON_INTERACTIVE and skips its "Start Codex
     # now?" prompt; without it an unattended run waits on stdin.
     $previousCodexNonInteractive = $env:CODEX_NON_INTERACTIVE
+    $previousCodexRelease = $env:CODEX_RELEASE
     $env:CODEX_NON_INTERACTIVE = "1"
+    $env:CODEX_RELEASE = $CodexVersion
     try {
-        Invoke-RemoteScript -Url "https://chatgpt.com/codex/install.ps1" -Phase "codex"
+        Install-PinnedRemoteScript -Phase "codex" -Url $CodexInstall -Sha256 $CodexInstallSha256 -Mode Iex
     } finally {
         $env:CODEX_NON_INTERACTIVE = $previousCodexNonInteractive
+        $env:CODEX_RELEASE = $previousCodexRelease
     }
     if (Test-Cmd codex) {
+        $codexVersionActual = (codex --version | Out-String).Trim()
+        if ($codexVersionActual -match '([0-9]+\.[0-9]+\.[0-9]+)') { $codexVersionActual = $Matches[1] }
+        if ($codexVersionActual -cne $CodexVersion) {
+            Write-Log ERROR "codex" "version_mismatch" "Installed Codex version does not match the pin" 1
+            throw "Installed Codex version '$codexVersionActual' does not match the pin '$CodexVersion'"
+        }
         Write-Log INFO "codex" "installed" "codex available after remote installer"
     } else {
         Write-Log ERROR "codex" "install_missing" "codex not found on PATH after remote installer" 1
@@ -2793,7 +2866,7 @@ function Mod-Antigravity {
     Add-UserPathDirectory -Directory (Join-Path $env:LOCALAPPDATA 'agy\bin')
     Update-SessionPath
     if (Test-Cmd agy) { Write-Log INFO "antigravity" "already_present" "agy already installed"; return }
-    Invoke-RemoteScript -Url "https://antigravity.google/cli/install.ps1" -Phase "antigravity"
+    Install-PinnedRemoteScript -Phase "antigravity" -Url "https://antigravity.google/cli/install.ps1" -Sha256 $AntigravityInstallSha256 -Mode Iex
     Add-UserPathDirectory -Directory (Join-Path $env:LOCALAPPDATA 'agy\bin')
     Update-SessionPath
     if (Test-Cmd agy) {
@@ -2902,13 +2975,18 @@ function Mod-Opencode {
     $npmAvailable = Test-Cmd npm
     $allowScripts = @()
     if ($npmAvailable -and (Test-NpmInstallScriptsSupport -Phase "opencode")) { $allowScripts = @('--allow-scripts=opencode-ai') }
+    $opencodeInstalledThisRun = $false
     if (Test-Cmd opencode) {
         Write-Log INFO "opencode" "already_present" "opencode already installed"
     } else {
+        $opencodeInstalledThisRun = $true
         if (-not $npmAvailable) {
             throw "npm not found; opencode cannot be installed"
         }
-        Invoke-Step -Phase "opencode" -Action { npm install -g opencode-ai @allowScripts }
+        # SEC-02 parity with setup-ai.sh: the npm install is the only ps1
+        # opencode path, so it carries the pin (${OpencodeVersion}) instead of
+        # resolving latest; readback below fails closed on drift.
+        Invoke-Step -Phase "opencode" -Action { npm install -g "opencode-ai@$OpencodeVersion" @allowScripts }
         # npm writes the shim into the user PATH; refresh this session so the
         # verification below sees it without a new shell (parity with setup-ai.sh).
         Update-SessionPath
@@ -2916,6 +2994,11 @@ function Mod-Opencode {
             Write-Log ERROR "opencode" "install_missing" "opencode not found on PATH after npm install" 1
             throw "opencode not found on PATH after npm install"
         }
+        # SEC-02: no version readback here - a stub left by a blocked
+        # postinstall exits 1 under $PSNativeCommandUseErrorActionPreference
+        # and would abort before the npm rebuild repair below can run. The
+        # pin check sits after rebuild + final CLI verification, where the
+        # stub is already proven gone.
     }
     # Repair an install the blocked postinstall left on the stub: reinstalling does not
     # re-run it (npm treats the package as already installed), which is why an earlier
@@ -2928,6 +3011,19 @@ function Mod-Opencode {
     # The stub exits 1 with its own message, so the exit code of the CLI - not the
     # existence of the shim - is what proves the real launcher is installed.
     $null = Invoke-Step -Phase "opencode" -Verify -Action { opencode --version }
+    # SEC-02 post-repair readback (see install branch): only now, after rebuild
+    # fixed any stub, can --version output be trusted to prove the pin. Scoped
+    # to installs from this run, mirroring mod_opencode (sh): a pre-existing
+    # opencode from another installer keeps the already_present contract on
+    # both sides instead of failing on a pin it never claimed.
+    if ($opencodeInstalledThisRun) {
+        $opencodeVersionActual = (opencode --version | Out-String).Trim()
+        if ($opencodeVersionActual -match '([0-9]+\.[0-9]+\.[0-9]+)') { $opencodeVersionActual = $Matches[1] }
+        if ($opencodeVersionActual -cne $OpencodeVersion) {
+            Write-Log ERROR "opencode" "version_mismatch" "Installed opencode version does not match the pin" 1
+            throw "Installed opencode version '$opencodeVersionActual' does not match the pin '$OpencodeVersion'"
+        }
+    }
     Set-OpenCodePiBin
     @"
   OpenCode Go (paid) is hosted-model access; after install run: opencode auth login
