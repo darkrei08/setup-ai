@@ -1245,6 +1245,30 @@ assert_transient_rename_retry() {
         "path=${io_js};context=${context}"
 }
 
+# Prove every installed workflow copy carries the transient-rename retry.
+# A copy counts only when anchored by its exact package.json path; a root
+# without one holds no installed copy here, so it neither proves nor fails
+# the check. Returns 1 when any installed copy lacks io.js or the marker.
+verify_pi_workflows_retry() {
+    local root root_pkg root_io checked=0 proven=0
+    for root in "$@"; do
+        root_pkg="${root}/node_modules/pi-extensible-workflows/package.json"
+        [[ -f "${root_pkg}" ]] || continue
+        checked=$((checked + 1))
+        root_io="${root}/node_modules/pi-extensible-workflows/dist/src/io.js"
+        if assert_transient_rename_retry "${root_io}" "pi-workflows" "root=${root}"; then
+            proven=$((proven + 1))
+        fi
+    done
+    if (( proven != checked )); then
+        log_event "ERROR" "pi-workflows" "retry_unproven" \
+            "An installed workflow artifact lacks the transient-rename retry" 1 \
+            "checked=${checked};proven=${proven};remedy=reinstall the latest pi-extensible-workflows release"
+        return 1
+    fi
+    return 0
+}
+
 # Derive the last path segment of a Pi package source, so a manifest line can be
 # recognised as the workflow package the pi-workflows module owns. Identity
 # comparisons for the readback check live in the Node/PowerShell helper.
@@ -2485,15 +2509,11 @@ mod_pi_workflows() {
             "${PI_EXTENSIONS_DIR}/piextworkflows.ts"
     fi
 
-    # 2. Prove the artifact pi will load carries the transient-rename retry the published
-    #    release ships. Reading the installed file - not the install command - is the only
-    #    proof of which build was loaded; an unproven root is reported, never hidden.
-    local root root_io
-    for root in "${PI_EXTENSIONS_DIR}" "${DOTENV_EXT_DIR}" "${PI_NPM_DIR}"; do
-        [[ -d "${root}" ]] || continue
-        root_io="${root}/node_modules/pi-extensible-workflows/dist/src/io.js"
-        assert_transient_rename_retry "${root_io}" "pi-workflows" "root=${root}" || continue
-    done
+    # 2. Prove the artifacts pi will load carry the transient-rename retry the published
+    #    release ships. Reading the installed files - not the install command - is the
+    #    only proof of which builds were loaded; every installed copy must prove it,
+    #    because pi may load any of these roots. Uninstalled roots do not count.
+    verify_pi_workflows_retry "${PI_EXTENSIONS_DIR}" "${DOTENV_EXT_DIR}" "${PI_NPM_DIR}"
 }
 
 # --- pi-packages ------------------------------------------------------------

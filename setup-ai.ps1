@@ -996,6 +996,29 @@ function Assert-TransientRenameRetry {
     return $true
 }
 
+# Prove every installed workflow copy carries the transient-rename retry.
+# A copy counts only when anchored by its exact package.json path; a root
+# without one holds no installed copy here, so it neither proves nor fails
+# the check. Throws when any installed copy lacks io.js or the marker.
+function Verify-PiWorkflowsRetry {
+    param([string[]]$Roots)
+
+    $checked = 0
+    $proven = 0
+    foreach ($root in $Roots) {
+        $rootPkg = Join-Path $root "node_modules\pi-extensible-workflows\package.json"
+        if (-not (Test-Path -LiteralPath $rootPkg -PathType Leaf)) { continue }
+        $checked++
+        $rootIo = Join-Path $root "node_modules\pi-extensible-workflows\dist\src\io.js"
+        if (Assert-TransientRenameRetry -IoJs $rootIo -Phase "pi-workflows" -Context "root=$root") { $proven++ }
+    }
+    if ($proven -ne $checked) {
+        Write-Log ERROR "pi-workflows" "retry_unproven" "An installed workflow artifact lacks the transient-rename retry" 1 "checked=$checked;proven=$proven;remedy=reinstall the latest pi-extensible-workflows release"
+        throw "An installed workflow artifact lacks the transient-rename retry"
+    }
+    return $true
+}
+
 # Derive the last path segment of a Pi package source, so a manifest line can be
 # recognised as the workflow package the pi-workflows module owns. Identity
 # comparisons for the readback check live in the Node/PowerShell helper.
@@ -1884,13 +1907,11 @@ function Mod-PiWorkflows {
             -TargetBarrel (Join-Path $PiExtDir "piextworkflows.ts")
     }
 
-    # Prove the artifact pi will load carries the transient-rename retry. Reading the installed
-    # file - not the install command - is the only proof of which build was loaded.
-    foreach ($root in @($PiExtDir, $dotenvExtDir, $PiNpmDir)) {
-        if (-not (Test-Path -LiteralPath $root -PathType Container)) { continue }
-        $rootIo = Join-Path $root "node_modules\pi-extensible-workflows\dist\src\io.js"
-        $null = Assert-TransientRenameRetry -IoJs $rootIo -Phase "pi-workflows" -Context "root=$root"
-    }
+    # Prove the artifacts pi will load carry the transient-rename retry. Reading the installed
+    # files - not the install command - is the only proof of which builds were loaded; every
+    # installed copy must prove it, because pi may load any of these roots. Uninstalled roots
+    # do not count.
+    $null = Verify-PiWorkflowsRetry -Roots @($PiExtDir, $dotenvExtDir, $PiNpmDir)
 }
 
 # --- pi-packages ------------------------------------------------------------
