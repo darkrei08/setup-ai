@@ -12,11 +12,11 @@ output="$({
 } 2>&1)"
 
 for expected in \
-    'npx --yes hyperframes skills update' \
-    'impeccable install -y --providers=claude' \
+    'npx --yes hyperframes@0.10.35 skills update' \
+    'impeccable@4.13.8 install -y --providers=claude' \
     '--scope=global --no-hooks' \
-    'npm install -g typescript-express-starter' \
-    'npm install -g @alibaba-group/open-code-review' \
+    'npm install -g typescript-express-starter@11.2.0' \
+    'npm install -g @alibaba-group/open-code-review@1.14.11' \
     '34f519533bc175d2fe287ab8316b0dd99bb9cc43'; do
     if ! grep -F -- "${expected}" <<<"${output}" >/dev/null; then
         printf 'missing planned action: %s\n' "${expected}" >&2

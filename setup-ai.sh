@@ -139,6 +139,19 @@ OPENCODE_VERSION="${OPENCODE_VERSION:-1.19.6}"
 OPENCODE_INSTALL_SHA256="${OPENCODE_INSTALL_SHA256:-a2dd59522b9a091b6cdb2e4870c0f2135f7da09807cd5a7e04222d4316925b72}"
 OPENCODE_INSTALL="${OPENCODE_INSTALL:-https://raw.githubusercontent.com/anomalyco/opencode/v${OPENCODE_VERSION}/install}"
 
+# SEC-05 pins: npm/npx installs run at exact versions, never at the latest dist-tag. The
+# opencode npm fallback was already pinned in SEC-02; these cover the rest.
+# Deliberately NOT env-overridable (unlike the SEC-02 refs): an env override could
+# restore a dist-tag and defeat the pin. Bump in-repo, byte-identical sh/ps1.
+NPM_VERSION="12.2.3"
+SKILLS_CLI_VERSION="1.10.1"
+SKILLS_CLI_SPEC="skills@${SKILLS_CLI_VERSION}"
+CLAUDE_CODE_NPM_VERSION="2.1.341"
+IMPECCABLE_VERSION="4.13.8"
+HYPERFRAMES_VERSION="0.10.35"
+TYPESCRIPT_EXPRESS_STARTER_VERSION="11.2.0"
+OPEN_CODE_REVIEW_VERSION="1.14.11"
+
 ENGINEERING_EXCELLENCE_SLUG="${ENGINEERING_EXCELLENCE_SLUG:-darkrei08/Engineering-Excellence}"
 ENGINEERING_EXCELLENCE_SKILL="engineering-excellence"
 
@@ -148,7 +161,7 @@ ENGINEERING_EXCELLENCE_SKILL="engineering-excellence"
 # its agent "*" means every detected agent. module "extras" entries are selectable one
 # by one (--extras <id>[,<id>...]); their agents must be universal (shared
 # ~/.agents/skills root) because they are staged before the canonical copy.
-# Every install runs: npx skills@latest add <source> --skill <skill> --global --agent <agent> --copy --yes
+# Every install runs: npx ${SKILLS_CLI_SPEC} add <source> --skill <skill> --global --agent <agent> --copy --yes
 SKILL_REGISTRY=(
     "herdr|skills|herdrdev/herdr|herdr|*"
     "mattpocock|skills|mattpocock/skills|triage,grill-me,grilling,wayfinder,domain-modeling,prototype,research|*"
@@ -886,7 +899,7 @@ module_desc() {
     case "$1" in
         base) printf '%s\n' "System packages (build tools, git, gh, python, neovim, jq, imagemagick, go, clipboard)" ;;
         lazyvim) printf '%s\n' "Neovim x86_64 tarball and LazyVim starter (headless sync)" ;;
-        node) printf '%s\n' "Node.js 22+ + npm@latest (nvm on Unix, winget on Windows)" ;;
+        node) printf '%s\n' "Node.js 22+ + pinned npm (nvm on Unix, winget on Windows)" ;;
         bun) printf '%s\n' "Bun runtime" ;;
         toon) printf '%s\n' "TOON CLI converter (installed; verify: toon --version)" ;;
         lea) printf '%s\n' "LEA context encoder (installed vendored module; verify: node -e encodeLEA)" ;;
@@ -1876,8 +1889,17 @@ mod_node() {
 
     assert_node_minimum
 
-    # npm@latest (NOT npm@12 - that version does not exist).
-    run_cmd "node" npm install -g npm@latest
+    # SEC-05: pinned npm (not the latest dist-tag); readback fails closed on drift.
+    # Dry-run plans the install only - the binary does not exist yet to read back.
+    run_cmd "node" npm install -g "npm@${NPM_VERSION}"
+    if (( DRY_RUN == 0 )); then
+        local npm_installed_version
+        capture_cmd npm_installed_version "node" npm --version
+        if [[ "${npm_installed_version}" != "${NPM_VERSION}" ]]; then
+            log_event "ERROR" "node" "version_mismatch" "Installed npm version does not match the pin" 1 "expected=${NPM_VERSION};actual=${npm_installed_version}"
+            return 1
+        fi
+    fi
     run_optional "node" npm cache verify
 
     # Make node/npm reachable under sudo (nvm's dir is not on sudo's secure_path),
@@ -2481,7 +2503,7 @@ mod_ee() {
         (
             cd -- "${HOME}"
             run_cmd "engineering-excellence" \
-                npx --yes skills@latest add "${ENGINEERING_EXCELLENCE_SLUG}" \
+                npx --yes "${SKILLS_CLI_SPEC}" add "${ENGINEERING_EXCELLENCE_SLUG}" \
                 --skill "${ENGINEERING_EXCELLENCE_SKILL}" --global --agent "${agent}" --copy --yes </dev/null
         )
         target_agents+=("${agent}")
@@ -2493,7 +2515,7 @@ mod_ee() {
         (
             cd -- "${HOME}"
             run_cmd "engineering-excellence" \
-                npx --yes skills@latest add "${ENGINEERING_EXCELLENCE_SLUG}" \
+                npx --yes "${SKILLS_CLI_SPEC}" add "${ENGINEERING_EXCELLENCE_SLUG}" \
                 --skill "${ENGINEERING_EXCELLENCE_SKILL}" --global --agent pi --copy --yes </dev/null
         )
         target_agents=(pi)
@@ -2538,7 +2560,7 @@ mod_skills() {
             (
                 cd -- "${HOME}"
                 run_cmd "skills" \
-                    npx --yes skills@latest add "${source}" \
+                    npx --yes "${SKILLS_CLI_SPEC}" add "${source}" \
                     --skill "${skill_list[@]}" --global --agent "${agent}" --copy --yes </dev/null
             )
         done
@@ -2858,12 +2880,25 @@ mod_claude_code() {
         local npm_version npm_major
         capture_cmd npm_version "claude-code" npm --version
         npm_major="${npm_version%%.*}"
+        # SEC-05: pin the fallback too (mirror opencode SEC-02); readback below
+        # fails closed on drift.
         if [[ "${npm_major}" =~ ^[0-9]+$ ]] && (( npm_major >= 12 )); then
-            run_cmd "claude-code" npm install -g @anthropic-ai/claude-code --allow-scripts=@anthropic-ai/claude-code
+            run_cmd "claude-code" npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_NPM_VERSION}" --allow-scripts=@anthropic-ai/claude-code
         else
-            run_cmd "claude-code" npm install -g @anthropic-ai/claude-code
+            run_cmd "claude-code" npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_NPM_VERSION}"
         fi
         export PATH="${HOME}/.local/bin:${PATH}"
+        if ! command -v claude >/dev/null 2>&1; then
+            log_event "ERROR" "claude-code" "install_missing" "Claude Code CLI not found after npm fallback install" 1
+            return 1
+        fi
+        local claude_npm_version claude_npm_normalized
+        capture_cmd claude_npm_version "claude-code" claude --version
+        claude_npm_normalized="$(printf '%s' "${claude_npm_version}" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | awk 'NR==1')"
+        if [[ "${claude_npm_normalized}" != "${CLAUDE_CODE_NPM_VERSION}" ]]; then
+            log_event "ERROR" "claude-code" "version_mismatch" "Installed Claude Code version does not match the pin" 1 "expected=${CLAUDE_CODE_NPM_VERSION};actual=${claude_npm_version}"
+            return 1
+        fi
     fi
     require_command claude
     capture_cmd claude_version "claude-code" claude --version
@@ -4236,7 +4271,7 @@ install_extras_skill() {
     (
         cd "${stage_cwd}"
         run_cmd "extras" env HOME="${stage_home}" USERPROFILE="${stage_home}" \
-            npx --yes skills@latest add "${source}" --skill "${skill}" --global --agent "${agent}" --copy --yes </dev/null
+            npx --yes "${SKILLS_CLI_SPEC}" add "${source}" --skill "${skill}" --global --agent "${agent}" --copy --yes </dev/null
     )
     (( DRY_RUN == 1 )) && return 0
     [[ -f "${staged}/SKILL.md" ]] || {
@@ -4317,34 +4352,36 @@ extras_marker_matches() {
 }
 
 # A global package is verified only as a real directory whose package.json names it exactly.
+# With a third argument the installed version must equal the SEC-05 pin too.
 extras_npm_package_verified() {
-    local package="$1" package_dir="$2"
+    local package="$1" package_dir="$2" expected_version="${3:-}"
     if [[ "${package}" == @*/* && ( -L "${package_dir%/*}" || ! -d "${package_dir%/*}" ) ]]; then
         return 1
     fi
     [[ -d "${package_dir}" && ! -L "${package_dir}" && -f "${package_dir}/package.json" && ! -L "${package_dir}/package.json" ]] || return 1
-    node -e 'const fs=require("node:fs");const [file,name]=process.argv.slice(1);process.exit(JSON.parse(fs.readFileSync(file,"utf8")).name===name?0:1)' \
-        "${package_dir}/package.json" "${package}" 2>/dev/null
+    node -e 'const fs=require("node:fs");const [file,name,ver]=process.argv.slice(1);const p=JSON.parse(fs.readFileSync(file,"utf8"));process.exit(p.name===name&&(!ver||p.version===ver)?0:1)' \
+        "${package_dir}/package.json" "${package}" "${expected_version}" 2>/dev/null
 }
 
 # Only a package this run installed gets the ownership marker; an existing one is verified and left unowned.
+# SEC-05: $2 is the pinned version; an existing install at another version fails closed.
 install_extras_global_package() {
-    local package="$1" npm_root package_dir expected="setup-ai extras npm-global $1"
+    local package="$1" expected_version="$2" npm_root package_dir expected="setup-ai extras npm-global $1"
     capture_cmd npm_root "extras" npm root -g
     package_dir="${npm_root}/${package}"
     if [[ -e "${package_dir}" || -L "${package_dir}" ]]; then
-        if ! extras_npm_package_verified "${package}" "${package_dir}"; then
+        if ! extras_npm_package_verified "${package}" "${package_dir}" "${expected_version}"; then
             log_event "ERROR" "extras" "package_unverified" \
-                "Preserving an existing global package whose identity could not be verified" 1 "path=${package_dir}"
+                "Preserving an existing global package whose identity or pinned version could not be verified" 1 "path=${package_dir};expected_version=${expected_version}"
             return 1
         fi
         log_event "INFO" "extras" "package_preserved" "Existing global package verified and left in place" 0 "path=${package_dir}"
         return 0
     fi
-    run_cmd "extras" npm install -g "${package}"
-    if ! extras_npm_package_verified "${package}" "${package_dir}"; then
+    run_cmd "extras" npm install -g "${package}@${expected_version}"
+    if ! extras_npm_package_verified "${package}" "${package_dir}" "${expected_version}"; then
         log_event "ERROR" "extras" "package_unverified" \
-            "Installed global package identity could not be verified" 1 "path=${package_dir}"
+            "Installed global package identity or pinned version could not be verified" 1 "path=${package_dir};expected_version=${expected_version}"
         return 1
     fi
     printf '%s\n' "${expected}" > "${package_dir}/.setup-ai-owned"
@@ -4444,16 +4481,35 @@ mod_extras() {
     # --extras narrows the module to the chosen registry entries.
     [[ -z "${EXTRAS_ONLY}" ]] || return 0
 
-    run_cmd "extras" npx --yes impeccable install -y --providers=claude,codex,opencode,gemini,antigravity,pi --scope=global --no-hooks </dev/null
-    run_cmd "extras" npx --yes hyperframes skills update </dev/null
+    # SEC-05: pinned npx tools with fail-closed version readbacks. Both CLIs
+    # answer --version with their npm package version (impeccable shim prints
+    # pkg.version; hyperframes root --version prints the package version).
+    run_cmd "extras" npx --yes "impeccable@${IMPECCABLE_VERSION}" install -y --providers=claude,codex,opencode,gemini,antigravity,pi --scope=global --no-hooks </dev/null
+    if (( DRY_RUN == 0 )); then
+        local impeccable_version_readback
+        capture_cmd impeccable_version_readback "extras" npx --yes "impeccable@${IMPECCABLE_VERSION}" --version </dev/null
+        if [[ "$(printf '%s' "${impeccable_version_readback}" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | awk 'NR==1')" != "${IMPECCABLE_VERSION}" ]]; then
+            log_event "ERROR" "extras" "version_mismatch" "Impeccable version readback does not match the pin" 1 "expected=${IMPECCABLE_VERSION};actual=${impeccable_version_readback}"
+            return 1
+        fi
+    fi
+    run_cmd "extras" npx --yes "hyperframes@${HYPERFRAMES_VERSION}" skills update </dev/null
+    if (( DRY_RUN == 0 )); then
+        local hyperframes_version_readback
+        capture_cmd hyperframes_version_readback "extras" npx --yes "hyperframes@${HYPERFRAMES_VERSION}" --version </dev/null
+        if [[ "$(printf '%s' "${hyperframes_version_readback}" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | awk 'NR==1')" != "${HYPERFRAMES_VERSION}" ]]; then
+            log_event "ERROR" "extras" "version_mismatch" "HyperFrames version readback does not match the pin" 1 "expected=${HYPERFRAMES_VERSION};actual=${hyperframes_version_readback}"
+            return 1
+        fi
+    fi
     if (( DRY_RUN == 1 )); then
-        run_cmd "extras" npm install -g typescript-express-starter
-        run_cmd "extras" npm install -g @alibaba-group/open-code-review
+        run_cmd "extras" npm install -g "typescript-express-starter@${TYPESCRIPT_EXPRESS_STARTER_VERSION}"
+        run_cmd "extras" npm install -g "@alibaba-group/open-code-review@${OPEN_CODE_REVIEW_VERSION}"
         dry_run_note "extras" "copy CLI-Anything ${CLI_ANYTHING_REF} .pi-extension/cli-anything into ${PI_EXTENSIONS_DIR}/cli-anything with an ownership marker"
         return 0
     fi
-    install_extras_global_package typescript-express-starter
-    install_extras_global_package @alibaba-group/open-code-review
+    install_extras_global_package typescript-express-starter "${TYPESCRIPT_EXPRESS_STARTER_VERSION}"
+    install_extras_global_package @alibaba-group/open-code-review "${OPEN_CODE_REVIEW_VERSION}"
     install_cli_anything
 }
 

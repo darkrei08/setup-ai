@@ -132,9 +132,9 @@ if (!shellOptional.includes('"graphify"') || !/'graphify'\s*=\s*\$true/.test(pow
 }
 const bashStage = sh.match(/install_extras_skill\(\) \{([\s\S]*?)\n\}/)?.[1] ?? '';
 const psStage = ps.match(/function Install-ExtrasSkill \{([\s\S]*?)\n\}/)?.[1] ?? '';
-if (!bashStage.includes('cd "${stage_cwd}"') || !/skills@latest add[^\n]*--global --agent/.test(bashStage) ||
+if (!bashStage.includes('cd "${stage_cwd}"') || !/SKILLS_CLI_SPEC/.test(bashStage) || !/--global --agent/.test(bashStage) ||
     !bashStage.includes('"${stage_home}/.agents/skills/${skill}"') ||
-    !psStage.includes('Push-Location -LiteralPath $stageHome') || !/skills@latest add[^\n]*--global --agent/.test(psStage) ||
+    !psStage.includes('Push-Location -LiteralPath $stageHome') || !/\$SkillsCliSpec/.test(psStage) || !/--global --agent/.test(psStage) ||
     !psStage.includes('Join-Path $stageHome ".agents\\\\skills\\\\$Skill"')) {
   throw new Error('extras skills must be staged locally before canonical installation');
 }
@@ -165,18 +165,19 @@ for (const skill of [
 ]) {
   if (!sh.includes(skill) || !ps.includes(skill)) throw new Error(`Missing extras skill ${skill}`);
 }
-const impeccableInstallArgs = 'impeccable install -y --providers=claude,codex,opencode,gemini,antigravity,pi --scope=global --no-hooks';
-if (!bashExtras.includes(impeccableInstallArgs) || !psExtras.includes(impeccableInstallArgs)) {
+if (!bashExtras.includes("\"impeccable@${IMPECCABLE_VERSION}\"") || !psExtras.includes('"impeccable@$ImpeccableVersion"') ||
+    !bashExtras.includes('install -y --providers=claude,codex,opencode,gemini,antigravity,pi --scope=global --no-hooks') ||
+    !psExtras.includes('install -y --providers=claude,codex,opencode,gemini,antigravity,pi --scope=global --no-hooks')) {
   throw new Error('extras must install Impeccable globally without hooks');
 }
 const cliAnythingRef = '34f519533bc175d2fe287ab8316b0dd99bb9cc43';
-if (!bashExtras.includes('npx --yes hyperframes skills update </dev/null') ||
-    !psExtras.includes("'' | npx --yes hyperframes skills update") ||
+if (!bashExtras.includes('"hyperframes@${HYPERFRAMES_VERSION}" skills update') ||
+    !psExtras.includes('"hyperframes@$HyperframesVersion" skills update') ||
     !sh.includes(`CLI_ANYTHING_REF="${cliAnythingRef}"`) || !ps.includes(`$CliAnythingRef = '${cliAnythingRef}'`)) {
   throw new Error('extras must update HyperFrames skills non-interactively and pin CLI-Anything in both scripts');
 }
 for (const pkg of ['typescript-express-starter', '@alibaba-group/open-code-review']) {
-  if (!bashExtras.includes(`install_extras_global_package ${pkg}`) ||
+  if (!bashExtras.includes(`install_extras_global_package ${pkg} "`) ||
       !psExtras.includes(`Install-ExtrasGlobalPackage -Package '${pkg}'`) ||
       !sh.includes(`npm-global|extras|${pkg}|-|setup-ai extras npm-global ${pkg}`)) {
     throw new Error(`extras must install, mark, and catalog ${pkg} in both scripts`);
@@ -216,13 +217,13 @@ for (const needle of [
   if (!sh.includes(needle)) throw new Error(`Bash missing ${needle}`);
 }
 const powershellClaude = ps.match(/function Mod-ClaudeCode \{([\s\S]*?)\n\}/)?.[1] ?? '';
-if (!powershellClaude.includes('npm install -g @anthropic-ai/claude-code') ||
+if (!powershellClaude.includes('@anthropic-ai/claude-code@$ClaudeCodeNpmVersion') ||
     powershellClaude.includes('https://claude.ai/install.ps1') ||
     powershellClaude.includes('Invoke-RemoteScriptNoPrompt')) {
   throw new Error('Claude Code PowerShell install must use npm directly');
 }
 for (const needle of [
-  'npm install -g @anthropic-ai/claude-code',
+  'ClaudeCodeNpmVersion',
   'function Mod-ClaudeCode',
   'nvim --headless "+Lazy! sync" +qa',
   '$script:LazyVimCloned',

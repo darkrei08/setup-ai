@@ -41,6 +41,9 @@ PI_AGENT_DIR="${TEST_DIR}/agent"
 HOME="${TEST_DIR}/home"
 export HOME
 DRY_RUN=1
+# SEC-05 pin vars the extracted product functions read (top-level in setup-ai.sh).
+NPM_VERSION="12.2.3"
+CLAUDE_CODE_NPM_VERSION="2.1.341"
 mkdir -p "${TMP_DIR}" "${PI_AGENT_DIR}" "${HOME}" "${TEST_DIR}/bin"
 : > "${HUMAN_LOG}"
 log_event() { printf '%s|%s|%s|%s|%s|%s\n' "$1" "$2" "$3" "$4" "${5:-0}" "${6:-}" >> "${HUMAN_LOG}"; }
@@ -95,8 +98,13 @@ check_claude_version_stays_local() {
         section() { :; }
         require_command() { :; }
         run_cmd() { :; }
-        capture_cmd() { printf -v "$1" '%s' "9.9.9"; }
-        DRY_RUN=0 OS_FAMILY=linux PATH="${TEST_DIR}/empty-path"
+        # SEC-05: the fallback readback compares to the pin; the stub must
+        # report the pinned version for both npm and claude probes, and a fake
+        # claude on PATH stands in for the stubbed npm install.
+        capture_cmd() { printf -v "$1" '%s' "${CLAUDE_CODE_NPM_VERSION}"; }
+        printf '#!/usr/bin/env bash\nprintf "%%s\\n" "%s"\n' "${CLAUDE_CODE_NPM_VERSION}" > "${TEST_DIR}/bin/claude"
+        chmod +x "${TEST_DIR}/bin/claude"
+        DRY_RUN=0 OS_FAMILY=linux PATH="${TEST_DIR}/bin:/usr/bin:/bin"
         mod_claude_code >/dev/null || exit 1
         [[ -z "${claude_version+set}" ]]
     )
@@ -136,7 +144,7 @@ check_mod_node_dry_run_plans_all_steps() {
     grep -q 'would-run: nvm install 22' "${plan}" || return 1
     grep -q 'would-run: nvm alias default 22' "${plan}" || return 1
     grep -q 'would-run: nvm use 22' "${plan}" || return 1
-    grep -q 'would-run: npm install -g npm@latest' "${plan}" || return 1
+    grep -q 'would-run: npm install -g npm@12.2.3' "${plan}" || return 1
     grep -q '|dry_run_note|.*nvm.sh' "${HUMAN_LOG}"
 }
 

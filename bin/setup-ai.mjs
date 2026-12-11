@@ -34,7 +34,7 @@ const PKG_ROOT = join(__dirname, "..");
 // core:false => optional (unchecked by default in the menu).
 const MODULES = [
   { name: "base",         core: true,  category: "System", desc: "System packages (build tools, git, gh, python, neovim, jq, imagemagick, go, clipboard)" },
-  { name: "node",         core: true,  category: "System", desc: "Node.js 22+ + npm@latest (nvm on Unix, winget on Windows)" },
+  { name: "node",         core: true,  category: "System", desc: "Node.js 22+ + pinned npm (nvm on Unix, winget on Windows)" },
   { name: "bun",          core: true,  category: "System", desc: "Bun runtime" },
   { name: "toon",         core: false, category: "Context", desc: "TOON CLI converter (installed; verify: toon --version)" },
   { name: "lea",          core: false, category: "Context", desc: "LEA context encoder (installed vendored module; verify: node -e encodeLEA)" },
