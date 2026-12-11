@@ -1,6 +1,6 @@
 {
   "name": "@darkrei08/setup-ai",
-  "version": "4.1.1",
+  "version": "4.2.0",
   "description": "Cross-OS installer for an AI coding toolchain (pi, codex, antigravity, opencode, herdr, gentle-ai/gga, Engineering Excellence, Archify skills) with an interactive module menu and per-agent MCP registration.",
   "type": "module",
   "bin": {

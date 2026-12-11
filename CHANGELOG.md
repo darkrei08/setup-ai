@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.2.0] - 2026-12-11
+
 ### Added
 
 - 2026-12-10/11: native CI verification on `windows-latest` and `macos-latest` (#173), staged diff-only GGA review (`gga run --diff-only`, #174), Archify documentation in the README, fixes from #175-#178, documentation updates from #181-#185, and Gentle AI preset parity hardening (#192).
@@ -15,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - CLIProxyAPI Compose ownership check no longer refuses the stack's own project on macOS when Docker reports the directory with duplicate slashes; normalization is spelling-only (no symlink resolution) and mirrored in PowerShell.
 - `".github/workflows/publish.yml"` distinguishes a staged npm publication (`awaiting-approval`, owner 2FA) from a published-but-not-yet-visible version (`visibility-unverified`) and from other registry conflicts; the classifier is sourced from the default branch so recovery dispatches work for older tags, and `registry-verified` requires the npm provenance attestation in addition to integrity and `gitHead`.
+- `link_dotenv_workflow_extensions` (bash) repoints a dangling target symlink and a barrel symlink-to-directory instead of failing, matching PowerShell (#187).
+- Pi package ownership: installing a package whose registration is absent now replaces a valid same-identity receipt with a stale source instead of failing `pi_receipt_unverified` forever; foreign or corrupt receipts stay byte-identical (#189).
+- The LLMLingua module recovers from a partial venv (`pyvenv.cfg` present, python missing) by recreating it with `uv venv --clear`, scoped to non-link uv-created venvs; a healthy venv keeps the verified-runtime early return (#190).
 
 ### Documentation
 
