@@ -4041,6 +4041,39 @@ mod_cliproxyapi() {
                     "CLIPROXYAPI_BASE_URL must not embed credentials, a query or a fragment" 1
                 return 1
             fi
+            # SEC-08: plain http carries the apiKey in cleartext; allow it only to
+            # loopback/private/CGNAT (tailnet) hosts, validated as numeric IPs or an
+            # exact localhost/::1 — a hostname prefix such as 10.attacker.example must not pass.
+            if [[ "${base_url}" == http://* ]]; then
+                local remote_host="${base_url#http://}"
+                if [[ "${remote_host}" == \[* ]]; then
+                    remote_host="${remote_host%%]*}"
+                    remote_host="${remote_host#\[}"
+                else
+                    remote_host="${remote_host%%[:/?#]*}"
+                fi
+                local sec08_private=0
+                case "${remote_host}" in
+                    localhost | '[::1]' | '::1') sec08_private=1 ;;
+                    *)
+                        if [[ "${remote_host}" =~ ^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$ ]]; then
+                            local o1="${BASH_REMATCH[1]}" o2="${BASH_REMATCH[2]}" o3="${BASH_REMATCH[3]}" o4="${BASH_REMATCH[4]}"
+                            if (( 10#${o1} <= 255 && 10#${o2} <= 255 && 10#${o3} <= 255 && 10#${o4} <= 255 )); then
+                                if (( 10#${o1} == 127 || 10#${o1} == 10 )); then sec08_private=1
+                                elif (( 10#${o1} == 192 && 10#${o2} == 168 )); then sec08_private=1
+                                elif (( 10#${o1} == 172 && 10#${o2} >= 16 && 10#${o2} <= 31 )); then sec08_private=1
+                                elif (( 10#${o1} == 100 && 10#${o2} >= 64 && 10#${o2} <= 127 )); then sec08_private=1
+                                fi
+                            fi
+                        fi
+                        ;;
+                esac
+                if (( sec08_private == 0 )); then
+                    log_event "ERROR" "cliproxyapi" "remote_url_insecure_http" \
+                        "CLIPROXYAPI_BASE_URL uses plain http to a non-private host; use https or a loopback/private/tailnet address" 1
+                    return 1
+                fi
+            fi
             if (( DRY_RUN == 1 )); then
                 dry_run_note "cliproxyapi" "set baseUrl=${base_url} in ${client_file}; no Docker and no local stack"
                 return 0
@@ -4073,6 +4106,16 @@ mod_cliproxyapi() {
             if (url.protocol !== 'http:' && url.protocol !== 'https:') fail('CLIPROXYAPI_BASE_URL must be http or https');
             if (url.username || url.password) fail('CLIPROXYAPI_BASE_URL must not embed credentials');
             if (url.search || url.hash) fail('CLIPROXYAPI_BASE_URL must not have a query or fragment');
+            if (url.protocol === 'http:') {
+                const h = url.hostname.toLowerCase().replace(/^\[/, '').replace(/\]$/, '');
+                let isPrivate = h === 'localhost' || h === '::1';
+                if (!isPrivate && require('node:net').isIPv4(h)) {
+                    const [a, b] = h.split('.').map(Number);
+                    isPrivate = a === 127 || a === 10 || (a === 192 && b === 168)
+                        || (a === 172 && b >= 16 && b <= 31) || (a === 100 && b >= 64 && b <= 127);
+                }
+                if (!isPrivate) fail('CLIPROXYAPI_BASE_URL uses plain http to a non-private host; use https or a loopback/private/tailnet address');
+            }
             const baseUrl = url.origin + url.pathname.replace(/\/+$/, '');
 
             let target;

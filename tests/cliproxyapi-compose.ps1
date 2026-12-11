@@ -271,6 +271,16 @@ try {
         Set-Content -LiteralPath $clientFile -Value '{"baseUrl":"http://a","apiKey":"k"}'
         try { Mod-Cliproxyapi; throw "Accepted $url" } catch { if ($_.Exception.Message -eq "Accepted $url") { throw } }
     }
+    # SEC-08: plain http to a public host is rejected; private http and public https pass.
+    foreach ($url in 'http://8.8.8.8:8317', 'http://example.com:8317', 'http://100.128.0.1:8317', 'http://10.attacker.example:8317', 'http://localhost.attacker.example:8317', 'http://999.10.0.1:8317') {
+        $env:CLIPROXYAPI_BASE_URL = $url
+        try { Mod-Cliproxyapi; throw "SEC-08 accepted public http $url" } catch { if ($_.Exception.Message -eq "SEC-08 accepted public http $url") { throw } }
+        if (-not ($script:Events -match '^remote_url_insecure_http\|')) { throw "SEC-08 insecure_http not logged for $url" }
+    }
+    foreach ($url in 'http://127.0.0.1:8317', 'http://100.95.65.95:8317', 'https://example.com:8317', 'http://[::1]:8317') {
+        $env:CLIPROXYAPI_BASE_URL = $url
+        try { Mod-Cliproxyapi } catch { throw "SEC-08 rejected $url : $($_.Exception.Message)" }
+    }
     $env:CLIPROXYAPI_BASE_URL = 'http://10.0.0.5:8317'
     Remove-Item Env:CLIPROXYAPI_MODE -ErrorAction SilentlyContinue
     Remove-Item Env:CLIPROXYAPI_BASE_URL -ErrorAction SilentlyContinue
