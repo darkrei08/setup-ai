@@ -106,6 +106,7 @@ pwsh -NoProfile -File tests/powershell-uninstall-reparse.ps1
 pwsh -NoProfile -File tests/powershell-pi-workflows-retry.ps1
 pwsh -NoProfile -File tests/powershell-pi-package-id.ps1
 pwsh -NoProfile -File tests/powershell-graphify-lookup.ps1
+pwsh -NoProfile -File tests/powershell-path-after-installer.ps1
 pwsh -NoProfile -File tests/cliproxyapi-compose.ps1
 
 step 'Package content'
