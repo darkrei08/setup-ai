@@ -74,6 +74,10 @@ VERBOSE="${VERBOSE:-0}"
 NONINTERACTIVE="${NONINTERACTIVE:-0}"
 PI_WORKFLOW_VERSION="${PI_WORKFLOW_VERSION:-}"
 AIMEM_REF="${AIMEM_REF:-v0.1.0}"
+# SEC-04 pins: the installers below are SHA-256-verified before execution.
+# Overriding a ref still requires overriding the matching hash.
+AIMEM_INSTALL_SHA256="${AIMEM_INSTALL_SHA256:-79516123c73cf4347cd9022408481ef2e9884b893206fa2dc77ade760cbdcfb4}"
+NVM_INSTALL_SHA256="${NVM_INSTALL_SHA256:-2d8359a64a3cb07c02389ad88ceecd43f2fa469c06104f92f98df5b6f315275f}"
 AIMEM_VERSION="${AIMEM_VERSION:-0.1.0}"
 AIMEM_PREFIX="${AIMEM_PREFIX:-${HOME}/.local}"
 SKILLOPT_REPO="${SKILLOPT_REPO:-https://github.com/darkrei08/SkillOpt.git}"
@@ -1717,6 +1721,7 @@ mod_ai_memory() {
     fi
     require_command curl
     run_cmd "ai-memory" curl -fsSL "https://raw.githubusercontent.com/darkrei08/ai-memory-kit/${AIMEM_REF}/install.sh" -o "${installer}"
+    verify_installer_sha256 "ai-memory" "${installer}" "${AIMEM_INSTALL_SHA256}"
     if [[ "${OS_FAMILY}" == "macos" ]]; then
         # shellcheck disable=SC2016 # \$REF is a literal sed pattern token, not a shell expansion
         run_cmd "ai-memory" sed -i '' 's|/tar.gz/refs/heads/\$REF|/tar.gz/\$REF|g' "${installer}"
@@ -1880,6 +1885,7 @@ mod_node() {
         local installer="${TMP_DIR}/install-nvm.sh"
         run_cmd "node" curl -fsSL \
             "https://raw.githubusercontent.com/nvm-sh/nvm/${NVM_VERSION}/install.sh" -o "${installer}"
+        if (( DRY_RUN == 0 )); then verify_installer_sha256 "node" "${installer}" "${NVM_INSTALL_SHA256}"; fi
         run_cmd "node" bash "${installer}"
     fi
 
