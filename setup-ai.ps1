@@ -3431,7 +3431,7 @@ function Mod-Extras {
     # SEC-05: pinned npx tools with fail-closed version readbacks. Both CLIs
     # answer --version with their npm package version (impeccable shim prints
     # pkg.version; hyperframes root --version prints the package version).
-    Invoke-Step -Phase 'extras' -Action { npx --yes "impeccable@$ImpeccableVersion" install -y --providers=claude,codex,opencode,gemini,antigravity,pi --scope=global --no-hooks }
+    Invoke-Step -Phase 'extras' -Action { npx --yes "impeccable@$ImpeccableVersion" install -y "--providers=claude,codex,opencode,gemini,antigravity,pi" --scope=global --no-hooks }
     if (-not $DryRun) {
         Invoke-Step -Phase 'extras' -Verify -Action { $script:SetupAiImpeccableReadback = (& npx --yes "impeccable@$ImpeccableVersion" --version | Out-String).Trim() }
         $impeccableMatch = [regex]::Match($script:SetupAiImpeccableReadback, '\d+\.\d+\.\d+')
