@@ -25,7 +25,7 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import process from "node:process";
-import { chosenNames, createRenderer, initState, reduce, view } from "./menu.mjs";
+import { chosenNames, createRenderer, initState, reduce, splitKeys, view } from "./menu.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PKG_ROOT = join(__dirname, "..");
@@ -170,6 +170,7 @@ function interactiveMenu() {
     draw(state);
 
     const cleanup = () => {
+      if (escTimer) { clearTimeout(escTimer); escTimer = null; }
       try {
         stdin.setRawMode(false);
       } catch (err) {
@@ -184,8 +185,13 @@ function interactiveMenu() {
     // of hanging or exiting silently.
     const onEnd = () => { cleanup(); reject(new Error("stdin closed before a choice was made")); };
 
-    const onData = (key) => {
-      state = reduce(state, key, menuModules);
+    let keyBuffer = "";
+    let escTimer = null;
+    const applyKeys = (keys) => {
+      for (const key of keys) {
+        state = reduce(state, key, menuModules);
+        if (state.done) break;
+      }
       if (state.done === "quit") {
         cleanup();
         process.stdout.write("\nAborted.\n");
@@ -195,6 +201,22 @@ function interactiveMenu() {
         resolve(chosenNames(state, menuModules));
       } else {
         draw(state);
+      }
+    };
+    const onData = (chunk) => {
+      if (escTimer) { clearTimeout(escTimer); escTimer = null; }
+      const { keys, rest } = splitKeys(keyBuffer + chunk);
+      keyBuffer = rest;
+      applyKeys(keys);
+      if (keyBuffer && !state.done) {
+        // Lone ESC (or split CSI) with no continuation: flush as keys after a
+        // short grace period so Escape navigation stays responsive (#233 GGA).
+        escTimer = setTimeout(() => {
+          escTimer = null;
+          const pending = keyBuffer; keyBuffer = "";
+          applyKeys(splitKeys(pending).keys.length ? splitKeys(pending).keys : [pending]);
+        }, 35);
+        escTimer.unref?.();
       }
     };
     stdin.on("data", onData);
