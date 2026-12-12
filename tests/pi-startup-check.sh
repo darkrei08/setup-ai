@@ -126,8 +126,8 @@ check_effective_agent_dir() {
 
 check_powershell_wiring() {
     local repair_line startup_line
-    repair_line="$(grep -n '^[[:space:]]*Repair-QuietToolsConflict$' "${ROOT}/setup-ai.ps1")" || return 1
-    startup_line="$(grep -n '^[[:space:]]*Test-PiStartup$' "${ROOT}/setup-ai.ps1")" || return 1
+    repair_line="$(tr -d '\r' < "${ROOT}/setup-ai.ps1" | grep -n '^[[:space:]]*Repair-QuietToolsConflict$')" || return 1
+    startup_line="$(tr -d '\r' < "${ROOT}/setup-ai.ps1" | grep -n '^[[:space:]]*Test-PiStartup$')" || return 1
     [[ "${repair_line%%:*}" -lt "${startup_line%%:*}" ]] \
         && grep -Fq 'throw "pi startup verification failed' "${ROOT}/setup-ai.ps1" \
         && grep -Fq 'Get-Command -Name pi -CommandType Application' "${ROOT}/setup-ai.ps1" \

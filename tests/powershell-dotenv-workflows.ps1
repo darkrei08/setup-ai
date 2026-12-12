@@ -152,8 +152,8 @@ try {
     Assert-True ($dotenvInstall[0].Arguments -contains 'pi-extensible-workflows@7.8.9') 'dotenv install did not use the resolved workflow version'
     Assert-True (Test-Path -LiteralPath (Join-Path $fixture.DotenvExt '.npmrc')) 'dotenv .npmrc was not created'
     $dotenvNpmrc = Get-Content -Raw -LiteralPath (Join-Path $fixture.DotenvExt '.npmrc')
-    Assert-True ($dotenvNpmrc -match '(?m)^allow-remote=all$') 'dotenv npm 12 remote-source opt-in is missing'
-    Assert-True ($dotenvNpmrc -match '(?m)^ignore-scripts=false$') 'dotenv ignore-scripts=false is missing'
+    Assert-True ($dotenvNpmrc -match '(?m)^allow-remote=all\r?$') 'dotenv npm 12 remote-source opt-in is missing'
+    Assert-True ($dotenvNpmrc -match '(?m)^ignore-scripts=false\r?$') 'dotenv ignore-scripts=false is missing'
     $dotenvPackage = Join-Path $fixture.DotenvExt 'node_modules/pi-extensible-workflows/package.json'
     Assert-Equal ((Get-Content -Raw -LiteralPath $dotenvPackage | ConvertFrom-Json).version) '7.8.9' 'dotenv package version was not verified'
 
