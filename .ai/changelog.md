@@ -1,5 +1,9 @@
 # Change & refactor log
 
+## 2026-12-13 — Remove unused PowerShell remote-script wrappers
+
+Removed the uncalled `Invoke-RemoteScript` and `Invoke-RemoteScriptNoPrompt` wrappers from `setup-ai.ps1`. All installer call sites already use the checksum-verified `Install-PinnedRemoteScript` helper; behavior and cross-platform module registries are unchanged. Focused syntax, parity, resilience, shellcheck, and PowerShell tests passed. The Bash container gates remain blocked by the pre-existing `opencode-postinstall.sh` fixture failures; the PowerShell container row passed.
+
 ## 2026-12-11 — Docs/status hygiene (#157) and 4.1.1 publication state
 
 npm `latest` is 4.1.1 and public (dist-tags verified 2026-12-11); `main` is `8ebd81d`, `dev` is `78c0a78` including #173/#174, merges #181-#185, and #192. Finished `odd/tasks/` files moved to `odd/archive/` with status headers; `port-forwarding-test-hosts.md` stays open as blocked (D3 transferred to #194, native CI on `windows-latest`/`macos-latest` exists since #173). Registry-install certification of v4.1.1 remains NOT recorded. See `CHANGELOG.md` [Unreleased].
