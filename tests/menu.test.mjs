@@ -1,7 +1,7 @@
 // Drives the progressive menu with scripted keys and a tiny terminal emulator.
 // Run: node tests/menu.test.mjs
 import assert from "node:assert/strict";
-import { chosenNames, createRenderer, frameWidth, initState, reduce, supportsCursorUp, view } from "../bin/menu.mjs";
+import { categoriesOf, chosenNames, createRenderer, frameWidth, initState, reduce, splitKeys, supportsCursorUp, view } from "../bin/menu.mjs";
 
 const modules = [
   { name: "base", category: "System", core: true, desc: "d" },
@@ -212,5 +212,44 @@ assert.equal(modRun.s.screen, "summary");
 const summaryView = view({ screen: "summary", cursor: 0, custom: true, selected: new Set(["base", "pi"]) }, modules);
 assert.ok(summaryView.some((l) => l.includes("System") && l.includes("(1): base")));
 assert.ok(summaryView.some((l) => l.includes("Agents") && l.includes("(1): pi")));
+
+// #233: narrow terminal must not throw (title clamped to inner width).
+for (const cols of [18, 19, 20, 21, 24]) {
+  const lines = view(initState(modules), modules, cols);
+  assert.ok(lines.length >= 3);
+  // Header/rule/footer must fit the frame; body rows are truncated by the renderer (fit).
+  for (const line of lines.slice(0, 3)) assert.ok(stripAnsi(line).length <= frameWidth(cols) + 2);
+}
+// #233: coalesced chunks split into single keys; incomplete CSI stays buffered.
+assert.deepEqual(splitKeys("jj").keys, ["j", "j"]);
+assert.deepEqual(splitKeys("\x1b[Aj\r").keys, ["\x1b[A", "j", "\r"]);
+assert.deepEqual(splitKeys("\x1b["), { keys: [], rest: "\x1b[" });
+assert.deepEqual(splitKeys("j\x1b"), { keys: ["j"], rest: "\x1b" });
+assert.deepEqual(splitKeys("\x1b[A\x1b[B").keys, ["\x1b[A", "\x1b[B"]);
+// Applying a coalesced chunk twice moves twice (regression: "jj" used to no-op).
+{
+  let s = initState(modules);
+  for (const k of splitKeys("jj").keys) s = reduce(s, k, modules);
+  assert.equal(s.cursor, 2 % 5);
+}
+// #233: data-driven config — custom title/presets/category order, core default unchanged.
+{
+  const cfg = {
+    title: "Custom Setup",
+    presets: [
+      { id: "core", label: "Core", desc: "d" },
+      { id: "custom", label: "Custom", desc: "d" },
+    ],
+    categoryOrder: ["Agents", "System"],
+    minimal: ["base"],
+    gentleAi: ["pi"],
+  };
+  const lines = view(initState(modules), modules, 80, cfg);
+  assert.ok(lines.some((l) => stripAnsi(l).includes("Custom Setup")));
+  assert.deepEqual(categoriesOf(modules, cfg), ["Agents", "System"]);
+  let s = initState(modules);
+  s = reduce(s, ENTER, modules, cfg); // core preset -> summary, core selection
+  assert.deepEqual(chosenNames(s, modules), ["base", "node", "pi"]);
+}
 
 console.log("menu tests passed");

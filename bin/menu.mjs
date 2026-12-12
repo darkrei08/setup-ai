@@ -11,23 +11,47 @@ export const PRESETS = [
 const MINIMAL = ["base", "node", "pi"];
 const GENTLE_AI = ["base", "node", "pi", "pi-workflows", "gentle-ai"];
 export const CATEGORY_ORDER = ["System", "Context", "Agents", "Skills & workflows", "Memory & review", "Editors", "Extras", "Gateway"];
+export const DEFAULT_MENU_CONFIG = { title: "AI Dev Suite setup", presets: PRESETS, categoryOrder: CATEGORY_ORDER, minimal: MINIMAL, gentleAi: GENTLE_AI };
+const cfgOf = (config) => ({ ...DEFAULT_MENU_CONFIG, ...(config ?? {}) });
 
 // 18 = title width: the narrowest frame that still renders the banner.
 export const frameWidth = (cols) => Math.max(18, Math.min(70, (Number.isFinite(cols) ? cols : 80) - 3));
 
-const presetSelection = (id, modules) =>
-  id === "all" ? modules.map((m) => m.name)
-    : id === "minimal" ? modules.filter((m) => MINIMAL.includes(m.name)).map((m) => m.name)
-      : id === "gentle-ai" ? modules.filter((m) => GENTLE_AI.includes(m.name)).map((m) => m.name)
+const presetSelection = (id, modules, config) => {
+  const cfg = cfgOf(config);
+  return id === "all" ? modules.map((m) => m.name)
+    : id === "minimal" ? modules.filter((m) => cfg.minimal.includes(m.name)).map((m) => m.name)
+      : id === "gentle-ai" ? modules.filter((m) => cfg.gentleAi.includes(m.name)).map((m) => m.name)
         : modules.filter((m) => m.core).map((m) => m.name);
+};
 
-export const categoriesOf = (modules) =>
-  CATEGORY_ORDER.filter((c) => modules.some((m) => m.category === c));
+export const categoriesOf = (modules, config) =>
+  cfgOf(config).categoryOrder.filter((c) => modules.some((m) => m.category === c));
 const inCategory = (modules, c) => modules.filter((m) => m.category === c);
 
 export function initState(modules) {
   return { screen: "preset", cursor: 0, category: null, custom: false, done: null,
     selected: new Set(modules.filter((m) => m.core).map((m) => m.name)) };
+}
+
+// Split a raw stdin chunk into single keys. Complete escape sequences are one
+// key; a trailing lone ESC or incomplete CSI prefix is returned as ""-prefixed
+// remainder via { rest } so the caller can buffer it for the next chunk.
+export function splitKeys(raw) {
+  const keys = [];
+  let i = 0;
+  while (i < raw.length) {
+    if (raw[i] === "\x1b") {
+      if (i + 1 >= raw.length) return { keys, rest: raw.slice(i) };
+      if (raw[i + 1] !== "[") { keys.push("\x1b"); i++; continue; }
+      let j = i + 2;
+      while (j < raw.length && !/[A-Za-z@~]/.test(raw[j])) j++;
+      if (j >= raw.length) return { keys, rest: raw.slice(i) };
+      keys.push(raw.slice(i, j + 1)); i = j + 1; continue;
+    }
+    keys.push(raw[i]); i++;
+  }
+  return { keys, rest: "" };
 }
 
 export function normalizeKey(raw) {
@@ -41,36 +65,37 @@ export function normalizeKey(raw) {
   return null;
 }
 
-const rowCount = (s, modules) =>
-  s.screen === "preset" ? PRESETS.length
-    : s.screen === "categories" ? categoriesOf(modules).length + 1
+const rowCount = (s, modules, config) =>
+  s.screen === "preset" ? cfgOf(config).presets.length
+    : s.screen === "categories" ? categoriesOf(modules, config).length + 1
       : s.screen === "modules" ? inCategory(modules, s.category).length + 2
         : s.screen === "extras" ? inCategory(modules, "Extras").length + 2
           : 0;
 
 // Returns a new state; state.done becomes "confirm" or "quit" when finished.
-export function reduce(state, rawKey, modules) {
+export function reduce(state, rawKey, modules, config) {
   const key = normalizeKey(rawKey);
   if (!key) return state;
+  const cfg = cfgOf(config);
   const s = { ...state, selected: new Set(state.selected) };
   if (key === "quit") return { ...s, done: "quit" };
   const go = (screen) => Object.assign(s, { screen, cursor: 0 });
   if (key === "up" || key === "down") {
-    const n = rowCount(s, modules);
+    const n = rowCount(s, modules, cfg);
     if (n) s.cursor = (s.cursor + (key === "up" ? -1 : 1) + n) % n;
     return s;
   }
   if (s.screen === "preset") {
     if (key === "back") return { ...s, done: "quit" };
     if (key !== "enter") return s;
-    const id = PRESETS[s.cursor].id;
+    const id = cfg.presets[s.cursor].id;
     s.custom = id === "custom";
     if (s.custom) return go("categories");
-    s.selected = new Set(presetSelection(id, modules));
+    s.selected = new Set(presetSelection(id, modules, cfg));
     return go("summary");
   }
   if (s.screen === "categories") {
-    const cats = categoriesOf(modules);
+    const cats = categoriesOf(modules, cfg);
     if (key === "back") return go("preset");
     if (key !== "enter") return s;
     if (s.cursor === cats.length) return go("summary");
@@ -84,7 +109,7 @@ export function reduce(state, rawKey, modules) {
     const summaryIdx = extras.length + 1;
     if (key === "back") {
       go("categories");
-      s.cursor = categoriesOf(modules).indexOf("Extras");
+      s.cursor = categoriesOf(modules, cfg).indexOf("Extras");
       return s;
     }
     if (key === "space") {
@@ -93,7 +118,7 @@ export function reduce(state, rawKey, modules) {
         s.selected.has(name) ? s.selected.delete(name) : s.selected.add(name);
       } else if (s.cursor === returnIdx) {
         go("categories");
-        s.cursor = categoriesOf(modules).indexOf("Extras");
+        s.cursor = categoriesOf(modules, cfg).indexOf("Extras");
       } else if (s.cursor === summaryIdx) {
         go("summary");
       }
@@ -110,7 +135,7 @@ export function reduce(state, rawKey, modules) {
         s.selected.has(name) ? s.selected.delete(name) : s.selected.add(name);
       } else if (s.cursor === returnIdx) {
         go("categories");
-        s.cursor = categoriesOf(modules).indexOf("Extras");
+        s.cursor = categoriesOf(modules, cfg).indexOf("Extras");
       } else if (s.cursor === summaryIdx) {
         go("summary");
       }
@@ -124,7 +149,7 @@ export function reduce(state, rawKey, modules) {
     const summaryIdx = mods.length + 1;
     if (key === "back") {
       go("categories");
-      s.cursor = categoriesOf(modules).indexOf(s.category);
+      s.cursor = categoriesOf(modules, cfg).indexOf(s.category);
       return s;
     }
     if (key === "space") {
@@ -133,7 +158,7 @@ export function reduce(state, rawKey, modules) {
         s.selected.has(name) ? s.selected.delete(name) : s.selected.add(name);
       } else if (s.cursor === returnIdx) {
         go("categories");
-        s.cursor = categoriesOf(modules).indexOf(s.category);
+        s.cursor = categoriesOf(modules, cfg).indexOf(s.category);
       } else if (s.cursor === summaryIdx) {
         go("summary");
       }
@@ -150,7 +175,7 @@ export function reduce(state, rawKey, modules) {
         s.selected.has(name) ? s.selected.delete(name) : s.selected.add(name);
       } else if (s.cursor === returnIdx) {
         go("categories");
-        s.cursor = categoriesOf(modules).indexOf(s.category);
+        s.cursor = categoriesOf(modules, cfg).indexOf(s.category);
       } else if (s.cursor === summaryIdx) {
         go("summary");
       }
@@ -180,9 +205,10 @@ const H = (t) => bold(rose.mauve, t);       // section headings
 const M = (t) => paint(rose.subtext, t);    // muted help text
 const pointer = (on) => (on ? paint(rose.lavender, "▸") : " ");
 
-export function view(state, modules, cols) {
+export function view(state, modules, cols, config) {
+  const cfg = cfgOf(config);
   const inner = frameWidth(cols);
-  const title = "AI Dev Suite setup";
+  const title = String(cfg.title).slice(0, inner);
   const left = Math.floor((inner - title.length) / 2);
   const rule = paint(rose.lavender, "╔" + "═".repeat(inner) + "╗");
   const footer = paint(rose.lavender, "╚" + "═".repeat(inner) + "╝");
@@ -191,19 +217,19 @@ export function view(state, modules, cols) {
   const count = `${state.selected.size}/${modules.length} selected`;
   if (state.screen === "preset") {
     lines.push(`  ${H("Step 1/3: choose a preset")}`, `  ${M("Arrows/j-k move   Enter select   q quit")}`, "");
-    PRESETS.forEach((p, i) => {
-      const count = p.id === "custom" ? "" : `${presetSelection(p.id, modules).length} modules`;
+    cfg.presets.forEach((p, i) => {
+      const count = p.id === "custom" ? "" : `${presetSelection(p.id, modules, cfg).length} modules`;
       lines.push(`${pointer(i === state.cursor)} ${p.label.padEnd(12)} ${count.padEnd(11)} ${p.desc}`);
     });
   } else if (state.screen === "categories") {
     lines.push(`  ${H("Step 2/3: pick a category")} (${B(count)})`, `  ${M("Arrows/j-k move   Enter open   Esc back   q quit")}`, "");
-    categoriesOf(modules).forEach((c, i) => {
+    categoriesOf(modules, cfg).forEach((c, i) => {
       const mods = inCategory(modules, c);
       const n = mods.filter((m) => state.selected.has(m.name)).length;
       const subtitle = c === "Extras" ? " [submenu]" : "";
       lines.push(`${pointer(i === state.cursor)} ${(c + subtitle).padEnd(25)} ${n}/${mods.length}`);
     });
-    lines.push(`${pointer(state.cursor === categoriesOf(modules).length)} Continue to summary`);
+    lines.push(`${pointer(state.cursor === categoriesOf(modules, cfg).length)} Continue to summary`);
   } else if (state.screen === "extras") {
     const extras = inCategory(modules, "Extras");
     const countSelected = extras.filter((m) => state.selected.has(m.name)).length;
@@ -247,7 +273,7 @@ export function view(state, modules, cols) {
     if (!names.length) {
       lines.push("  (nothing selected)");
     } else {
-      categoriesOf(modules).forEach((c) => {
+      categoriesOf(modules, cfg).forEach((c) => {
         const inCat = inCategory(modules, c).filter((m) => state.selected.has(m.name));
         if (inCat.length) {
           lines.push(`  ${B(c)} (${inCat.length}): ` + inCat.map((m) => m.name).join(", "));
