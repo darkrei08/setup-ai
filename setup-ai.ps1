@@ -3045,7 +3045,13 @@ function Mod-Opencode {
     $allowScripts = @()
     if ($npmAvailable -and (Test-NpmInstallScriptsSupport -Phase "opencode")) { $allowScripts = @('--allow-scripts=opencode-ai') }
     $opencodeInstalledThisRun = $false
+    $opencodePresent = $false
     if (Test-Cmd opencode) {
+        # A shim on PATH is not proof it executes (a stale shim can point at a
+        # missing binary); only a successful version probe earns already_present.
+        $opencodePresent = [bool](Invoke-Step -Phase "opencode" -Optional -Verify -Action { opencode --version })
+    }
+    if ($opencodePresent) {
         Write-Log INFO "opencode" "already_present" "opencode already installed"
     } else {
         $opencodeInstalledThisRun = $true
@@ -3270,7 +3276,7 @@ function Install-ExtrasSkill {
         New-Item -ItemType Directory -Force -Path $canonical | Out-Null
         if (Test-Path -LiteralPath $target) {
             $item = Get-Item -Force -LiteralPath $target
-            if ($item.LinkType -or -not $item.PSIsContainer -or -not (Test-DirectoryContentEqual $staged $target)) { throw "Preserving existing conflicting skill ($target)" }
+            if ($item.LinkType -or -not $item.PSIsContainer -or -not (Test-DirectoryContentEqual $staged $target)) { Write-Log WARN 'extras' 'skill_conflict_preserved' "Preserving existing conflicting skill; skipping this skill and its links ($target)"; $script:ExtrasSkillPreserved = $true; return }
             return
         }
         Invoke-Step -Phase 'extras' -Action { Copy-Item -LiteralPath $staged -Destination $target -Recurse }
@@ -3304,9 +3310,9 @@ function Link-ExtrasSkill {
                 } catch {
                     throw "Could not resolve existing skill link ($target)"
                 }
-                if ($linkTarget -notcontains $canonicalTarget) { throw "Preserving existing conflicting skill link ($target)" }
+                if ($linkTarget -notcontains $canonicalTarget) { Write-Log WARN 'extras' 'skill_link_conflict_preserved' "Preserving existing conflicting skill link; skipping this harness root ($target)"; continue }
             } elseif (-not $item.PSIsContainer -or -not (Test-DirectoryContentEqual $canonical $target)) {
-                throw "Preserving existing conflicting skill copy ($target)"
+                Write-Log WARN 'extras' 'skill_link_conflict_preserved' "Preserving existing conflicting skill copy; skipping this harness root ($target)"; continue
             }
         } else {
             New-Item -ItemType Directory -Force -Path $root | Out-Null
@@ -3422,8 +3428,16 @@ function Mod-Extras {
     }
     foreach ($entry in ($SkillRegistry | Where-Object { $_.Module -eq 'extras' -and (-not $ExtrasOnly -or $ExtrasOnly -ccontains $_.Id) })) {
         foreach ($skill in $entry.Skills) {
-            foreach ($agent in $entry.Agents) { Install-ExtrasSkill -Source $entry.Source -Skill $skill -Agent $agent }
-            Link-ExtrasSkill -Skill $skill
+            # Flag, not return value: Invoke-Step output flows through this
+            # function's pipeline, so a numeric sentinel would false-positive.
+            $script:ExtrasSkillPreserved = $false
+            foreach ($agent in $entry.Agents) { Install-ExtrasSkill -Source $entry.Source -Skill $skill -Agent $agent | Out-Null }
+            $preserved = $script:ExtrasSkillPreserved
+            if ($preserved) {
+                Write-Log WARN 'extras' 'skill_link_skipped' "Skipping links for preserved conflicting skill ($skill)"
+            } else {
+                Link-ExtrasSkill -Skill $skill
+            }
         }
     }
     # -Extras narrows the module to the chosen registry entries.
@@ -4263,10 +4277,10 @@ foreach ($m in $selected) {
     try { & $ModuleFn[$m]; $script:SucceededModules += $m; Write-Host ("  OK  {0} completed" -f $m) -ForegroundColor Green }
     catch {
         $script:FailedModules += $m
-        Write-Log ERROR "modules" "module_failed" "Module $m failed: $($_.Exception.Message)" 1
-        # Fail-fast: mirror the Bash ERR trap so we never run modules whose
-        # ordered prerequisites just failed.
-        break
+        Write-Log ERROR "modules" "module_failed" "Module $m failed: $($_.Exception.Message); continuing with the remaining modules" 1
+        # Continue past the failure: modules check their own prerequisites, so
+        # one failed module must not skip the rest of the plan. The run still
+        # reports failure at the end via $script:FailedModules.
     }
 }
 

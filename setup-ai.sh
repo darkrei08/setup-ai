@@ -424,6 +424,7 @@ SELECTED_DISPLAY=""
 CURRENT_MODULE=""
 RUN_ACTIVE=0
 MODULES_OK=""
+MODULES_FAILED=""
 DRY_RUN_PARTIAL=""
 # Post-install steps a module cannot perform for the user (an interactive login, a
 # token). They are printed with the closing summary so they are not buried in the log.
@@ -448,6 +449,10 @@ SUMMARY_WRITTEN=0
 # `set -u` on the bash 3.2 that macOS ships. Module names never contain spaces.
 module_succeeded() {
     [[ " ${MODULES_OK} " == *" $1 "* ]]
+}
+
+module_failed() {
+    [[ " ${MODULES_FAILED} " == *" $1 "* ]]
 }
 
 # One machine-readable outcome per executed step, so the summary is counted from the
@@ -540,7 +545,7 @@ write_run_summary() {
     for m in "${module_names[@]}"; do
         if module_succeeded "${m}"; then
             status="success"; m_success=$(( m_success + 1 ))
-        elif [[ "${outcome}" != "success" && "${m}" == "${CURRENT_MODULE}" ]]; then
+        elif module_failed "${m}" || [[ "${outcome}" != "success" && "${m}" == "${CURRENT_MODULE}" ]]; then
             status="failed"; m_failed=$(( m_failed + 1 ))
         else
             status="skipped"; m_skipped=$(( m_skipped + 1 ))
@@ -2913,7 +2918,7 @@ mod_claude_code() {
     section "Claude Code"
     export PATH="${HOME}/.local/bin:${PATH}"
     if (( DRY_RUN == 1 )); then
-        dry_run_note "claude-code" "curl https://claude.ai/install.sh | bash (no-prompt vendor helper), then verify claude --version"
+        dry_run_note "claude-code" "download the pinned claude.ai installer to a temp file, SHA-256 verify it, run it, then verify claude --version; pinned npm fallback"
         return 0
     fi
     if command -v claude >/dev/null 2>&1; then
@@ -3817,8 +3822,11 @@ mod_opencode() {
     if command -v npm >/dev/null 2>&1 && npm install-scripts --help >/dev/null 2>&1; then
         allow_scripts=(--allow-scripts=opencode-ai)
     fi
-    if command -v opencode >/dev/null 2>&1; then
-        log_event "INFO" "opencode" "already_present" "opencode already installed" 0
+    # A shim on PATH is not proof it executes (a stale shim can point at a
+    # missing binary); only a successful version probe earns already_present.
+    local oc_probe=""
+    if command -v opencode >/dev/null 2>&1 && capture_cmd oc_probe "opencode" --optional opencode --version; then
+        log_event "INFO" "opencode" "already_present" "opencode already installed" 0 "version=${oc_probe}"
     else
         if [[ "${OS_FAMILY}" == "macos" ]]; then
             # #211: pinned tap formula file + SHA-256 (anomalyco tap opencode.rb
@@ -4433,9 +4441,9 @@ install_extras_skill() {
     run_cmd "extras" mkdir -p "${canonical}"
     if [[ -e "${target}" || -L "${target}" ]]; then
         if [[ ! -d "${target}" || -L "${target}" ]] || ! diff -qr "${staged}" "${target}" >/dev/null; then
-            log_event "ERROR" "extras" "skill_conflict" \
-                "Preserving an existing conflicting skill" 1 "path=${target}"
-            return 1
+            log_event "WARN" "extras" "skill_conflict_preserved" \
+                "Preserving an existing conflicting skill; skipping this skill and its links" 0 "path=${target}"
+            return 2
         fi
         return 0
     fi
@@ -4471,15 +4479,15 @@ link_extras_skill() {
                 return 1
             fi
             [[ "${link_target}" == "${canonical_target}" ]] || {
-                log_event "ERROR" "extras" "skill_link_conflict" \
-                    "Preserving an existing skill link" 1 "path=${target}"
-                return 1
+                log_event "WARN" "extras" "skill_link_conflict_preserved" \
+                    "Preserving an existing skill link; skipping this harness root" 0 "path=${target}"
+                continue
             }
         elif [[ -e "${target}" ]]; then
             if [[ ! -d "${target}" ]] || ! diff -qr "${canonical}" "${target}" >/dev/null; then
-                log_event "ERROR" "extras" "skill_link_conflict" \
-                    "Preserving an existing conflicting skill copy" 1 "path=${target}"
-                return 1
+                log_event "WARN" "extras" "skill_link_conflict_preserved" \
+                    "Preserving an existing conflicting skill copy; skipping this harness root" 0 "path=${target}"
+                continue
             fi
         else
             run_cmd "extras" mkdir -p "${root}"
@@ -4596,7 +4604,7 @@ install_cli_anything() {
 
 # Installs the registry's extras entries (all, or only the ids in EXTRAS_ONLY).
 install_extras_registry() {
-    local entry id entry_module source skill_csv agent_csv skill agent
+    local entry id entry_module source skill_csv agent_csv skill agent skill_preserved rc
     local -a skill_list agent_list
     for entry in "${SKILL_REGISTRY[@]}"; do
         IFS='|' read -r id entry_module source skill_csv agent_csv <<< "${entry}"
@@ -4605,11 +4613,24 @@ install_extras_registry() {
         IFS=',' read -r -a skill_list <<< "${skill_csv}"
         IFS=',' read -r -a agent_list <<< "${agent_csv}"
         for skill in "${skill_list[@]}"; do
+            skill_preserved=0
             for agent in "${agent_list[@]}"; do
-                install_extras_skill "${source}" "${skill}" "${agent}"
+                rc=0
+                install_extras_skill "${source}" "${skill}" "${agent}" || rc=$?
+                if [[ "${rc}" == "2" ]]; then
+                    skill_preserved=1
+                elif (( rc != 0 )); then
+                    # The `|| rc=$?` context disables errexit inside the
+                    # callee, so an unexpected failure must propagate here
+                    # instead of falling through to linking a broken skill.
+                    log_event "ERROR" "extras" "skill_install_failed" "Failed to install extras skill ${skill} for ${agent}; aborting extras module" "${rc}" "skill=${skill};agent=${agent}"
+                    return "${rc}"
+                fi
             done
             if (( DRY_RUN == 1 )); then
                 dry_run_note "extras" "link ${skill} from ${HOME}/.agents/skills into the five agent roots"
+            elif (( skill_preserved == 1 )); then
+                log_event "WARN" "extras" "skill_link_skipped" "Skipping links for preserved conflicting skill" 0 "skill=${skill}"
             else
                 link_extras_skill "${skill}"
             fi
@@ -5522,6 +5543,30 @@ parse_args() {
     fi
 }
 
+# Prepend every directory an installer may populate mid-run (bun, local bin,
+# gentle-ai, pi, Go, and each nvm Node version). Modules run in subshells
+# (see run_module), so their PATH exports do not reach later modules; this
+# refresh is what carries earlier installs forward. Entries already present
+# are skipped so repeated calls do not grow PATH.
+refresh_installer_path() {
+    local dir nvm_bin
+    local -a dirs=("${HOME}/.bun/bin" "${HOME}/.local/bin" "${HOME}/.gentle-ai/bin" "${HOME}/.pi/bin" "${PI_AGENT_DIR}/bin" "${HOME}/go/bin" "${HOME}/.cargo/bin" "${HOME}/.opencode/bin" "/opt/nvim-linux-x86_64/bin")
+    if [[ -n "${GOPATH:-}" ]]; then
+        dirs+=("${GOPATH}/bin")
+    fi
+    for nvm_bin in "${HOME}/.nvm/versions/node/"*/bin; do
+        if [[ -d "${nvm_bin}" ]]; then
+            dirs+=("${nvm_bin}")
+        fi
+    done
+    for dir in "${dirs[@]}"; do
+        case ":${PATH}:" in
+            *":${dir}:"*) ;;
+            *) export PATH="${dir}:${PATH}" ;;
+        esac
+    done
+}
+
 run_module() {
     local name="$1"
     local fn="mod_${name//-/_}"
@@ -5556,7 +5601,41 @@ run_module() {
         printf '\033[1;35m  PLAN\033[0m  %s planned\n\n' "${name}"
         return 0
     fi
-    "${fn}"
+    # Continue past a failed module: modules check their own prerequisites, so
+    # one failure must not skip the rest of the plan. The subshell isolation
+    # mirrors the dry-run branch above; refresh_installer_path runs before
+    # the loop and after every module, so PATH exports made inside the
+    # subshell are not needed by later modules.
+    local mod_rc=0 state_file="${TMP_DIR}/module-state.$$.${name}.sh"
+    trap - ERR
+    set +e
+    # Export via EXIT trap, not a trailing command: with errexit on, a failing
+    # module exits the subshell before any following line runs, and the parent
+    # would lose the step counters and failure step recorded up to the error.
+    ( trap - ERR; set -e
+      trap 'declare -p STEP_INSTALLED STEP_VERIFIED STEP_SKIPPED STEP_FAILED STEP_PLANNED STEP_FAIL_STEP STEP_FAIL_RC LAST_ERROR_STEP LAST_ERROR_RC LAZYVIM_CLONED PI_VERSION POST_INSTALL_ACTIONS 2>/dev/null > "${state_file}" || true' EXIT
+      "${fn}" )
+    mod_rc=$?
+    set -e
+    trap 'on_error' ERR
+    # The subshell's counters and flags (step totals, post-install actions,
+    # LAZYVIM_CLONED, PI_VERSION) would be lost; re-import them as globals.
+    # declare -g is required because sourcing inside this function would
+    # otherwise create function-local shadow variables.
+    if [[ -f "${state_file}" ]]; then
+        sed 's/^declare /declare -g /' "${state_file}" > "${state_file}.g"
+        # shellcheck disable=SC1090
+        . "${state_file}.g"
+        rm -f "${state_file}" "${state_file}.g"
+    fi
+    refresh_installer_path
+    hash -r
+    if (( mod_rc != 0 )); then
+        MODULES_FAILED="${MODULES_FAILED} ${name}"
+        log_event "ERROR" "modules" "module_failed" "Module ${name} failed; continuing with the remaining modules" "${mod_rc}" "module=${name}"
+        printf '\033[1;31m  FAIL\033[0m %s failed (rc=%d); continuing\n\n' "${name}" "${mod_rc}"
+        return 0
+    fi
     MODULES_OK="${MODULES_OK} ${name}"
     printf '\033[1;32m  OK\033[0m  %s completed\n\n' "${name}"
 }
@@ -5627,9 +5706,28 @@ printf '\n\033[1;37mInstallation plan: %d module(s)\033[0m\n' "${MODULE_TOTAL}"
 printf '  %s\n\n' "${SELECTED_DISPLAY}"
 
 PI_VERSION=""
+# Installer bin dirs a module may populate mid-run; refreshing once before
+# the loop (and after every module) lets later modules resolve earlier
+# installs even though each module runs in a subshell.
+refresh_installer_path
 for _mod in "${SELECTED_MODULES[@]}"; do
     run_module "${_mod}"
 done
+
+# Mirror the PowerShell guards: with failed modules, pi-npm approval and the
+# quality gates are skipped and the run reports failure instead of success.
+if [[ -n "${MODULES_FAILED// }" ]]; then
+    log_event "ERROR" "bootstrap" "completed_with_failures" "Setup finished with failed modules" 1 "failed_modules=${MODULES_FAILED}"
+    write_report "FAILED" 1 "n/a" "n/a" "run_module" "module_failed"
+    printf '\n\033[1;31m============================================================\033[0m\n'
+    printf '\033[1;31m AI Dev Suite setup finished with failures\033[0m\n'
+    printf '\033[1;31m============================================================\033[0m\n'
+    printf 'Failed modules:%s\n' "${MODULES_FAILED}"
+    printf 'Human log   : %s\n' "${HUMAN_LOG}"
+    printf 'JSONL log   : %s\n' "${JSONL_LOG}"
+    printf 'Report      : %s\n' "${REPORT_FILE}"
+    exit 1
+fi
 
 # npm 12 install-script approval can only name an installed package, so converge
 # after the modules that install pi packages and before the gates that use them.

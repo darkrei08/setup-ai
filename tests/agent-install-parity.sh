@@ -167,7 +167,7 @@ for (const skill of [
 }
 if (!bashExtras.includes("\"impeccable@${IMPECCABLE_VERSION}\"") || !psExtras.includes('"impeccable@$ImpeccableVersion"') ||
     !bashExtras.includes('install -y --providers=claude,codex,opencode,gemini,antigravity,pi --scope=global --no-hooks') ||
-    !psExtras.includes('install -y --providers=claude,codex,opencode,gemini,antigravity,pi --scope=global --no-hooks')) {
+    !psExtras.includes('install -y "--providers=claude,codex,opencode,gemini,antigravity,pi" --scope=global --no-hooks')) {
   throw new Error('extras must install Impeccable globally without hooks');
 }
 const cliAnythingRef = '34f519533bc175d2fe287ab8316b0dd99bb9cc43';
