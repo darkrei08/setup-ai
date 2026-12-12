@@ -69,10 +69,11 @@ extract_function() {
 }
 
 PRODUCT_FUNCTIONS="${SCRATCH}/product-functions.sh"
-for function_name in remove_line_from_file remove_stale_quiet_tools_switch handle_quiet_tools_conflict; do
+for function_name in remove_line_from_file remove_stale_quiet_tools_switch remove_stale_rpiv_question_extension handle_quiet_tools_conflict; do
     extract_function "${function_name}" >> "${PRODUCT_FUNCTIONS}"
 done
 TMP_DIR="${SCRATCH}"
+DRY_RUN=0
 HUMAN_LOG="${SCRATCH}/human.log"
 PI_AGENT_DIR="${AGENT_DIR}"
 : > "${HUMAN_LOG}"

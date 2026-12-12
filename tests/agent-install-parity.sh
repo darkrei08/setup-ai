@@ -64,7 +64,7 @@ for (const [name, source, needles] of [
   for (const needle of needles) if (!source.includes(needle)) throw new Error(`${name} missing ${needle}`);
 }
 if (!sh.includes('path|lea|') || !sh.includes('path|llmlingua|')) throw new Error('Owned context-tool paths missing from Bash uninstall catalog');
-const windowsInventory = ps.match(/function Get-WindowsModuleInventory \{([\s\S]*?)\n    return \$items\n\}/)?.[1] ?? '';
+const windowsInventory = ps.match(/function Get-WindowsModuleInventory \{([\s\S]*?)\r?\n    return \$items\r?\n\}/)?.[1] ?? '';
 for (const contextTool of ['toon', 'lea', 'graphify', 'llmlingua']) {
   if (!windowsInventory.includes(`'${contextTool}' {`)) throw new Error(`Windows uninstall inventory missing ${contextTool}`);
 }
