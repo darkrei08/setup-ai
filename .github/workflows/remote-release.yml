@@ -71,6 +71,7 @@ jobs:
           echo "commit=$SHA" >> "$GITHUB_OUTPUT"
           if [ "$EVENT_NAME" = "push" ]; then
             [ "$(git rev-parse "$GITHUB_REF_NAME^{commit}")" = "$SHA" ] || { echo "HEAD is not the tagged commit"; exit 1; }
+            [ "$(git cat-file -t "$GITHUB_REF_NAME")" = "tag" ] || { echo "component tag must be annotated"; exit 1; }
             # Promotion policy: component tags are cut from main only.
             git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
             git merge-base --is-ancestor "$SHA" origin/main || { echo "tagged commit is not reachable from origin/main"; exit 1; }
