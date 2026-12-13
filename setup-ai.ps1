@@ -2,7 +2,7 @@
 <#
 ==============================================================================
  AI Dev Suite - Engineering Excellence Edition (Windows)
- Version: 4.2.2
+ Version: 4.3.0
 
  Windows-native installer, sibling of setup-ai.sh. Uses each tool's official
  Windows method: winget for language runtimes, vendor installers where documented,
@@ -62,7 +62,7 @@ try {
     Write-Warning "Could not set UTF-8 console encoding: $($_.Exception.Message)"
 }
 
-$ScriptVersion = "4.2.2"
+$ScriptVersion = "4.3.0"
 $ScriptPath = $PSCommandPath
 $ScriptDir = Split-Path -Parent $ScriptPath
 $DryRunRoot = $null
@@ -1371,7 +1371,7 @@ function Get-PiPackagesManifest {
 # Module registry
 # ==============================================================================
 
-$ModuleOrder = @('base','node','bun','toon','lea','graphify','llmlingua','pi','ai-memory','skillopt-sleep','go','ee','skills','herdr','claude-code','codex','antigravity','opencode','gentle-ai','dotenv','lazyvim','pi-packages','pi-workflows','cockpit','cliproxyapi','extras')
+$ModuleOrder = @('base','node','bun','toon','lea','graphify','llmlingua','pi','ai-memory','skillopt-sleep','go','ee','skills','herdr','claude-code','codex','antigravity','opencode','gentle-ai','dotenv','lazyvim','pi-packages','pi-workflows','cockpit','cliproxyapi','remote','extras')
 # The launcher passes this ordered selection through -Only for the Gentle AI preset.
 $GentleAiPreset = @('base','node','pi','pi-workflows','gentle-ai')
 
@@ -1401,9 +1401,10 @@ $ModuleDesc = [ordered]@{
     'opencode'     = 'opencode agent CLI (opencode-ai)'
     'cockpit'      = 'cockpit-tools desktop GUI app (optional, CC BY-NC-SA)'
     'cliproxyapi'  = 'CLIProxyAPI + CPA Usage Keeper: local Docker Compose stack (default), or a remote client (CLIPROXYAPI_MODE=remote), or disabled (optional, opt-in)'
+    'remote'       = 'setup-ai-remote SSH management CLI (pinned release download, SHA-256 + attestation verified; verify: setup-ai-remote version)'
     'extras'       = 'Optional shared Taste, Humanizer, HeroUI, Emil design, MJML email, and Impeccable skills'
 }
-$ModuleOptional = @{ 'skillopt-sleep' = $true; 'toon' = $true; 'lea' = $true; 'graphify' = $true; 'llmlingua' = $true; 'cockpit' = $true; 'cliproxyapi' = $true; 'extras' = $true }
+$ModuleOptional = @{ 'skillopt-sleep' = $true; 'toon' = $true; 'lea' = $true; 'graphify' = $true; 'llmlingua' = $true; 'cockpit' = $true; 'cliproxyapi' = $true; 'remote' = $true; 'extras' = $true }
 
 # ==============================================================================
 # Modules
@@ -3202,6 +3203,109 @@ function Mod-Cockpit {
     }
 }
 
+# --- setup-ai-remote (opt-in) ------------------------------------------------
+# Mirror of mod_remote in setup-ai.sh (REL-07): pinned standalone release,
+# SHA-256 verified against release-manifest.json plus a build attestation
+# for that exact digest (REST attestations-by-digest), installed to
+# ~/.local/bin/setup-ai-remote.exe. Fail closed via throw (the module
+# dispatcher records the failure and continues with the remaining modules).
+function Mod-Remote {
+    Write-Log INFO "remote" "start" "setup-ai-remote (SSH management CLI)"
+    $repo = 'darkrei08/setup-ai'
+    $version = if ($env:SETUPAI_REMOTE_VERSION) { $env:SETUPAI_REMOTE_VERSION } else { '0.1.0' }
+    $tag = "remote-v$version"
+    $archMap = @{ 'AMD64' = 'amd64'; 'ARM64' = 'arm64' }
+    $goarch = $archMap[$env:PROCESSOR_ARCHITECTURE]
+    if (-not $goarch) { throw "setup-ai-remote has no build for architecture $($env:PROCESSOR_ARCHITECTURE)" }
+    $asset = "setup-ai-remote-windows-$goarch.exe"
+    $destDir = Join-Path $HOME '.local\bin'
+    $dest = Join-Path $destDir 'setup-ai-remote.exe'
+    # Never hash/copy through a reparse point at the destination: Get-FileHash
+    # and Copy-Item -Force would follow it and clobber the link target.
+    # Get-Item -Force (not Test-Path) so dangling links are still inspected.
+    $destItem = $null
+    try { $destItem = Get-Item -LiteralPath $dest -Force -ErrorAction Stop } catch { $destItem = $null }
+    if ($null -ne $destItem -and (($destItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)) {
+        throw "Refusing to install over reparse-point destination $dest"
+    }
+    foreach ($parentDir in @((Join-Path $HOME '.local'), $destDir)) {
+        $parentItem = $null
+        try { $parentItem = Get-Item -LiteralPath $parentDir -Force -ErrorAction Stop } catch { $parentItem = $null }
+        if ($null -ne $parentItem -and (($parentItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)) {
+            throw "Refusing to install under reparse-point directory $parentDir"
+        }
+    }
+    if ($DryRun) {
+        Write-Log INFO 'remote' 'plan' "Download $tag $asset, verify SHA-256 + attestation, install into $destDir"
+        return
+    }
+    $base = "https://github.com/$repo/releases/download/$tag"
+    $manifest = Invoke-RestMethod -Uri "$base/release-manifest.json"
+    $entry = $manifest.artifacts | Where-Object { $_.artifact -ceq $asset } | Select-Object -First 1
+    if (-not $entry) { throw "No $asset entry in release-manifest.json for $tag" }
+    # Cryptographic attestation check for one downloaded/installed file.
+    function Test-RemoteAttestation {
+        param([string]$TargetFile)
+        # Attestation (fail closed): cryptographic verification via
+        # `gh attestation verify` (gh >= 2.62; the base module installs a
+        # current gh first). No unsigned-payload fallback: matching fields in
+        # an unverified bundle is not verification, so a missing or too-old
+        # gh aborts the module instead of installing.
+        $ghAttestation = $false
+        if (Get-Command gh -ErrorAction SilentlyContinue) {
+            try {
+                gh attestation verify --help 2>$null | Out-Null
+                $ghAttestation = ($LASTEXITCODE -eq 0)
+            } catch { $ghAttestation = $false }
+        }
+        if (-not $ghAttestation) { throw "gh with attestation support (>= 2.62) is required to verify $asset; install aborted" }
+        # gh attestation verify needs API auth; pass the token via the
+        # environment (never argv/logs).
+        $attToken = Get-GitHubToken
+        if (-not $attToken) { throw "No GitHub token available for gh attestation verify (set GITHUB_TOKEN or gh auth login); install aborted" }
+        $savedGhToken = $env:GH_TOKEN
+        try {
+            $env:GH_TOKEN = $attToken
+            gh attestation verify $TargetFile --repo $repo --signer-workflow "$repo/.github/workflows/remote-release.yml" 2>&1 | Out-Host
+            if ($LASTEXITCODE -ne 0) { throw "gh attestation verify rejected $asset" }
+        } finally { $env:GH_TOKEN = $savedGhToken }
+    }
+    # Idempotent fast path: skip only when the installed bytes hash to the
+    # manifest SHA-256 (never trust a self-reported version string).
+    if (Test-Path -LiteralPath $dest) {
+        $existingHash = (Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($existingHash -ceq $entry.sha256) {
+            Test-RemoteAttestation -TargetFile $dest
+            Write-Log INFO "remote" "already_installed" "setup-ai-remote $version already installed (SHA-256 matches manifest; attestation verified)" 0 "path=$dest"
+            Add-UserPathDirectory -Directory $destDir
+            if (($env:Path -split ';' | ForEach-Object { $_.TrimEnd('\') }) -notcontains $destDir) { $env:Path = "$destDir;$env:Path" }
+            return
+        }
+    }
+    # Unique temp directory (never a predictable shared-TEMP path a
+    # pre-existing file/reparse point could squat); local filename is the
+    # expected literal, never wire-provided data.
+    $tmpDir = Join-Path $env:TEMP ("setup-ai-remote-" + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $tmpDir | Out-Null
+    $tmp = Join-Path $tmpDir $asset
+    Invoke-WebRequest -Uri "$base/$asset" -OutFile $tmp
+    $hash = (Get-FileHash -LiteralPath $tmp -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($hash -cne $entry.sha256) { throw "setup-ai-remote SHA-256 mismatch (expected $($entry.sha256), got $hash)" }
+    Test-RemoteAttestation -TargetFile $tmp
+    New-Item -ItemType Directory -Force -Path $destDir | Out-Null
+    Copy-Item -LiteralPath $tmp -Destination $dest -Force
+    Remove-Item -LiteralPath $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
+    # Persist to the User PATH (same helper as agy): a session-only PATH entry
+    # would leave `setup-ai-remote` unresolvable in every new terminal.
+    Add-UserPathDirectory -Directory $destDir
+    if (($env:Path -split ';' | ForEach-Object { $_.TrimEnd('\') }) -notcontains $destDir) { $env:Path = "$destDir;$env:Path" }
+    $verified = (& $dest version | Out-String).Trim()
+    if ($verified -cne "remote $version+$($manifest.commit)") {
+        throw "Installed binary version stamp mismatch (expected remote $version+$($manifest.commit), got $verified)"
+    }
+    Write-Log INFO "remote" "installed" "setup-ai-remote $version installed and verified" 0 "path=$dest"
+}
+
 # Legacy task cleanup is uninstall-only; retain its receipt checks, never its installer.
 $RotatorTaskMarkerPrefix = "setup-ai-rotator-task-v1"
 
@@ -3787,7 +3891,7 @@ $ModuleFn = @{
     'pi-workflows' = ${function:Mod-PiWorkflows}; 'herdr' = ${function:Mod-Herdr}; 'claude-code' = ${function:Mod-ClaudeCode}
     'gentle-ai' = ${function:Mod-GentleAi}
     'codex' = ${function:Mod-Codex}; 'antigravity' = ${function:Mod-Antigravity}
-    'opencode' = ${function:Mod-Opencode}; 'cockpit' = ${function:Mod-Cockpit}; 'cliproxyapi' = ${function:Mod-Cliproxyapi}
+    'opencode' = ${function:Mod-Opencode}; 'cockpit' = ${function:Mod-Cockpit}; 'cliproxyapi' = ${function:Mod-Cliproxyapi}; 'remote' = ${function:Mod-Remote}
     'extras' = ${function:Mod-Extras}
 }
 

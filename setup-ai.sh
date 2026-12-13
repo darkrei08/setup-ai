@@ -2,7 +2,7 @@
 
 # ==============================================================================
 # AI Dev Suite - Engineering Excellence Edition
-# Version: 4.2.2
+# Version: 4.3.0
 #
 # Cross-platform (macOS + all major Linux distros) installer for an AI coding
 # toolchain. Windows is handled by the sibling setup-ai.ps1; the Node launcher
@@ -30,7 +30,7 @@
 set -Eeuo pipefail
 IFS=$'\n\t'
 
-SCRIPT_VERSION="4.2.2"
+SCRIPT_VERSION="4.3.0"
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/ai-dev-suite.XXXXXXXX")"
@@ -931,7 +931,7 @@ EOF
 # whose setup links the package-owned gentle-ai skill registered by gentle-pi.
 # ==============================================================================
 
-MODULE_ORDER=(base node bun toon lea graphify llmlingua pi ai-memory skillopt-sleep go ee skills herdr claude-code codex antigravity opencode gentle-ai dotenv lazyvim pi-packages pi-workflows cockpit cliproxyapi extras)
+MODULE_ORDER=(base node bun toon lea graphify llmlingua pi ai-memory skillopt-sleep go ee skills herdr claude-code codex antigravity opencode gentle-ai dotenv lazyvim pi-packages pi-workflows cockpit cliproxyapi remote extras)
 # The launcher passes this ordered selection through --only for the Gentle AI preset.
 GENTLE_AI_PRESET=(base node pi pi-workflows gentle-ai)
 
@@ -962,13 +962,14 @@ module_desc() {
         opencode) printf '%s\n' "opencode agent CLI (opencode-ai)" ;;
         cockpit) printf '%s\n' "cockpit-tools desktop GUI app (optional, CC BY-NC-SA)" ;;
         cliproxyapi) printf '%s\n' "CLIProxyAPI + CPA Usage Keeper: local Docker Compose stack (default), or a remote client (CLIPROXYAPI_MODE=remote), or disabled (optional, opt-in)" ;;
+        remote) printf '%s\n' "setup-ai-remote SSH management CLI (pinned release download, SHA-256 + attestation verified; verify: setup-ai-remote version)" ;;
         extras) printf '%s\n' "Optional shared Taste, Humanizer, HeroUI, Emil design, MJML email, and Impeccable skills" ;;
         *) return 1 ;;
     esac
 }
 
 module_is_optional() {
-    [[ "$1" == "cockpit" || "$1" == "cliproxyapi" || "$1" == "skillopt-sleep" || "$1" == "toon" || "$1" == "lea" || "$1" == "graphify" || "$1" == "llmlingua" || "$1" == "extras" ]]
+    [[ "$1" == "cockpit" || "$1" == "cliproxyapi" || "$1" == "remote" || "$1" == "skillopt-sleep" || "$1" == "toon" || "$1" == "lea" || "$1" == "graphify" || "$1" == "llmlingua" || "$1" == "extras" ]]
 }
 
 # ------------------------------------------------------------------------------
@@ -4033,6 +4034,150 @@ mod_cockpit() {
             log_event "INFO" "cockpit" "appimage_installed" "AppImage placed" 0 "path=${dest}"
             ;;
     esac
+}
+
+# --- setup-ai-remote (opt-in) ----------------------------------------------
+# Downloads the pinned standalone component release (REL-05/06) from GitHub
+# Releases, verifies the SHA-256 against release-manifest.json and that a
+# build attestation exists for that exact digest (REST attestations-by-
+# digest), then installs to ~/.local/bin/setup-ai-remote. Fail closed: any
+# mismatch aborts this module without placing the binary.
+mod_remote() {
+    section "setup-ai-remote (SSH management CLI)"
+    local repo="darkrei08/setup-ai"
+    local version="${SETUPAI_REMOTE_VERSION:-0.1.0}"
+    local tag="remote-v${version}"
+    local goos="" goarch=""
+    case "$(uname -s)" in
+        Linux) goos="linux" ;;
+        Darwin) goos="darwin" ;;
+        *) log_event "ERROR" "remote" "unsupported_os" "setup-ai-remote has no build for this OS" 1 "os=$(uname -s)"; return 1 ;;
+    esac
+    case "$(uname -m)" in
+        x86_64|amd64) goarch="amd64" ;;
+        arm64|aarch64) goarch="arm64" ;;
+        *) log_event "ERROR" "remote" "unsupported_arch" "setup-ai-remote has no build for this architecture" 1 "arch=$(uname -m)"; return 1 ;;
+    esac
+    local dest="${HOME}/.local/bin/setup-ai-remote"
+    # Never install/hash through a symlink at the destination: install would
+    # follow it and overwrite the link target.
+    if [[ -L "${dest}" ]]; then
+        log_event "ERROR" "remote" "dest_symlink" "Refusing to install over symlink ${dest}" 1 "path=${dest}"
+        return 1
+    fi
+    if [[ -L "${HOME}/.local" ]] || [[ -L "${HOME}/.local/bin" ]]; then
+        log_event "ERROR" "remote" "dest_parent_symlink" "Refusing to install under a symlinked ~/.local or ~/.local/bin" 1 "path=${HOME}/.local/bin"
+        return 1
+    fi
+    local base="https://github.com/${repo}/releases/download/${tag}"
+    local manifest_json="${TMP_DIR}/remote-release-manifest.json"
+    run_cmd "remote" curl -fsSL --retry 2 --retry-all-errors --retry-delay 2 "${base}/release-manifest.json" -o "${manifest_json}"
+    if [[ ! -s "${manifest_json}" ]]; then
+        if (( DRY_RUN == 1 )); then
+            dry_run_note "remote" "the release manifest decides the pinned asset and expected SHA-256"
+            return 0
+        fi
+        log_event "ERROR" "remote" "manifest_unavailable" "Could not download release-manifest.json for ${tag}" 1 "url=${base}/release-manifest.json"
+        return 1
+    fi
+    local asset="setup-ai-remote-${goos}-${goarch}"
+    local expected_sha="" manifest_commit=""
+    if command -v python3 >/dev/null 2>&1; then
+        expected_sha="$(python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); a=[x for x in m["artifacts"] if x["artifact"]==sys.argv[2]]; print(a[0]["sha256"] if a else "")' "${manifest_json}" "${asset}" 2>/dev/null)" || expected_sha=""
+        manifest_commit="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("commit",""))' "${manifest_json}" 2>/dev/null)" || manifest_commit=""
+    fi
+    if [[ -z "${expected_sha}" ]]; then
+        expected_sha="$(grep -A1 "\"artifact\": \"${asset}\"" "${manifest_json}" 2>/dev/null | grep -oE '"sha256": "[0-9a-f]{64}"' | sed -n '1p' | cut -d '"' -f4)" || expected_sha=""
+    fi
+    if [[ -z "${manifest_commit}" ]]; then
+        manifest_commit="$(grep -oE '"commit": "[0-9a-f]{40}"' "${manifest_json}" 2>/dev/null | sed -n '1p' | cut -d '"' -f4)" || manifest_commit=""
+    fi
+    if [[ ! "${expected_sha}" =~ ^[0-9a-f]{64}$ ]]; then
+        log_event "ERROR" "remote" "manifest_parse_failed" "No SHA-256 entry for ${asset} in release-manifest.json" 1 "path=${manifest_json}"
+        return 1
+    fi
+    if [[ ! "${manifest_commit}" =~ ^[0-9a-f]{40}$ ]]; then
+        log_event "ERROR" "remote" "manifest_commit_missing" "release-manifest.json has no full source commit; refusing to install an unstamped binary" 1 "path=${manifest_json}"
+        return 1
+    fi
+    # Cryptographic attestation check for one downloaded/installed file.
+    verify_remote_attestation() {
+        # Attestation (fail closed, before installation): cryptographic
+        # verification via `gh attestation verify` (gh >= 2.62; the base module
+        # installs a current gh before this module runs). Matching unsigned
+        # provenance fields is not verification, so there is no fallback: a
+        # missing or too-old gh aborts the module instead of installing.
+        if ! command -v gh >/dev/null 2>&1 || ! gh attestation verify --help >/dev/null 2>&1; then
+            log_event "ERROR" "remote" "attestation_unverifiable" "gh with attestation support (>= 2.62) is required to verify ${asset}; install aborted" 1 "path=$1"
+            return 1
+        fi
+        # gh attestation verify needs API auth; pass the token via the
+        # environment (never argv, so run_cmd's display/log cannot leak it).
+        local att_token="" saved_gh_token="${GH_TOKEN:-}" att_rc=0
+        att_token="$(github_api_token)"
+        if [[ -z "${att_token}" ]]; then
+            log_event "ERROR" "remote" "attestation_unverifiable" "No GitHub token available for gh attestation verify (set GITHUB_TOKEN or gh auth login); install aborted" 1 "path=$1"
+            return 1
+        fi
+        export GH_TOKEN="${att_token}"
+        run_cmd "remote" gh attestation verify "$1" --repo "${repo}" --signer-workflow "${repo}/.github/workflows/remote-release.yml" || att_rc=$?
+        if [[ -z "${saved_gh_token}" ]]; then unset GH_TOKEN; else export GH_TOKEN="${saved_gh_token}"; fi
+        if (( att_rc != 0 )); then
+            log_event "ERROR" "remote" "attestation_verify_failed" "gh attestation verify rejected ${asset}" 1 "path=$1"
+            return 1
+        fi
+    }
+    # Idempotent fast path: skip only when the installed bytes themselves
+    # hash to the manifest SHA-256 (never trust a self-reported version
+    # string). A mismatch falls through to the verified reinstall below.
+    if [[ -x "${dest}" ]]; then
+        local existing_sha=""
+        if command -v sha256sum >/dev/null 2>&1; then
+            existing_sha="$(sha256sum "${dest}" 2>/dev/null | cut -d ' ' -f1)" || existing_sha=""
+        elif command -v shasum >/dev/null 2>&1; then
+            existing_sha="$(shasum -a 256 "${dest}" 2>/dev/null | cut -d ' ' -f1)" || existing_sha=""
+        fi
+        if [[ -n "${existing_sha}" && "${existing_sha}" == "${expected_sha}" ]]; then
+            verify_remote_attestation "${dest}" || return 1
+            log_event "INFO" "remote" "already_installed" "setup-ai-remote ${version} already installed (SHA-256 matches manifest; attestation verified)" 0 "path=${dest}"
+            export PATH="${HOME}/.local/bin:${PATH}"
+            return 0
+        fi
+    fi
+    local installer="${TMP_DIR}/${asset}"
+    run_cmd "remote" curl -fsSL --retry 2 --retry-all-errors --retry-delay 2 "${base}/${asset}" -o "${installer}"
+    if [[ ! -s "${installer}" ]]; then
+        if (( DRY_RUN == 1 )); then
+            dry_run_note "remote" "download ${asset}, verify SHA-256 + attestation, install into ${HOME}/.local/bin"
+            return 0
+        fi
+        log_event "ERROR" "remote" "download_unavailable" "Could not download ${asset} for ${tag}" 1 "url=${base}/${asset}"
+        return 1
+    fi
+    if ! verify_installer_sha256 "remote" "${installer}" "${expected_sha}"; then
+        return 1
+    fi
+    verify_remote_attestation "${installer}" || return 1
+    if (( DRY_RUN == 1 )); then
+        dry_run_note "remote" "${HOME}/.local/bin"
+    else
+        mkdir -p "${HOME}/.local/bin"
+    fi
+    run_cmd "remote" install -m 0755 "${installer}" "${dest}"
+    export PATH="${HOME}/.local/bin:${PATH}"
+    if (( DRY_RUN == 1 )); then
+        # The readback below cannot run against a binary the dry run did
+        # not install; the plan above is the dry-run result (ps1 parity).
+        return 0
+    fi
+    local verified=""
+    run_cmd "remote" --verify "${dest}" version
+    capture_cmd verified "remote" --optional "${dest}" version || true
+    if [[ "${verified}" != "remote ${version}+${manifest_commit}" ]]; then
+        log_event "ERROR" "remote" "version_stamp_mismatch" "Installed binary does not carry the manifest commit stamp" 1 "expected=remote ${version}+${manifest_commit};got=${verified}"
+        return 1
+    fi
+    log_event "INFO" "remote" "installed" "setup-ai-remote ${version} installed and verified" 0 "path=${dest}"
 }
 
 # --- CLIProxyAPI + CPA Usage Keeper (opt-in) -------------------------------
