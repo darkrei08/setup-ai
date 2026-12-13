@@ -111,7 +111,7 @@ try {
     $stderr = $stderrTask.GetAwaiter().GetResult()
     if ($process.ExitCode -ne 0) { throw "Dry-run exit code was $($process.ExitCode). stdout: $stdout stderr: $stderr" }
     if ($stderr -cne '') { throw "Dry-run wrote to stderr: $stderr" }
-    if ($stdout -notmatch 'Installation plan: 26 module\(s\)') { throw 'The -All dry-run did not plan 26 modules.' }
+    if ($stdout -notmatch 'Installation plan: 27 module\(s\)') { throw 'The -All dry-run did not plan 27 modules.' }
     if ([regex]::Matches($stdout, 'Run summary:').Count -ne 1) { throw 'Expected exactly one final run-summary line.' }
     if ($stdout -notmatch 'Run summary: outcome=dry-run;[^\r\n]*;modules_failed=0(?:;|\r?$)') {
         throw "Dry-run summary omitted its required fields: $stdout"
