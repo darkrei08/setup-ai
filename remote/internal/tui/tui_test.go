@@ -120,6 +120,53 @@ func TestTestScreenRunsAsync(t *testing.T) {
 	}
 }
 
+func TestKeysRunAsync(t *testing.T) {
+	m := New([]HostInfo{{Alias: "alpha", Authorized: true}}, "/tmp/hosts.json")
+	m.KeysFn = func() (string, error) { return "alpha: present=true fingerprint=SHA256:x", nil }
+	next, _ := m.Update(key("5"))
+	m = next.(Model)
+	next, cmd := m.Update(key("r"))
+	m = next.(Model)
+	if cmd == nil || !m.keysRun {
+		t.Fatal("keys run must be async via Cmd")
+	}
+	next, _ = m.Update(cmd())
+	m = next.(Model)
+	if !strings.Contains(m.View(), "fingerprint=SHA256:x") {
+		t.Fatalf("keys result not shown: %q", m.View())
+	}
+}
+
+func TestStaleDoctorResultDropped(t *testing.T) {
+	m := New([]HostInfo{{Alias: "alpha", Authorized: true}, {Alias: "beta", Authorized: true}}, "/tmp/hosts.json")
+	m.DoctorFn = func(ctx context.Context, alias string) (string, error) {
+		return alias + ": VERIFIED", nil
+	}
+	next, _ := m.Update(key("4"))
+	m = next.(Model)
+	next, cmd := m.Update(key("r"))
+	m = next.(Model)
+	msg := cmd()   // doctor for alpha completes...
+	m.selected = 1 // ...but user selected beta meanwhile
+	next, _ = m.Update(msg)
+	m = next.(Model)
+	if strings.Contains(m.View(), "alpha: VERIFIED") {
+		t.Fatalf("stale alpha result shown for beta selection: %q", m.View())
+	}
+	if m.doctorRun {
+		t.Fatal("discarded stale result must clear doctorRun so a new run can start")
+	}
+}
+
+func TestSmallTerminalGuard(t *testing.T) {
+	m := New([]HostInfo{{Alias: "a"}}, "/tmp/hosts.json")
+	next, _ := m.Update(tea.WindowSizeMsg{Width: 30, Height: 10})
+	m = next.(Model)
+	if v := m.View(); !strings.Contains(v, "terminal too small") {
+		t.Fatalf("small terminal guard missing: %q", v)
+	}
+}
+
 func TestDoctorSuccessAndDisabledProvision(t *testing.T) {
 	m := New([]HostInfo{{Alias: "alpha", Authorized: true}}, "/tmp/hosts.json")
 	m.DoctorFn = func(ctx context.Context, alias string) (string, error) { return "alpha: VERIFIED", nil }

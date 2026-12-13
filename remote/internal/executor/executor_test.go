@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"setupai-remote/internal/config"
+	"setupai-remote/internal/testfake"
 	"setupai-remote/internal/transport"
 )
 
@@ -26,17 +27,38 @@ func TestQuoting(t *testing.T) {
 	if got := QuoteCmd(`a"b`); got != `"a\"b"` {
 		t.Fatalf("cmd quote: %s", got)
 	}
-	r := BuildRemote("powershell7", []string{"echo", "x'; Remove-Item C:\\", "two words"})
-	if !strings.HasPrefix(r, "echo 'x''; Remove-Item C:\\' 'two words'") {
-		t.Fatalf("remote: %s", r)
+	r, err := BuildRemoteE("powershell7", []string{"echo", "x'; Remove-Item C:\\", "two words"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantPrefix := "pwsh -NoProfile -Command \"echo 'x''; Remove-Item C:\\' 'two words'\""
+	if r != wantPrefix {
+		t.Fatalf("remote:\n got %s\nwant %s", r, wantPrefix)
+	}
+	// PowerShell path argv0 with spaces must be invoked via &.
+	r2, err := BuildRemoteE("powershell7", []string{`C:\my tools\prog.exe`, "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want2 := "pwsh -NoProfile -Command \"& 'C:\\my tools\\prog.exe' 'x'\""
+	if r2 != want2 {
+		t.Fatalf("ps argv0 invocation:\n got %s\nwant %s", r2, want2)
+	}
+	// cmd.exe rejects unquotable arguments before any ssh spawn.
+	for _, bad := range []string{`a"b`, "a\rb", "a\nb", "100%", `C:\dir\`} {
+		if _, err := BuildRemoteE("cmd", []string{"echo", bad}); err == nil {
+			t.Fatalf("cmd arg %q must be rejected", bad)
+		}
 	}
 }
 
 func TestExecRefusesUnauthorizedAndPassesArgv(t *testing.T) {
 	dir := t.TempDir()
 	log := filepath.Join(dir, "argv.log")
-	fake := filepath.Join(dir, "ssh")
-	os.WriteFile(fake, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > \""+log+"\"\necho remote-out\nexit 3\n"), 0o755)
+	fake := testfake.CopyAs(t, dir, "ssh")
+	t.Setenv("FAKE_ARGV_LOG", log)
+	t.Setenv("FAKE_STDOUT", "remote-out\n")
+	t.Setenv("FAKE_EXIT", "3")
 	transport.SSHBinOverride = fake
 	defer func() { transport.SSHBinOverride = "" }()
 	// Pin enforcement: real key + fake keyscan emitting its line.
@@ -47,8 +69,8 @@ func TestExecRefusesUnauthorizedAndPassesArgv(t *testing.T) {
 	pub, _ := os.ReadFile(keyPath + ".pub")
 	fpOut, _ := exec.Command("ssh-keygen", "-lf", keyPath+".pub").Output()
 	fp := strings.Fields(string(fpOut))[1]
-	ksPath := filepath.Join(dir, "ssh-keyscan")
-	os.WriteFile(ksPath, []byte("#!/bin/sh\ncat <<'EOF'\n127.0.0.1 "+strings.TrimSpace(string(pub))+"\nEOF\n"), 0o755)
+	ksPath := testfake.CopyAs(t, dir, "ssh-keyscan")
+	t.Setenv("FAKE_KEYSCAN_OUT", "127.0.0.1 "+strings.TrimSpace(string(pub))+"\n")
 	transport.KeyscanBinOverride = ksPath
 	defer func() { transport.KeyscanBinOverride = "" }()
 	_ = fmt.Sprint()

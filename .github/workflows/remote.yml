@@ -39,7 +39,7 @@ jobs:
           - os: macos-latest
             run-tests: true
           - os: windows-latest
-            run-tests: false
+            run-tests: true
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -55,6 +55,11 @@ jobs:
           test ! -s ../gofmt.txt
           go vet ./...
           go test ./...
+      - name: Race tests (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        working-directory: remote
+        shell: bash
+        run: go test -race ./internal/transport/ ./internal/cli/ ./internal/tui/ ./internal/executor/
       - name: Build version-stamped binary
         working-directory: remote
         shell: bash
