@@ -1,0 +1,178 @@
+name: remote-release
+
+# Standalone release pipeline for the setup-ai remote CLI component.
+# Triggered ONLY by component tags (`remote-vX.Y.Z`) cut from `main`
+# after a dev->main promotion merge, or by manual dispatch for rehearsal
+# (dispatch builds and uploads workflow artifacts but never publishes).
+# The `remote-v` prefix cannot match the setup-ai npm publish trigger
+# (`v*.*.*`), so a component release never publishes the npm package.
+# See docs/remote-release.md for the full policy and consumer verification.
+
+on:
+  push:
+    tags:
+      - "remote-v*.*.*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to build for rehearsal (no release is published)"
+        required: true
+        default: "0.1.0"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build (${{ matrix.goos }}/${{ matrix.goarch }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+          - goos: linux
+            goarch: arm64
+          - goos: windows
+            goarch: amd64
+          - goos: darwin
+            goarch: amd64
+          - goos: darwin
+            goarch: arm64
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.24.x"
+          cache-dependency-path: remote/go.sum
+      - name: Resolve version and source commit
+        id: ver
+        env:
+          # Dispatch input via env (never interpolated into the shell script):
+          # this job holds id-token/attestations write permissions.
+          VERSION_INPUT: ${{ inputs.version }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" = "push" ]; then
+            VERSION="${GITHUB_REF_NAME#remote-v}"
+          else
+            VERSION="$VERSION_INPUT"
+          fi
+          echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "bad version"; exit 1; }
+          SHA="$(git rev-parse HEAD)"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "commit=$SHA" >> "$GITHUB_OUTPUT"
+          if [ "$EVENT_NAME" = "push" ]; then
+            [ "$(git rev-parse "$GITHUB_REF_NAME^{commit}")" = "$SHA" ] || { echo "HEAD is not the tagged commit"; exit 1; }
+            [ "$(git cat-file -t "$GITHUB_REF_NAME")" = "tag" ] || { echo "component tag must be annotated"; exit 1; }
+            # Promotion policy: component tags are cut from main only.
+            git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+            git merge-base --is-ancestor "$SHA" origin/main || { echo "tagged commit is not reachable from origin/main"; exit 1; }
+          fi
+          echo "version=$VERSION commit=$SHA"
+      - name: Build setup-ai-remote (${{ matrix.goos }}/${{ matrix.goarch }})
+        working-directory: remote
+        env:
+          CGO_ENABLED: "0"
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          mkdir -p ../dist
+          OUT="../dist/setup-ai-remote-${{ matrix.goos }}-${{ matrix.goarch }}"
+          [ "${{ matrix.goos }}" = "windows" ] && OUT="${OUT}.exe"
+          go build -trimpath \
+            -ldflags "-s -w -X setupai-remote/internal/cli.Version=${{ steps.ver.outputs.version }}+${{ steps.ver.outputs.commit }}" \
+            -o "$OUT" ./cmd/remote
+          ls -la ../dist
+      - name: Smoke (linux/amd64 binary only)
+        if: matrix.goos == 'linux' && matrix.goarch == 'amd64'
+        run: |
+          ./dist/setup-ai-remote-linux-amd64 version
+          ./dist/setup-ai-remote-linux-amd64 version | grep -q "+${{ steps.ver.outputs.commit }}" || { echo "full commit stamp missing"; exit 1; }
+          printf '{"hosts":[{"alias":"smoke","hostname":"127.0.0.1","port":22999,"user":"nobody","os":"linux","shell":"bash","identity_file":"/tmp/id_smoke","trust_zone":"lab","state":"unverified","allow_auth":false,"host_keys":[{"type":"ssh-ed25519","sha256":"SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}]}]}' > smoke-hosts.json
+          SETUPAI_REMOTE_HOSTS=smoke-hosts.json ./dist/setup-ai-remote-linux-amd64 config check
+      - name: Record Go version for manifest
+        id: gover
+        run: echo "version=$(go version | awk '{print $3}')" >> "$GITHUB_OUTPUT"
+      - name: Checksum and manifest fragment
+        env:
+          GO_VERSION: ${{ steps.gover.outputs.version }}
+        run: |
+          cd dist
+          f="$(ls setup-ai-remote*)"
+          sha256sum "$f" > "$f.sha256"
+          cat "$f.sha256"
+          python3 - <<PYEOF
+          import hashlib, json, os, pathlib
+          p = pathlib.Path("$f")
+          frag = {
+              "version": "${{ steps.ver.outputs.version }}",
+              "commit": "${{ steps.ver.outputs.commit }}",
+              "goos": "${{ matrix.goos }}",
+              "goarch": "${{ matrix.goarch }}",
+              "go_version": os.environ.get("GO_VERSION", ""),
+              "artifact": p.name,
+              "sha256": hashlib.sha256(p.read_bytes()).hexdigest(),
+          }
+          pathlib.Path("manifest-${{ matrix.goos }}-${{ matrix.goarch }}.json").write_text(json.dumps(frag, indent=2) + "\n")
+          PYEOF
+          cat "manifest-${{ matrix.goos }}-${{ matrix.goarch }}.json"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/setup-ai-remote-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.goos == 'windows' && '.exe' || '' }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: remote-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    name: publish GitHub Release
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: remote-*
+          path: dist
+          merge-multiple: true
+      - name: Assemble release-manifest.json and checksums.txt
+        run: |
+          python3 - <<'PYEOF'
+          import json, pathlib
+          frags = sorted(pathlib.Path("dist").glob("manifest-*.json"))
+          assert len(frags) == 5, f"expected 5 manifest fragments, got {len(frags)}"
+          artifacts = [json.loads(p.read_text()) for p in frags]
+          artifacts.sort(key=lambda a: (a["goos"], a["goarch"]))
+          manifest = {
+              "component": "setup-ai-remote",
+              "version": artifacts[0]["version"],
+              "commit": artifacts[0]["commit"],
+              "artifacts": artifacts,
+          }
+          pathlib.Path("dist/release-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+          print(json.dumps(manifest, indent=2))
+          PYEOF
+          cd dist && cat setup-ai-remote-*.sha256 > checksums.txt && cat checksums.txt && ls -la
+      - name: "Create GitHub Release (immutable: fails if the tag release exists)"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION="${TAG#remote-v}"
+          gh release create "$TAG" dist/setup-ai-remote-* dist/release-manifest.json dist/checksums.txt \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "setup-ai-remote $VERSION" \
+            --generate-notes
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,tagName -q '.url + " " + .tagName'

@@ -1,13 +1,11 @@
 name: remote
 
-# Builds the setup-ai remote CLI on every supported platform, runs the Go
-# test suite natively where the POSIX test fakes can spawn (Linux/macOS),
-# and uploads version-stamped binaries with SHA-256 sidecars as workflow
-# artifacts. This workflow never publishes a release: promotion to a public
-# GitHub Release stays a separate, explicit decision. Windows native
-# runtime evidence comes from the build+smoke job below and live VM runs;
-# the sh-script test fakes skip on Windows by design.
-
+# Builds the setup-ai remote CLI on every supported platform, runs the full
+# Go test suite natively on Linux/macOS/Windows (portable Go test fakes),
+# race tests on Linux, and uploads version-stamped binaries with SHA-256
+# sidecars as workflow artifacts. This workflow never publishes a release:
+# standalone releases are cut only by remote-release.yml from component
+# tags on main. See docs/remote-release.md.
 on:
   pull_request:
     paths:
