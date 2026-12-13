@@ -2,12 +2,12 @@
   "hosts": [
     {
       "alias": "vm136",
-      "hostname": "192.168.87.27",
+      "hostname": "192.0.2.10",
       "port": 22,
       "user": "setupai",
       "os": "windows",
       "shell": "cmd",
-      "identity_file": "/home/you/.ssh/id_ed25519_to_windows",
+      "identity_file": "/path/to/your-key",
       "trust_zone": "lab",
       "state": "verified",
       "allow_auth": true,
@@ -18,7 +18,7 @@
     },
     {
       "alias": "office-node-1",
-      "hostname": "100.95.231.124",
+      "hostname": "office-node-1.example.invalid",
       "port": 22,
       "user": "unassigned",
       "os": "windows",

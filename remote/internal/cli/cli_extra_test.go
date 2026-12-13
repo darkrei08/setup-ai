@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -16,6 +17,9 @@ import (
 // whose pin matches the fake keyscan output. Restores overrides on cleanup.
 func fakeEnv(t *testing.T) (fp string, argvLog string) {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX sh fakes cannot spawn natively on Windows; Windows runtime is covered by VM136 live runs and the CI build/smoke job")
+	}
 	dir := t.TempDir()
 	keyPath := filepath.Join(dir, "hostkey")
 	if out, err := exec.Command("ssh-keygen", "-t", "ed25519", "-f", keyPath, "-N", "", "-q").CombinedOutput(); err != nil {

@@ -1,0 +1,93 @@
+name: remote
+
+# Builds the setup-ai remote CLI on every supported platform, runs the Go
+# test suite natively where the POSIX test fakes can spawn (Linux/macOS),
+# and uploads version-stamped binaries with SHA-256 sidecars as workflow
+# artifacts. This workflow never publishes a release: promotion to a public
+# GitHub Release stays a separate, explicit decision. Windows native
+# runtime evidence comes from the build+smoke job below and live VM runs;
+# the sh-script test fakes skip on Windows by design.
+
+on:
+  pull_request:
+    paths:
+      - "remote/**"
+      - ".github/workflows/remote.yml"
+  push:
+    branches: [dev]
+    paths:
+      - "remote/**"
+      - ".github/workflows/remote.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  REMOTE_VERSION: 0.1.0
+
+jobs:
+  build-test:
+    name: build-test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            run-tests: true
+          - os: macos-latest
+            run-tests: true
+          - os: windows-latest
+            run-tests: false
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.24.x"
+          cache-dependency-path: remote/go.sum
+      - name: Vet and test (native, POSIX runners)
+        if: matrix.run-tests
+        working-directory: remote
+        shell: bash
+        run: |
+          gofmt -l . | tee ../gofmt.txt
+          test ! -s ../gofmt.txt
+          go vet ./...
+          go test ./...
+      - name: Build version-stamped binary
+        working-directory: remote
+        shell: bash
+        run: |
+          SHORT="$(git rev-parse --short=12 HEAD)"
+          mkdir -p ../dist
+          case "${{ matrix.os }}" in
+            windows-latest) OUT=../dist/remote.exe ;;
+            *) OUT=../dist/remote ;;
+          esac
+          go build -trimpath \
+            -ldflags "-s -w -X setupai-remote/internal/cli.Version=${REMOTE_VERSION}+${SHORT}" \
+            -o "$OUT" ./cmd/remote
+          ls -la ../dist
+      - name: Native smoke (version must carry the injected build stamp)
+        shell: bash
+        run: |
+          BIN=./dist/remote
+          [ -f ./dist/remote.exe ] && BIN=./dist/remote.exe
+          "$BIN" version
+          "$BIN" version | grep -q "+$(git rev-parse --short=12 HEAD)" || { echo "version stamp missing"; exit 1; }
+          printf '{"hosts":[{"alias":"smoke","hostname":"127.0.0.1","port":22999,"user":"nobody","os":"linux","shell":"bash","identity_file":"/tmp/id_smoke","trust_zone":"lab","state":"unverified","allow_auth":false,"host_keys":[{"type":"ssh-ed25519","sha256":"SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}]}]}' > smoke-hosts.json
+          SETUPAI_REMOTE_HOSTS=smoke-hosts.json "$BIN" config check
+          SETUPAI_REMOTE_HOSTS=smoke-hosts.json "$BIN" hosts list
+      - name: SHA-256 sidecar
+        shell: bash
+        run: |
+          cd dist
+          f="$(ls remote*)"
+          if command -v sha256sum >/dev/null 2>&1; then sha256sum "$f" > "$f.sha256"; else shasum -a 256 "$f" > "$f.sha256"; fi
+          cat "$f.sha256"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: remote-${{ matrix.os }}
+          path: dist/
+          if-no-files-found: error

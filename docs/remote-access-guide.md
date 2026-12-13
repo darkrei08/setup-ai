@@ -110,3 +110,26 @@ firewall, or sshd state is changed by build/doctor/test; `provision
 | TUI pty capture (dashboard/hosts/doctor VERIFIED) | PASS |
 | Office AUTH root cause | NOT RUN remotely by design; local checks H1–H3 specified above |
 | `provision --apply` | NOT RUN (disabled in v1) |
+
+
+## JSON contract for Pi / Herdr workflows (REM-09)
+
+Operational commands accept `--json` and emit a single JSON object on stdout
+(errors become `{"error": "..."}` with the documented exit code). The interactive
+commands (`connect`, `tui`) reject `--json` with exit 2 instead of launching. Workflows
+consume these deterministically — no LLM call is involved in routine SSH
+checks:
+
+- `remote doctor <host> --json` → staged result (`alias`, `code`, `stages[]`, `remote_output`)
+  for capability routing: only hosts with `code=VERIFIED` and a probe output
+  matching the declared capability (e.g. `pwsh` present) are selected.
+- `remote exec <host> --json -- <cmd>` → `{exit_code, stdout, stderr}`; remote
+  exit codes are preserved, transport failures exit 4.
+- `remote provision <host> --plan/--inspect --json` → plan text or
+  read-only inspection output; `--apply` always returns the DISABLED error.
+
+Concurrency contract: a workflow must run at most one `remote` invocation
+per host at a time (doctor performs exactly one public-key attempt for
+authorized hosts). No private key material, passwords, or inventory beyond
+the authorized-hosts file is ever emitted; inventory records contain only
+public fingerprints.

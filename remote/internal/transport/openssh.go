@@ -61,6 +61,10 @@ func Run(ctx context.Context, bin string, args []string, timeout time.Duration, 
 	c, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(c, bin, args...)
+	// Bound the wait for inherited stdout/stderr pipes after cancel/exit:
+	// a killed child whose grandchild still holds the pipe must not block
+	// Run until the grandchild exits on its own.
+	cmd.WaitDelay = time.Second
 	env := []string{}
 	for _, e := range os.Environ() {
 		idx := strings.IndexByte(e, '=')
@@ -137,6 +141,9 @@ func baseArgs(h *config.Host, knownHosts string) []string {
 		"-o", "BatchMode=yes",
 		"-o", "StrictHostKeyChecking=yes",
 		"-o", "UserKnownHostsFile=" + knownHosts,
+		// Same file for global: the system-wide known_hosts must never
+		// widen trust beyond the inventory pins / configured user file.
+		"-o", "GlobalKnownHostsFile=" + knownHosts,
 		"-o", "UpdateHostKeys=no",
 		"-o", "ProxyJump=none",
 		"-o", "ProxyCommand=none",
@@ -289,6 +296,30 @@ func fingerprintsFromLines(ctx context.Context, lines []string) ([]string, bool)
 	return fps, true
 }
 
+// fingerprintOfLine returns the SHA256 fingerprint ("SHA256:...") of one
+// keyscan line, or "" when it cannot be derived.
+func fingerprintOfLine(ctx context.Context, line string) string {
+	f, err := os.CreateTemp("", "remote-fp-*")
+	if err != nil {
+		return ""
+	}
+	defer os.Remove(f.Name())
+	if _, err := f.WriteString(line + "\n"); err != nil {
+		f.Close()
+		return ""
+	}
+	f.Close()
+	g := Run(ctx, "ssh-keygen", []string{"-lf", f.Name()}, 10*time.Second, 4096)
+	if g.ExitCode != 0 {
+		return ""
+	}
+	out := strings.Fields(g.Stdout)
+	if len(out) >= 2 {
+		return out[1]
+	}
+	return ""
+}
+
 // PinnedKnownHostsFile scans the host, verifies offered fingerprints
 // against inventory pins, and writes the matching raw keys to a temp
 // known_hosts file for use with StrictHostKeyChecking=yes. The caller
@@ -303,21 +334,43 @@ func PinnedKnownHostsFile(ctx context.Context, h *config.Host) (string, func(), 
 	if !ok || len(fps) == 0 {
 		return "", noop, fmt.Errorf("host %s: could not fingerprint offered host keys", h.Alias)
 	}
+	// Gate first: ComparePins refuses when ANY offered key type is
+	// unpinned (HOST_KEY_UNKNOWN) or differs from its pin
+	// (HOST_KEY_CHANGED). The per-line filter when writing the temp file
+	// below is defense in depth only, never a substitute for this gate.
 	code, detail := config.ComparePins(h, fps)
 	if code != "HOST_KEY_MATCH" {
 		return "", noop, fmt.Errorf("host %s: %s (%s), refusing authenticated operation", h.Alias, code, detail)
+	}
+	pinned := map[string]bool{}
+	for _, pk := range h.HostKeys {
+		pinned[pk.Type+" "+pk.SHA256] = true
 	}
 	f, err := os.CreateTemp("", "remote-known-hosts-*")
 	if err != nil {
 		return "", noop, err
 	}
 	path := f.Name()
+	wrote := 0
 	for _, l := range lines {
+		// Defense in depth beyond ComparePins: only lines whose
+		// fingerprint exactly matches an inventory pin enter the file
+		// that StrictHostKeyChecking=yes will trust.
+		parts := strings.Fields(l)
+		if len(parts) < 3 || !pinned[parts[1]+" "+fingerprintOfLine(ctx, l)] {
+			continue
+		}
 		if _, err := f.WriteString(l + "\n"); err != nil {
 			f.Close()
 			os.Remove(path)
 			return "", noop, err
 		}
+		wrote++
+	}
+	if wrote == 0 {
+		f.Close()
+		os.Remove(path)
+		return "", noop, fmt.Errorf("host %s: no offered key matches a pin, refusing authenticated operation", h.Alias)
 	}
 	f.Close()
 	cleanup := func() { os.Remove(path) }

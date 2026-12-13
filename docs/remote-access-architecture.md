@@ -72,3 +72,48 @@ device owner's authorization recorded in inventory (`allow_auth`).
   PASS both nodes (`HOST_KEY_MATCH`), auth `NOT_RUN`. Root cause of the
   earlier failures is AUTH-stage only (see guide H1–H4); the kex resets
   came from a throwaway client, not the servers.
+
+
+## Transport compatibility audit (REM-03, verified against OpenSSH behavior)
+
+The default transport is deliberately restricted and predictable:
+`-F none` (no user `~/.ssh/config` is read), `StrictHostKeyChecking=yes`,
+`IdentitiesOnly=yes` with the inventory `identity_file`, `PreferredAuthentications=publickey`,
+temporary `known_hosts` built only from inventory pins, `UserKnownHostsFile`
+pointed at that temp file, and `GlobalKnownHostsFile` emptied.
+
+| Capability | Support in v1 | Rationale |
+|---|---|---|
+| Custom port | yes, inventory `port` | explicit data, no config parsing |
+| Host aliases | inventory alias is the only name | no `~/.ssh/config` Host blocks are consulted |
+| `IdentityFile` per host | yes, inventory `identity_file` | explicit path, fingerprint shown by `keys status` |
+| `IdentityAgent` | no | agent forwarding would widen the trust boundary; keys are files named in inventory |
+| `ProxyJump` / bastion | no | would introduce an uninventoried intermediate hop; add later only as an inventoried, pinned hop |
+| `Include` directives | no | `-F none` disables config inclusion by design |
+| SSH certificates | no | certificate authorities are not in the pin model yet; revisit with a CA pin field |
+
+Rationale: loading the operator's SSH client configuration can execute
+`LocalCommand`/`ProxyCommand` from files outside the inventory's control
+and can silently override host-key checking. The inventory is the single
+configuration source; anything not representable there fails closed.
+
+### Failure-mode audit
+
+| Case | Behavior | Evidence |
+|---|---|---|
+| Host-key change / mismatch | `StrictHostKeyChecking=yes` aborts; trust verdict `MISMATCH` | transport tests, VM136 pin match 3/3 |
+| Unknown host key (no pin) | doctor stops before auth | doctor stage tests |
+| Multiple host keys | keyscan collects ed25519/rsa/ecdsa; any pin match proceeds | `KeyscanFingerprints` |
+| Key rotation | re-pin via `trust inspect`, then update inventory explicitly | guide, enrollment section |
+| Concurrent temp `known_hosts` | `os.CreateTemp` unique names; removed on return | transport code + review |
+| Temp file permissions | `CreateTemp` default 0600 | stdlib guarantee |
+| Config/argument injection | inventory fields validated (schema); remote CMD rejected if it contains shell metacharacters outside the fixed-probe/exec contract | `TestExecCmdQuotingRejected` |
+| Timeout | `context.WithTimeout` + `cmd.WaitDelay=1s` so a killed child's inherited pipe cannot block return | `TestRunSSHTimesOutAndKillsChild` |
+| Cancellation | context propagated to child; TUI doctor cancellable with `c` | `TestDoctorAsyncAndCancel` |
+| Large stdout/stderr | capped buffers (64 KiB ssh runs) | transport `cappedBuffer` |
+| ssh exit 255 vs remote exit | transport failures surface as stage codes / exit 4; remote exit codes preserved for `exec` | doctor classifier, `exitOr` |
+| Secret leakage | inventory schema is secret-free (public fingerprints only); `SSH_ASKPASS*` stripped from child env | config schema, `scrubEnv` |
+
+The Windows institutional authentication root cause remains **unconfirmed**:
+evidence places the failure at the authentication stage; no server-side
+configuration defect is asserted.

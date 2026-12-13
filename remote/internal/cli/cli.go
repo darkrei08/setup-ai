@@ -20,7 +20,8 @@ import (
 	"setupai-remote/internal/transport"
 )
 
-const Version = "remote 0.1.0"
+// Version is injectable at build time via -ldflags "-X setupai-remote/internal/cli.Version=X.Y.Z+<sha>" (no spaces: ldflags splits on them).
+var Version = "0.1.0"
 
 type command struct {
 	path string
@@ -100,7 +101,10 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	ctx := context.Background()
 	switch args[0] {
 	case "version", "--version", "-version":
-		fmt.Fprintln(stdout, Version)
+		if js {
+			return emitJSON(stdout, map[string]string{"version": "remote " + Version})
+		}
+		fmt.Fprintln(stdout, "remote "+Version)
 		return 0
 	case "help", "--help", "-h":
 		fmt.Fprint(stdout, HelpText())
@@ -116,6 +120,9 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	case "keys":
 		return runKeys(ctx, args[1:], js, stdout)
 	case "connect":
+		if js {
+			return fail(stdout, js, 2, "connect is interactive and does not support --json")
+		}
 		return runConnect(ctx, args[1:], stdout)
 	case "exec":
 		return runExec(ctx, args[1:], js, stdout)
@@ -124,6 +131,9 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	case "provision":
 		return runProvision(ctx, args[1:], js, stdout)
 	case "tui":
+		if js {
+			return fail(stdout, js, 2, "tui is interactive and does not support --json")
+		}
 		return runTUI(ctx, stdout)
 	default:
 		fmt.Fprintf(stderr, "unknown command %q\n", args[0])
@@ -287,6 +297,25 @@ func runTrust(ctx context.Context, args []string, js bool, w io.Writer) int {
 	return 4
 }
 
+// keyFingerprint returns the SHA256 fingerprint of <identity_file>.pub via
+// ssh-keygen -lf, or ("", false) when the public key is missing/unreadable.
+// Shared by `keys status` and the TUI trust screen so both show identical data.
+func keyFingerprint(ctx context.Context, identityFile string) (string, bool) {
+	if identityFile == "" {
+		return "", false
+	}
+	pub := identityFile + ".pub"
+	if _, err := os.Stat(pub); err != nil {
+		return "", false
+	}
+	c := transport.Run(ctx, "ssh-keygen", []string{"-lf", pub}, 10*time.Second, 4096)
+	fields := strings.Fields(c.Stdout)
+	if len(fields) >= 2 {
+		return fields[1], true
+	}
+	return "", false
+}
+
 func runKeys(ctx context.Context, args []string, js bool, w io.Writer) int {
 	if len(args) == 0 || args[0] != "status" {
 		return fail(w, js, 2, "keys: expected status")
@@ -306,14 +335,9 @@ func runKeys(ctx context.Context, args []string, js bool, w io.Writer) int {
 			continue
 		}
 		info := keyInfo{Alias: h.Alias}
-		pub := h.IdentityFile + ".pub"
-		if _, err := os.Stat(pub); err == nil {
-			c := transport.Run(ctx, "ssh-keygen", []string{"-lf", pub}, 10*time.Second, 4096)
-			fields := strings.Fields(c.Stdout)
-			if len(fields) >= 2 {
-				info.Fingerprint = fields[1]
-				info.Present = true
-			}
+		if fp, ok := keyFingerprint(ctx, h.IdentityFile); ok {
+			info.Fingerprint = fp
+			info.Present = true
 		}
 		infos = append(infos, info)
 	}
@@ -478,10 +502,28 @@ func runProvision(ctx context.Context, args []string, js bool, w io.Writer) int 
 	}
 	switch mode {
 	case "--plan":
-		fmt.Fprintln(w, provision.Plan(h))
+		if js {
+			_ = emitJSON(w, map[string]any{"alias": h.Alias, "os": h.OS, "plan": provision.Plan(h)})
+		} else {
+			fmt.Fprintln(w, provision.Plan(h))
+		}
 		return 0
 	case "--inspect":
 		out, err := provision.Inspect(ctx, h)
+		if js {
+			if err != nil {
+				_ = emitJSON(w, map[string]string{"error": err.Error()})
+			} else {
+				_ = emitJSON(w, map[string]any{"alias": h.Alias, "output": out})
+			}
+			if err != nil {
+				if out == "" {
+					return 3
+				}
+				return 4
+			}
+			return 0
+		}
 		fmt.Fprint(w, out)
 		if err != nil {
 			if out == "" {
