@@ -948,7 +948,7 @@ module_desc() {
         pi) printf '%s\n' "pi.dev coding agent CLI" ;;
         pi-packages) printf '%s\n' "Extra Pi packages from a declarative manifest (pi-packages.txt)" ;;
         go) printf '%s\n' "Go toolchain" ;;
-        dotenv) printf '%s\n' "darkrei08/pi-dotenv dotfiles (Linux only: clones + runs setup_env.sh)" ;;
+        dotenv) printf '%s\n' "darkrei08/pi-dotenv config (clones + syncs pi/agent config; Linux also runs setup_env.sh)" ;;
         ai-memory) printf '%s\n' "ai-memory-kit aimem CLI and templates" ;;
         skillopt-sleep) printf '%s\n' "SkillOpt-Sleep runtime for recurring-task mining and gated skill evolution (optional)" ;;
         ee) printf '%s\n' "Engineering Excellence skill (npx skills add, all detected agents)" ;;

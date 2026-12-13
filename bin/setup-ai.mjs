@@ -52,7 +52,7 @@ const MODULES = [
   { name: "antigravity",  core: true,  category: "Agents", desc: "Google Antigravity CLI (agy)" },
   { name: "opencode",     core: true,  category: "Agents", desc: "opencode agent CLI (opencode-ai)" },
   { name: "gentle-ai",    core: true,  category: "Memory & review", desc: "gentle-ai / gga ecosystem configurator (per-agent select + MCP) + gentle-pi" },
-  { name: "dotenv",       core: true,  category: "System", desc: "darkrei08/pi-dotenv dotfiles (Linux only: clones + runs setup_env.sh)" },
+  { name: "dotenv",       core: true,  category: "System", desc: "darkrei08/pi-dotenv config (clones + syncs pi/agent config; Linux also runs setup_env.sh)" },
   { name: "lazyvim",      core: true,  category: "Editors", desc: "Neovim x86_64 tarball and LazyVim starter (headless sync)" },
   { name: "pi-packages",  core: true,  category: "Skills & workflows", desc: "Extra Pi packages from a declarative manifest (pi-packages.txt)" },
   { name: "pi-workflows", core: true,  category: "Skills & workflows", desc: "pi-extensible-workflows (published release + npm 12 remote sources for pi installs)" },
@@ -71,9 +71,8 @@ const EXTRA_ITEMS = [
   { extra: true, name: "mjml-email", kind: "skill", core: false, category: "Extras", desc: "Responsive MJML email skill" },
 ];
 
-// dotenv is Linux-only; drop it from the Windows menu.
 const isWin = process.platform === "win32";
-const menuModules = [...MODULES.filter((m) => !(isWin && m.name === "dotenv")), ...EXTRA_ITEMS];
+const menuModules = [...MODULES, ...EXTRA_ITEMS];
 
 const argv = process.argv.slice(2);
 const has = (f) => argv.includes(f);
