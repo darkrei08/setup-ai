@@ -629,28 +629,14 @@ function Install-Winget {
     }
 }
 
-function Invoke-RemoteScript {
-    param([string]$Url, [string]$Phase)
-    # Mirrors the vendor's documented `irm <url> | iex`, but logged.
-    Invoke-Step -Phase $Phase -Action {
-        $script = Invoke-RestMethod -Uri $Url -UseBasicParsing
-        Invoke-Expression $script
-    }
-}
-
 # SEC-01/SEC-02: download a pinned vendor installer as raw bytes (-OutFile),
 # so the SHA-256 is over the exact bytes served, verify it before any
 # execution, then run it in the mode the site already used:
-# -Mode Iex keeps the in-session semantics of Invoke-RemoteScript
-#   (bun/herdr/codex/antigravity/gentle-ai; antigravity must stay in-session:
-#   its script detects sourced execution and an `exit` under IEX would kill
-#   setup-ai, while pwsh -File would flip its throw/exit handling);
-# -Mode File replicates Invoke-RemoteScriptNoPrompt exactly (temp GUID file,
-#   empty-stdin child pwsh -File, throw on non-zero exit, finally cleanup)
-#   for uv/pi.
-# Invoke-RemoteScript / Invoke-RemoteScriptNoPrompt are unchanged; SEC-02
-# call sites stop using them and call this helper instead. A mismatch throws
-# before any execution (fail closed).
+# -Mode Iex keeps the in-session semantics required by bun/herdr/codex/
+#   antigravity/gentle-ai; antigravity must stay in-session because its script
+#   detects sourced execution and an `exit` under IEX would kill setup-ai;
+# -Mode File runs uv/pi in an empty-stdin child pwsh process.
+# A checksum mismatch throws before any execution (fail closed).
 function Install-PinnedRemoteScript {
     param(
         [Parameter(Mandatory = $true)][string]$Phase,
@@ -696,32 +682,6 @@ function Install-PinnedRemoteScript {
 # SEC-01 wrapper kept: same name, same IEX semantics, same throw-before-exec.
 function Install-GentleAiPinned {
     Install-PinnedRemoteScript -Phase "gentle-ai" -Url $GentleAiInstall -Sha256 $GentleAiInstallSha256 -Mode Iex
-}
-
-# Vendor installers decide interactivity from the console, not from flags, so a
-# pi action menu would block an unattended run. An empty stdin pipe makes the
-# child's console non-interactive, so the vendor script takes its documented
-# default instead of waiting on a keypress.
-function Invoke-RemoteScriptNoPrompt {
-    param([string]$Url, [string]$Phase, [switch]$Optional)
-    Invoke-Step -Phase $Phase -Optional:$Optional -Action {
-        $script = Invoke-RestMethod -Uri $Url -UseBasicParsing
-        $tmp = Join-Path ([IO.Path]::GetTempPath()) ("setup-ai-remote-" + [guid]::NewGuid().ToString("N") + ".ps1")
-        Set-Content -LiteralPath $tmp -Value $script -Encoding utf8
-        try {
-            $pwshPath = (Get-Process -Id $PID).Path
-            "" | & $pwshPath -NoProfile -ExecutionPolicy Bypass -File $tmp
-            if ($LASTEXITCODE -ne 0) { throw "remote installer exited with code $LASTEXITCODE" }
-        } finally {
-            if (Test-Path -LiteralPath $tmp) {
-                try {
-                    Remove-Item -LiteralPath $tmp -Force -ErrorAction Stop
-                } catch {
-                    Write-Log WARN $Phase "cleanup_failed" "Could not remove temporary vendor installer: $($_.Exception.Message)"
-                }
-            }
-        }
-    }
 }
 
 function Ensure-Uv {
