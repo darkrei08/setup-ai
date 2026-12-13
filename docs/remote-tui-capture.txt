@@ -1,0 +1,11 @@
+TUI capture (pty TERM=dumb, live inventory vm136; keys: 4=Doctor screen, r=run doctor async):
+
+setup-ai remote — Dashboard
+1-9 screens · tab next · j/k select or scroll · r run · c cancel doctor · q quit
+Authorized hosts: 1
+Inventory: /tmp/remote-live-hosts.json
+Use SSH Doctor to verify connectivity and trust.
+setup-ai remote — SSH Doctor
+Press r to run doctor (one public-key attempt per host). Press c to cancel.
+running doctor...
+vm136: VERIFIED remote=7.6.10

@@ -1,0 +1,36 @@
+{
+  "hosts": [
+    {
+      "alias": "vm136",
+      "hostname": "192.0.2.10",
+      "port": 22,
+      "user": "setupai",
+      "os": "windows",
+      "shell": "cmd",
+      "identity_file": "/path/to/your-key",
+      "trust_zone": "lab",
+      "state": "verified",
+      "allow_auth": true,
+      "timeout_seconds": 10,
+      "host_keys": [
+        {"type": "ssh-ed25519", "sha256": "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}
+      ]
+    },
+    {
+      "alias": "office-node-1",
+      "hostname": "office-node-1.example.invalid",
+      "port": 22,
+      "user": "unassigned",
+      "os": "windows",
+      "shell": "cmd",
+      "identity_file": "",
+      "trust_zone": "institutional",
+      "state": "unverified",
+      "allow_auth": false,
+      "timeout_seconds": 10,
+      "host_keys": [
+        {"type": "ssh-ed25519", "sha256": "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}
+      ]
+    }
+  ]
+}
