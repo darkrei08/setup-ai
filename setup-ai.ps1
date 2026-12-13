@@ -1387,7 +1387,7 @@ $ModuleDesc = [ordered]@{
     'lazyvim'      = 'Neovim x86_64 tarball and LazyVim starter (headless sync)'
     'pi-packages'  = 'Extra Pi packages from a declarative manifest (pi-packages.txt)'
     'go'           = 'Go toolchain'
-    'dotenv'       = 'darkrei08/pi-dotenv dotfiles (Linux only: clones + runs setup_env.sh)'
+    'dotenv'       = 'darkrei08/pi-dotenv config (clones + syncs pi/agent config; Linux also runs setup_env.sh)'
     'ai-memory'    = 'ai-memory-kit aimem CLI and templates'
     'skillopt-sleep' = 'SkillOpt-Sleep runtime for recurring-task mining and gated skill evolution (optional)'
     'ee'           = 'Engineering Excellence skill (npx skills add, all detected agents)'
@@ -1737,7 +1737,113 @@ function Mod-Go {
 }
 
 function Mod-Dotenv {
-    Write-Log WARN "dotenv" "skipped_non_linux" "dotenv/setup_env.sh targets Linux package managers; skipped on Windows"
+    $phase = "dotenv"
+    $repo = if ($env:DOTENV_REPO) { $env:DOTENV_REPO.Trim() } else { "https://github.com/darkrei08/pi-dotenv.git" }
+    if ($DryRun) {
+        Write-Log INFO $phase "dry_run" "clone pi-dotenv and sync pi/agent config into $PiAgentDir" 0 "repo=$repo;dir=$DotenvDir"
+        return
+    }
+    if (-not (Test-Cmd git)) { throw "git not found; dotenv cannot clone pi-dotenv" }
+    if (Test-Path -LiteralPath (Join-Path $DotenvDir ".git") -PathType Container) {
+        Write-Log INFO $phase "repository_exists" "Existing pi-dotenv checkout preserved" 0 "dir=$DotenvDir"
+    } else {
+        Invoke-Step -Phase $phase -Action { New-Item -ItemType Directory -Force -Path (Split-Path -Parent $DotenvDir) | Out-Null }
+        try {
+            Invoke-Step -Phase $phase -Action { git clone -- $repo $DotenvDir }
+        } catch {
+            Write-Log ERROR $phase "clone_failed" "Failed to clone pi-dotenv into $DotenvDir" 1 "repo=$repo;dir=$DotenvDir"
+            throw
+        }
+    }
+    $sourceRoot = Join-Path $DotenvDir "pi\agent"
+    if (-not (Test-Path -LiteralPath $sourceRoot -PathType Container)) {
+        Write-Log ERROR $phase "source_missing" "pi/agent config missing in dotenv checkout" 1 "path=$sourceRoot"
+        throw "pi/agent config missing in dotenv checkout ($sourceRoot)"
+    }
+    $relativeFiles = @()
+    foreach ($name in @('settings.json', 'pi-packages.txt')) {
+        if (Test-Path -LiteralPath (Join-Path $sourceRoot $name) -PathType Leaf) { $relativeFiles += $name }
+    }
+    $sourceExtensions = Join-Path $sourceRoot "extensions"
+    if (Test-Path -LiteralPath $sourceExtensions -PathType Container) {
+        foreach ($dir in @(Get-ChildItem -LiteralPath $sourceExtensions -Directory)) {
+            if (Test-Path -LiteralPath (Join-Path $dir.FullName "config.json") -PathType Leaf) {
+                $relativeFiles += (Join-Path (Join-Path "extensions" $dir.Name) "config.json")
+            }
+        }
+    }
+    if ($relativeFiles.Count -eq 0) {
+        Write-Log WARN $phase "no_config_files" "No pi/agent config files found in dotenv checkout" 0 "path=$sourceRoot"
+        return
+    }
+    New-Item -ItemType Directory -Force -Path $PiAgentDir | Out-Null
+    $agentItem = Get-Item -LiteralPath $PiAgentDir -Force
+    if ($agentItem.LinkType) {
+        $resolvedAgent = if ($agentItem.Target) { [IO.Path]::GetFullPath([string]$agentItem.Target[0]) } else { '' }
+        $resolvedSource = [IO.Path]::GetFullPath($sourceRoot)
+        if ($resolvedAgent -cne $resolvedSource) {
+            Write-Log ERROR $phase "target_is_link" "Pi agent dir is a link outside the dotenv checkout, refusing to sync" 1 "path=$PiAgentDir"
+            throw "Pi agent dir is a link outside the dotenv checkout ($PiAgentDir)"
+        }
+    }
+    $changed = $false
+    foreach ($relative in $relativeFiles) {
+        $source = Join-Path $sourceRoot $relative
+        $target = Join-Path $PiAgentDir $relative
+        $parentDir = Split-Path -Parent $target
+        $cursor = $parentDir
+        $agentRoot = $PiAgentDir.TrimEnd('\', '/')
+        while ($cursor.Length -gt $agentRoot.Length) {
+            $cursorItem = $null
+            try { $cursorItem = Get-Item -LiteralPath $cursor -Force -ErrorAction Stop } catch { $cursorItem = $null }
+            if ($null -eq $cursorItem) { break }
+            if ($cursorItem.LinkType -or ($cursorItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                Write-Log ERROR $phase "target_is_link" "Dotenv config parent is a link, refusing to sync through it" 1 "path=$relative"
+                throw "Dotenv config parent is a link ($cursor)"
+            }
+            $cursor = Split-Path -Parent $cursor
+        }
+        $targetItem = $null
+        try { $targetItem = Get-Item -LiteralPath $target -Force -ErrorAction Stop } catch { $targetItem = $null }
+        if ($null -ne $targetItem -and ($targetItem.LinkType -or ($targetItem.Attributes -band [IO.FileAttributes]::ReparsePoint))) {
+            Write-Log ERROR $phase "target_is_link" "Dotenv config target is a link, refusing to sync over it" 1 "path=$relative"
+            throw "Dotenv config target is a link ($target)"
+        }
+        if (Test-Path -LiteralPath $target -PathType Container) {
+            Write-Log ERROR $phase "target_not_file" "Dotenv config target is a directory, refusing to sync over it" 1 "path=$relative"
+            throw "Dotenv config target is a directory ($target)"
+        }
+        if (-not (Test-Path -LiteralPath $target -PathType Leaf)) {
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) | Out-Null
+            Copy-Item -LiteralPath $source -Destination $target
+            if ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash) {
+                throw "Dotenv sync verification failed: $relative"
+            }
+            Write-Log INFO $phase "copied" "Copied dotenv config file" 0 "path=$relative"
+            $changed = $true
+            continue
+        }
+        $sourceHash = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash
+        $targetHash = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash
+        if ($sourceHash -eq $targetHash) {
+            Write-Log INFO $phase "already_in_sync" "Dotenv config file already in sync" 0 "path=$relative"
+            continue
+        }
+        $backup = "$target.bak.$RunId"
+        Copy-Item -LiteralPath $target -Destination $backup
+        Write-Log INFO $phase "backed_up" "Backed up overwritten dotenv config file" 0 "path=$relative;backup=$backup"
+        Copy-Item -LiteralPath $source -Destination $target -Force
+        if ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash) {
+            throw "Dotenv sync verification failed: $relative"
+        }
+        Write-Log INFO $phase "copied" "Copied dotenv config file" 0 "path=$relative"
+        $changed = $true
+    }
+    if ($changed) {
+        Write-Log INFO $phase "synced" "Dotenv config synced into $PiAgentDir" 0 "files=$($relativeFiles.Count)"
+    } else {
+        Write-Log INFO $phase "already_in_sync" "Dotenv config already in sync" 0 "files=$($relativeFiles.Count)"
+    }
 }
 
 function Mod-AiMemory {
@@ -4084,9 +4190,9 @@ function Get-WindowsModuleInventory {
         'dotenv' {
             $items += [pscustomobject]@{
                 Module = 'dotenv'
-                Resource = 'Linux dotfiles'
-                Classification = 'absent'
-                Reason = 'not applicable on Windows'
+                Resource = 'pi-dotenv config files'
+                Classification = 'protected'
+                Reason = 'synced pi/agent config in ~/.pi/agent is protected user configuration'
             }
         }
         default {

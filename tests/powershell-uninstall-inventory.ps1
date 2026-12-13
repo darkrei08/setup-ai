@@ -57,8 +57,8 @@ try {
     }
 
     $invDotenv = Get-WindowsModuleInventory -ModuleName 'dotenv'
-    if (-not $invDotenv -or $invDotenv[0].Classification -ne 'absent') {
-        throw "Linux dotenv on Windows must be classified as absent"
+    if (-not $invDotenv -or $invDotenv[0].Classification -ne 'protected') {
+        throw "Synced dotenv config on Windows must be classified as protected"
     }
 
     # 2. Test corrupt/stale receipt on opencode reports protected

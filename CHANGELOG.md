@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows `dotenv` module is no longer a no-op: `Mod-Dotenv` clones (or reuses) the pi-dotenv checkout and syncs `settings.json`, `pi-packages.txt`, and `extensions/*/config.json` into `~/.pi/agent/`, backing up overwritten files as `<name>.bak.<run-id>` and logging `already_in_sync` on repeat runs; credentials files such as `ha.json` are never copied (#235).
+
 ## [4.2.1] - 2026-12-11
 
 ### Fixed
