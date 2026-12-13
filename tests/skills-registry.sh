@@ -74,14 +74,14 @@ mkdir -p "${TMP}/home"
 run_setup --dry-run --extras taste,heroui --yes
 [[ ! -s "${TMP}/npx.log" ]] || fail "dry-run executed npx"
 [[ -z "$(ls -A "${TMP}/home")" ]] || fail "dry-run wrote into HOME"
-grep -F -- 'skills@latest add Leonxlnx/taste-skill --skill design-taste-frontend --global --agent pi --copy --yes' "${TMP}/out.txt" >/dev/null \
+grep -F -- 'skills@1.10.1 add Leonxlnx/taste-skill --skill design-taste-frontend --global --agent pi --copy --yes' "${TMP}/out.txt" >/dev/null \
     || fail "dry-run did not plan the taste argv"
 grep -F -- 'heroui-react' "${TMP}/out.txt" >/dev/null || fail "dry-run did not plan heroui"
 grep -F -- 'humanizer --global' "${TMP}/out.txt" >/dev/null && fail "dry-run planned an unselected entry"
 
 # Item-by-item selection: exact argv, only the chosen entries.
 run_setup --extras taste,humanizer --yes
-expected=$'--yes skills@latest add Leonxlnx/taste-skill --skill design-taste-frontend --global --agent pi --copy --yes\n--yes skills@latest add blader/humanizer --skill humanizer --global --agent pi --copy --yes'
+expected=$'--yes skills@1.10.1 add Leonxlnx/taste-skill --skill design-taste-frontend --global --agent pi --copy --yes\n--yes skills@1.10.1 add blader/humanizer --skill humanizer --global --agent pi --copy --yes'
 [[ "$(cat "${TMP}/npx.log")" == "${expected}" ]] || { cat "${TMP}/npx.log" >&2; fail "unexpected argv for --extras taste,humanizer"; }
 for s in design-taste-frontend humanizer; do
     [[ -f "${TMP}/home/.agents/skills/${s}/SKILL.md" ]] || fail "${s} not installed at the canonical path"
@@ -137,7 +137,7 @@ assert_global_skill_cwd() {
 : > "${TMP}/npx-cwd.log"
 rm -rf "${TMP}/home" "${TMP}/worktree" && mkdir -p "${TMP}/home"
 run_setup --only ee --yes
-expected_ee='--yes skills@latest add darkrei08/Engineering-Excellence --skill engineering-excellence --global --agent pi --copy --yes'
+expected_ee='--yes skills@1.10.1 add darkrei08/Engineering-Excellence --skill engineering-excellence --global --agent pi --copy --yes'
 [[ "$(cat "${TMP}/npx.log")" == "${expected_ee}" ]] || { cat "${TMP}/npx.log" >&2; fail "unexpected engineering-excellence argv"; }
 assert_global_skill_cwd
 
@@ -146,7 +146,7 @@ assert_global_skill_cwd
 : > "${TMP}/npx-cwd.log"
 rm -rf "${TMP}/home" "${TMP}/worktree" && mkdir -p "${TMP}/home"
 run_setup --only skills --yes
-expected_skills=$'--yes skills@latest add herdrdev/herdr --skill herdr --global --agent pi --copy --yes\n--yes skills@latest add mattpocock/skills --skill triage grill-me grilling wayfinder domain-modeling prototype research --global --agent pi --copy --yes\n--yes skills@latest add https://github.com/pedronauck/skills --skill typescript-advanced --global --agent pi --copy --yes\n--yes skills@latest add humanlayer/skills --skill show-me --global --agent pi --copy --yes\n--yes skills@latest add tt-a1i/archify --skill archify archify-pr --global --agent pi --copy --yes'
+expected_skills=$'--yes skills@1.10.1 add herdrdev/herdr --skill herdr --global --agent pi --copy --yes\n--yes skills@1.10.1 add mattpocock/skills --skill triage grill-me grilling wayfinder domain-modeling prototype research --global --agent pi --copy --yes\n--yes skills@1.10.1 add https://github.com/pedronauck/skills --skill typescript-advanced --global --agent pi --copy --yes\n--yes skills@1.10.1 add humanlayer/skills --skill show-me --global --agent pi --copy --yes\n--yes skills@1.10.1 add tt-a1i/archify --skill archify archify-pr --global --agent pi --copy --yes'
 [[ "$(cat "${TMP}/npx.log")" == "${expected_skills}" ]] || { cat "${TMP}/npx.log" >&2; fail "unexpected skills argv"; }
 assert_global_skill_cwd
 

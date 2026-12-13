@@ -2,7 +2,7 @@
 <#
 ==============================================================================
  AI Dev Suite - Engineering Excellence Edition (Windows)
- Version: 4.2.1
+ Version: 4.2.2
 
  Windows-native installer, sibling of setup-ai.sh. Uses each tool's official
  Windows method: winget for language runtimes, vendor installers where documented,
@@ -62,7 +62,7 @@ try {
     Write-Warning "Could not set UTF-8 console encoding: $($_.Exception.Message)"
 }
 
-$ScriptVersion = "4.2.1"
+$ScriptVersion = "4.2.2"
 $ScriptPath = $PSCommandPath
 $ScriptDir = Split-Path -Parent $ScriptPath
 $DryRunRoot = $null
@@ -88,7 +88,54 @@ $PiAgentDir = if ($env:PI_CODING_AGENT_DIR) { $env:PI_CODING_AGENT_DIR } else { 
 $PiExtDir   = Join-Path $PiAgentDir "extensions"
 $PiNpmDir   = Join-Path $PiAgentDir "npm"
 $SkillOptRepo = if ($env:SKILLOPT_REPO) { $env:SKILLOPT_REPO } else { "https://github.com/darkrei08/SkillOpt.git" }
-$SkillOptRef = if ($env:SKILLOPT_REF) { $env:SKILLOPT_REF } else { "main" }
+# SEC-01: pinned to today's HEAD (364 commits past v0.2.0); an env override restores tracking a mutable ref.
+$SkillOptRef = if ($env:SKILLOPT_REF) { $env:SKILLOPT_REF } else { "b91a5f02c6206299747f93476f80461092aa5abc" }
+# SEC-01 pins: fetch the pinned release script and verify its SHA-256 before
+# executing it. Overriding the ref still requires overriding the hash.
+$GentleAiRef = if ($env:GENTLE_AI_REF) { $env:GENTLE_AI_REF } else { "v5.3.0" }
+$GentleAiInstallSha256 = if ($env:GENTLE_AI_INSTALL_SHA256) { $env:GENTLE_AI_INSTALL_SHA256 } else { "06e71c130006feb2ec0e783b73d85f42837351f660828c5fb87833861520e289" }
+$GentleAiInstall = if ($env:GENTLE_AI_INSTALL) { $env:GENTLE_AI_INSTALL } else { "https://raw.githubusercontent.com/Gentleman-Programming/gentle-ai/$GentleAiRef/scripts/install.ps1" }
+# SEC-02 pins: vendor installers are fetched pinned (versioned URL where the
+# vendor publishes one, content pin where it does not) and SHA-256-verified
+# before execution. Overriding a version/ref or install URL still requires
+# overriding the matching hash. Version values here are byte-identical to
+# setup-ai.sh; script hashes are per-platform. ps1 has no claude-code vendor
+# script (npm-only there); opencode is npm-only on ps1 and pinned below.
+$UvVersion = if ($env:UV_VERSION) { $env:UV_VERSION } else { "0.13.14" }
+$UvInstallSha256 = if ($env:UV_INSTALL_SHA256) { $env:UV_INSTALL_SHA256 } else { "95087dd5e6bf9cc63fb5b603424cd19024a8761fecd6ff3fbc7121e49ebcdc23" }
+$UvInstall = if ($env:UV_INSTALL) { $env:UV_INSTALL } else { "https://github.com/astral-sh/uv/releases/download/$UvVersion/uv-installer.ps1" }
+$BunVersion = if ($env:BUN_VERSION) { $env:BUN_VERSION } else { "bun-v1.4.5" }
+$BunInstallSha256 = if ($env:BUN_INSTALL_SHA256) { $env:BUN_INSTALL_SHA256 } else { "11195a540a5e7ce6c6992e044b8c0dde17dbb254448098a24d21dd878c796daa" }
+$PiInstallSha256 = if ($env:PI_INSTALL_SHA256) { $env:PI_INSTALL_SHA256 } else { "3ba23d3451e17649495bdee14414ec1f3616ad7ae7246b4edd2e7166e7b3af51" }
+# herdr: pinned raw GitHub URL at the tag. The script still reads the moving
+# herdr.dev/latest.json manifest for the binary: the latest.json manifest remains moving (follow-up, not SEC-02).
+$HerdrRef = if ($env:HERDR_REF) { $env:HERDR_REF } else { "v0.9.5" }
+$HerdrInstallSha256 = if ($env:HERDR_INSTALL_SHA256) { $env:HERDR_INSTALL_SHA256 } else { "369e0d2b5a5f976e11b512f3c4b610a2eba6119732b292a2f587ca8f80fe0baf" }
+$HerdrInstall = if ($env:HERDR_INSTALL) { $env:HERDR_INSTALL } else { "https://raw.githubusercontent.com/herdrdev/herdr/$HerdrRef/distribution/install.ps1" }
+$CodexVersion = if ($env:CODEX_VERSION) { $env:CODEX_VERSION } else { "0.177.1" }
+$CodexInstallSha256 = if ($env:CODEX_INSTALL_SHA256) { $env:CODEX_INSTALL_SHA256 } else { "3b64bb89a409ba3f8f19cc4caf6a44acba1701033e31b70bf0506474c580e980" }
+$CodexInstall = if ($env:CODEX_INSTALL) { $env:CODEX_INSTALL } else { "https://github.com/openai/codex/releases/download/rust-v$CodexVersion/install.ps1" }
+$AntigravityInstallSha256 = if ($env:ANTIGRAVITY_INSTALL_SHA256) { $env:ANTIGRAVITY_INSTALL_SHA256 } else { "51c2cb4fada22ce0228da71b9506370383d6544bfebcec85fe7616a52b805344" }
+$OpencodeVersion = if ($env:OPENCODE_VERSION) { $env:OPENCODE_VERSION } else { "1.19.6" }
+# SEC-05 pins: npm/npx installs run at exact versions, never at the latest dist-tag. The
+# opencode npm fallback was already pinned in SEC-02; these cover the rest.
+# Deliberately NOT env-overridable (unlike the SEC-02 refs): an env override could
+# restore a dist-tag and defeat the pin. Bump in-repo, byte-identical to setup-ai.sh.
+$NpmVersion = "12.2.3"
+$SkillsCliVersion = "1.10.1"
+$SkillsCliSpec = "skills@$SkillsCliVersion"
+$ClaudeCodeNpmVersion = "2.1.341"
+$ImpeccableVersion = "4.13.8"
+$HyperframesVersion = "0.10.35"
+$TypescriptExpressStarterVersion = "11.2.0"
+$OpenCodeReviewVersion = "1.14.11"
+# SEC-03 pins: the Cockpit .msi runs elevated via msiexec at an exact version
+# with SHA-256 verified before install. Deliberately NOT env-overridable (same
+# reason as SEC-05). Digests are the GitHub API digest values of the pinned
+# release; bump in-repo, byte-identical to setup-ai.sh. Neovim is sh-only
+# here (ps1 lazyvim uses winget).
+$CockpitRef = "v1.5.10"
+$CockpitMsiSha256 = "48ca3d7a7397861829555fe7c0142803f052b2c7cd5e540358a2f6705e7c9e0b"
 $SkillOptHome = if ($env:SKILLOPT_HOME) { $env:SKILLOPT_HOME } else { Join-Path $HOME ".skillopt" }
 $SkillOptVenv = if ($env:SKILLOPT_VENV) { $env:SKILLOPT_VENV } else { Join-Path $SkillOptHome "venv" }
 $ToonVersion = if ($env:TOON_VERSION) { $env:TOON_VERSION } else { '2.3.0' }
@@ -138,7 +185,7 @@ $Npm12InstallScriptPackages = @('gentle-pi','node-pty','pi-tool-display')
 # Module 'extras' entries are selectable one by one (-Extras id[,id...]); their agents
 # must be universal (shared ~/.agents/skills root) because they are staged before the
 # canonical copy. Every install runs:
-#   npx skills@latest add <source> --skill <skill> --global --agent <agent> --copy --yes
+#   npx $SkillsCliSpec add <source> --skill <skill> --global --agent <agent> --copy --yes
 $SkillRegistry = @(
     @{ Id = 'herdr';      Module = 'skills'; Source = 'herdrdev/herdr';                      Skills = @('herdr');                                                                                      Agents = @('*') }
     @{ Id = 'mattpocock'; Module = 'skills'; Source = 'mattpocock/skills';                   Skills = @('triage','grill-me','grilling','wayfinder','domain-modeling','prototype','research');          Agents = @('*') }
@@ -582,39 +629,59 @@ function Install-Winget {
     }
 }
 
-function Invoke-RemoteScript {
-    param([string]$Url, [string]$Phase)
-    # Mirrors the vendor's documented `irm <url> | iex`, but logged.
-    Invoke-Step -Phase $Phase -Action {
-        $script = Invoke-RestMethod -Uri $Url -UseBasicParsing
-        Invoke-Expression $script
-    }
-}
-
-# Vendor installers decide interactivity from the console, not from flags, so a
-# pi action menu would block an unattended run. An empty stdin pipe makes the
-# child's console non-interactive, so the vendor script takes its documented
-# default instead of waiting on a keypress.
-function Invoke-RemoteScriptNoPrompt {
-    param([string]$Url, [string]$Phase, [switch]$Optional)
-    Invoke-Step -Phase $Phase -Optional:$Optional -Action {
-        $script = Invoke-RestMethod -Uri $Url -UseBasicParsing
-        $tmp = Join-Path ([IO.Path]::GetTempPath()) ("setup-ai-remote-" + [guid]::NewGuid().ToString("N") + ".ps1")
-        Set-Content -LiteralPath $tmp -Value $script -Encoding utf8
-        try {
-            $pwshPath = (Get-Process -Id $PID).Path
-            "" | & $pwshPath -NoProfile -ExecutionPolicy Bypass -File $tmp
-            if ($LASTEXITCODE -ne 0) { throw "remote installer exited with code $LASTEXITCODE" }
-        } finally {
-            if (Test-Path -LiteralPath $tmp) {
-                try {
-                    Remove-Item -LiteralPath $tmp -Force -ErrorAction Stop
-                } catch {
-                    Write-Log WARN $Phase "cleanup_failed" "Could not remove temporary vendor installer: $($_.Exception.Message)"
-                }
+# SEC-01/SEC-02: download a pinned vendor installer as raw bytes (-OutFile),
+# so the SHA-256 is over the exact bytes served, verify it before any
+# execution, then run it in the mode the site already used:
+# -Mode Iex keeps the in-session semantics required by bun/herdr/codex/
+#   antigravity/gentle-ai; antigravity must stay in-session because its script
+#   detects sourced execution and an `exit` under IEX would kill setup-ai;
+# -Mode File runs uv/pi in an empty-stdin child pwsh process.
+# A checksum mismatch throws before any execution (fail closed).
+function Install-PinnedRemoteScript {
+    param(
+        [Parameter(Mandatory = $true)][string]$Phase,
+        [Parameter(Mandatory = $true)][string]$Url,
+        [Parameter(Mandatory = $true)][string]$Sha256,
+        [Parameter(Mandatory = $true)][ValidateSet('Iex', 'File')][string]$Mode,
+        [hashtable]$ScriptArguments = @{}
+    )
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ("setup-ai-" + $Phase + "-" + [guid]::NewGuid().ToString("N") + ".ps1")
+    try {
+        Invoke-Step -Phase $Phase -Action {
+            Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $tmp
+            $actual = (Get-FileHash -LiteralPath $tmp -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -cne $Sha256.ToLowerInvariant()) {
+                throw "$Phase installer checksum mismatch (expected=$Sha256;actual=$actual)"
+            }
+            if ($Mode -eq 'File') {
+                $pwshPath = (Get-Process -Id $PID).Path
+                # SEC-10 (accepted risk): Bypass is scoped to this already-downloaded,
+                # hash-verified temp script; it removes the policy gate for exactly
+                # the file this installer is about to run, nothing wider.
+                "" | & $pwshPath -NoProfile -ExecutionPolicy Bypass -File $tmp
+                if ($LASTEXITCODE -ne 0) { throw "remote installer exited with code $LASTEXITCODE" }
+            } elseif ($ScriptArguments.Count -gt 0) {
+                $scriptText = Get-Content -LiteralPath $tmp -Raw
+                & ([scriptblock]::Create($scriptText)) @ScriptArguments
+            } else {
+                $scriptText = Get-Content -LiteralPath $tmp -Raw
+                Invoke-Expression $scriptText
+            }
+        }
+    } finally {
+        if (Test-Path -LiteralPath $tmp) {
+            try {
+                Remove-Item -LiteralPath $tmp -Force -ErrorAction Stop
+            } catch {
+                Write-Log WARN $Phase "cleanup_failed" "Could not remove temporary $Phase installer: $($_.Exception.Message)"
             }
         }
     }
+}
+
+# SEC-01 wrapper kept: same name, same IEX semantics, same throw-before-exec.
+function Install-GentleAiPinned {
+    Install-PinnedRemoteScript -Phase "gentle-ai" -Url $GentleAiInstall -Sha256 $GentleAiInstallSha256 -Mode Iex
 }
 
 function Ensure-Uv {
@@ -629,7 +696,7 @@ function Ensure-Uv {
     try {
         $env:UV_INSTALL_DIR = $uvDir
         $env:UV_NO_MODIFY_PATH = '1'
-        Invoke-RemoteScriptNoPrompt -Url 'https://astral.sh/uv/install.ps1' -Phase 'uv'
+        Install-PinnedRemoteScript -Phase "uv" -Url $UvInstall -Sha256 $UvInstallSha256 -Mode File
     } finally {
         $env:UV_INSTALL_DIR = $previousInstallDir
         $env:UV_NO_MODIFY_PATH = $previousNoModifyPath
@@ -818,20 +885,23 @@ function Enable-NpmRemoteSources {
     }
 
     # Append-only: an existing .npmrc belongs to the user and may hold other keys.
+    # SEC-06: allow-remote/allow-git are scoped to `root` (only URL/git specs in
+    # this root's own package.json), never `all`, so a later pi install here
+    # cannot silently fetch an arbitrary URL/git dependency.
     #
     # allow-scripts is the policy that has to survive `pi update --extensions`: an
     # approval written into package.json's allowScripts field is lost the next time pi
     # rewrites that file, and the blocked scripts come back as "pending". npm reads the
     # policy from .npmrc as well, and pi does not own that file.
     $allowScriptsLine = 'allow-scripts=' + ($Npm12InstallScriptPackages -join ',')
-    Add-LineIfMissing -Path $npmrc -Line 'allow-remote=all'
-    Add-LineIfMissing -Path $npmrc -Line 'allow-git=all'
+    Add-LineIfMissing -Path $npmrc -Line 'allow-remote=root'
+    Add-LineIfMissing -Path $npmrc -Line 'allow-git=root'
     Add-LineIfMissing -Path $npmrc -Line $allowScriptsLine
 
     # Verify the file npm will actually read, not the write we intended.
     $verified = $false
     if (Test-Path -LiteralPath $npmrc -PathType Leaf) {
-        $verified = [bool](Select-String -LiteralPath $npmrc -CaseSensitive -Pattern '^allow-remote=all$' -Quiet) -and [bool](Select-String -LiteralPath $npmrc -CaseSensitive -Pattern '^allow-git=all$' -Quiet) -and [bool](Select-String -LiteralPath $npmrc -CaseSensitive -Pattern ('^' + [regex]::Escape($allowScriptsLine) + '$') -Quiet)
+        $verified = [bool](Select-String -LiteralPath $npmrc -CaseSensitive -Pattern '^allow-remote=root$' -Quiet) -and [bool](Select-String -LiteralPath $npmrc -CaseSensitive -Pattern '^allow-git=root$' -Quiet) -and [bool](Select-String -LiteralPath $npmrc -CaseSensitive -Pattern ('^' + [regex]::Escape($allowScriptsLine) + '$') -Quiet)
     }
     if (-not $verified) {
         Write-Log ERROR $phase "remote_sources_unverified" "Could not enable remote sources; pi install/update would fail with EALLOWREMOTE" 1 "npmrc=$npmrc"
@@ -1307,7 +1377,7 @@ $GentleAiPreset = @('base','node','pi','pi-workflows','gentle-ai')
 
 $ModuleDesc = [ordered]@{
     'base'         = 'System packages (build tools, git, gh, python, neovim, jq, imagemagick, go, clipboard)'
-    'node'         = 'Node.js 22+ + npm@latest (nvm on Unix, winget on Windows)'
+    'node'         = 'Node.js 22+ + pinned npm (nvm on Unix, winget on Windows)'
     'bun'          = 'Bun runtime'
     'toon'         = 'TOON CLI converter (installed; verify: toon --version)'
     'lea'          = 'LEA context encoder (installed vendored module; verify: node -e encodeLEA)'
@@ -1317,7 +1387,7 @@ $ModuleDesc = [ordered]@{
     'lazyvim'      = 'Neovim x86_64 tarball and LazyVim starter (headless sync)'
     'pi-packages'  = 'Extra Pi packages from a declarative manifest (pi-packages.txt)'
     'go'           = 'Go toolchain'
-    'dotenv'       = 'darkrei08/pi-dotenv dotfiles (Linux only: clones + runs setup_env.sh)'
+    'dotenv'       = 'darkrei08/pi-dotenv config (clones + syncs pi/agent config; Linux also runs setup_env.sh)'
     'ai-memory'    = 'ai-memory-kit aimem CLI and templates'
     'skillopt-sleep' = 'SkillOpt-Sleep runtime for recurring-task mining and gated skill evolution (optional)'
     'ee'           = 'Engineering Excellence skill (npx skills add, all detected agents)'
@@ -1435,7 +1505,16 @@ function Mod-Node {
     if (-not (Test-Cmd npm)) {
         throw "npm not found on PATH after Node.js install"
     }
-    Invoke-Step -Phase "node" -Action { npm install -g npm@latest }
+    # SEC-05: pinned npm (not the latest dist-tag); readback fails closed on drift.
+    # Dry-run plans the install only - the pinned binary does not exist yet to read back.
+    Invoke-Step -Phase "node" -Action { npm install -g "npm@$NpmVersion" }
+    if (-not $DryRun) {
+        Invoke-Step -Phase "node" -Verify -Action { $script:SetupAiNpmVersionReadback = (npm --version | Out-String).Trim() }
+        if ($script:SetupAiNpmVersionReadback -cne $NpmVersion) {
+            Write-Log ERROR "node" "version_mismatch" "Installed npm version does not match the pin" 1
+            throw "Installed npm version '$script:SetupAiNpmVersionReadback' does not match the pin '$NpmVersion'"
+        }
+    }
     Assert-NodeMinimum
 }
 
@@ -1443,11 +1522,27 @@ function Mod-Bun {
     Write-Log INFO "bun" "start" "Bun"
     if (Test-Cmd bun) {
         Invoke-Step -Phase "bun" -Verify -Action { bun --version }
+        # Parity with mod_bun (sh): a pre-existing bun still proves the pin.
+        $bunVersionActual = ((bun --version).Trim() -replace '^v', '')
+        # #231: pin is 'bun-v1.4.5' (installer arg form) but `bun --version` prints '1.4.5'.
+        if ($bunVersionActual -cne (($BunVersion -replace '^bun-', '') -replace '^v', '')) {
+            Write-Log ERROR "bun" "version_mismatch" "Installed Bun version does not match the pin" 1
+            throw "Installed Bun version '$bunVersionActual' does not match the pin '$BunVersion'"
+        }
         Write-Log INFO "bun" "already_present" "bun already installed"
         return
     }
-    Invoke-RemoteScript -Url "https://bun.sh/install.ps1" -Phase "bun"
+    Install-PinnedRemoteScript -Phase "bun" -Url "https://bun.sh/install.ps1" -Sha256 $BunInstallSha256 -Mode Iex -ScriptArguments @{ Version = $BunVersion }
+    # #229: the installer updates the User PATH registry, not this process; re-read
+    # it (same pattern as Mod-Pi) or Test-Cmd reports a false install_missing.
+    Update-SessionPath
     if (Test-Cmd bun) {
+        $bunVersionActual = ((bun --version).Trim() -replace '^v', '')
+        # #231: pin is 'bun-v1.4.5' (installer arg form) but `bun --version` prints '1.4.5'.
+        if ($bunVersionActual -cne (($BunVersion -replace '^bun-', '') -replace '^v', '')) {
+            Write-Log ERROR "bun" "version_mismatch" "Installed Bun version does not match the pin" 1
+            throw "Installed Bun version '$bunVersionActual' does not match the pin '$BunVersion'"
+        }
         Invoke-Step -Phase "bun" -Verify -Action { bun --version }
         Write-Log INFO "bun" "installed" "bun available after remote installer"
     } else {
@@ -1615,7 +1710,7 @@ function Mod-Pi {
     # configure it as soon as the root exists - independent of any workflow module.
     Enable-NpmRemoteSources -Dir $PiNpmDir
     if (Test-Cmd pi) { Write-Log INFO "pi" "already_present" "pi already installed"; return }
-    Invoke-RemoteScriptNoPrompt -Url "https://pi.dev/install.ps1" -Phase "pi"
+    Install-PinnedRemoteScript -Phase "pi" -Url "https://pi.dev/install.ps1" -Sha256 $PiInstallSha256 -Mode File
     Update-SessionPath
     if (Test-Cmd pi) {
         Write-Log INFO "pi" "installed" "pi available after remote installer"
@@ -1642,13 +1737,121 @@ function Mod-Go {
 }
 
 function Mod-Dotenv {
-    Write-Log WARN "dotenv" "skipped_non_linux" "dotenv/setup_env.sh targets Linux package managers; skipped on Windows"
+    $phase = "dotenv"
+    $repo = if ($env:DOTENV_REPO) { $env:DOTENV_REPO.Trim() } else { "https://github.com/darkrei08/pi-dotenv.git" }
+    if ($DryRun) {
+        Write-Log INFO $phase "dry_run" "clone pi-dotenv and sync pi/agent config into $PiAgentDir" 0 "repo=$repo;dir=$DotenvDir"
+        return
+    }
+    if (-not (Test-Cmd git)) { throw "git not found; dotenv cannot clone pi-dotenv" }
+    if (Test-Path -LiteralPath (Join-Path $DotenvDir ".git") -PathType Container) {
+        Write-Log INFO $phase "repository_exists" "Existing pi-dotenv checkout preserved" 0 "dir=$DotenvDir"
+    } else {
+        Invoke-Step -Phase $phase -Action { New-Item -ItemType Directory -Force -Path (Split-Path -Parent $DotenvDir) | Out-Null }
+        try {
+            Invoke-Step -Phase $phase -Action { git clone -- $repo $DotenvDir }
+        } catch {
+            Write-Log ERROR $phase "clone_failed" "Failed to clone pi-dotenv into $DotenvDir" 1 "repo=$repo;dir=$DotenvDir"
+            throw
+        }
+    }
+    $sourceRoot = Join-Path $DotenvDir "pi\agent"
+    if (-not (Test-Path -LiteralPath $sourceRoot -PathType Container)) {
+        Write-Log ERROR $phase "source_missing" "pi/agent config missing in dotenv checkout" 1 "path=$sourceRoot"
+        throw "pi/agent config missing in dotenv checkout ($sourceRoot)"
+    }
+    $relativeFiles = @()
+    foreach ($name in @('settings.json', 'pi-packages.txt')) {
+        if (Test-Path -LiteralPath (Join-Path $sourceRoot $name) -PathType Leaf) { $relativeFiles += $name }
+    }
+    $sourceExtensions = Join-Path $sourceRoot "extensions"
+    if (Test-Path -LiteralPath $sourceExtensions -PathType Container) {
+        foreach ($dir in @(Get-ChildItem -LiteralPath $sourceExtensions -Directory)) {
+            if (Test-Path -LiteralPath (Join-Path $dir.FullName "config.json") -PathType Leaf) {
+                $relativeFiles += (Join-Path (Join-Path "extensions" $dir.Name) "config.json")
+            }
+        }
+    }
+    if ($relativeFiles.Count -eq 0) {
+        Write-Log WARN $phase "no_config_files" "No pi/agent config files found in dotenv checkout" 0 "path=$sourceRoot"
+        return
+    }
+    New-Item -ItemType Directory -Force -Path $PiAgentDir | Out-Null
+    $agentItem = Get-Item -LiteralPath $PiAgentDir -Force
+    if ($agentItem.LinkType) {
+        $resolvedAgent = if ($agentItem.Target) { [IO.Path]::GetFullPath([string]$agentItem.Target[0]) } else { '' }
+        $resolvedSource = [IO.Path]::GetFullPath($sourceRoot)
+        if ($resolvedAgent -cne $resolvedSource) {
+            Write-Log ERROR $phase "target_is_link" "Pi agent dir is a link outside the dotenv checkout, refusing to sync" 1 "path=$PiAgentDir"
+            throw "Pi agent dir is a link outside the dotenv checkout ($PiAgentDir)"
+        }
+    }
+    $changed = $false
+    foreach ($relative in $relativeFiles) {
+        $source = Join-Path $sourceRoot $relative
+        $target = Join-Path $PiAgentDir $relative
+        $parentDir = Split-Path -Parent $target
+        $cursor = $parentDir
+        $agentRoot = $PiAgentDir.TrimEnd('\', '/')
+        while ($cursor.Length -gt $agentRoot.Length) {
+            $cursorItem = $null
+            try { $cursorItem = Get-Item -LiteralPath $cursor -Force -ErrorAction Stop } catch { $cursorItem = $null }
+            if ($null -eq $cursorItem) { break }
+            if ($cursorItem.LinkType -or ($cursorItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                Write-Log ERROR $phase "target_is_link" "Dotenv config parent is a link, refusing to sync through it" 1 "path=$relative"
+                throw "Dotenv config parent is a link ($cursor)"
+            }
+            $cursor = Split-Path -Parent $cursor
+        }
+        $targetItem = $null
+        try { $targetItem = Get-Item -LiteralPath $target -Force -ErrorAction Stop } catch { $targetItem = $null }
+        if ($null -ne $targetItem -and ($targetItem.LinkType -or ($targetItem.Attributes -band [IO.FileAttributes]::ReparsePoint))) {
+            Write-Log ERROR $phase "target_is_link" "Dotenv config target is a link, refusing to sync over it" 1 "path=$relative"
+            throw "Dotenv config target is a link ($target)"
+        }
+        if (Test-Path -LiteralPath $target -PathType Container) {
+            Write-Log ERROR $phase "target_not_file" "Dotenv config target is a directory, refusing to sync over it" 1 "path=$relative"
+            throw "Dotenv config target is a directory ($target)"
+        }
+        if (-not (Test-Path -LiteralPath $target -PathType Leaf)) {
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) | Out-Null
+            Copy-Item -LiteralPath $source -Destination $target
+            if ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash) {
+                throw "Dotenv sync verification failed: $relative"
+            }
+            Write-Log INFO $phase "copied" "Copied dotenv config file" 0 "path=$relative"
+            $changed = $true
+            continue
+        }
+        $sourceHash = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash
+        $targetHash = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash
+        if ($sourceHash -eq $targetHash) {
+            Write-Log INFO $phase "already_in_sync" "Dotenv config file already in sync" 0 "path=$relative"
+            continue
+        }
+        $backup = "$target.bak.$RunId"
+        Copy-Item -LiteralPath $target -Destination $backup
+        Write-Log INFO $phase "backed_up" "Backed up overwritten dotenv config file" 0 "path=$relative;backup=$backup"
+        Copy-Item -LiteralPath $source -Destination $target -Force
+        if ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash) {
+            throw "Dotenv sync verification failed: $relative"
+        }
+        Write-Log INFO $phase "copied" "Copied dotenv config file" 0 "path=$relative"
+        $changed = $true
+    }
+    if ($changed) {
+        Write-Log INFO $phase "synced" "Dotenv config synced into $PiAgentDir" 0 "files=$($relativeFiles.Count)"
+    } else {
+        Write-Log INFO $phase "already_in_sync" "Dotenv config already in sync" 0 "files=$($relativeFiles.Count)"
+    }
 }
 
 function Mod-AiMemory {
     $phase = "ai-memory"
     Write-Log INFO $phase "start" "ai-memory-kit"
     $aimemRef = if ($env:AIMEM_REF) { $env:AIMEM_REF.Trim() } else { "v0.1.0" }
+    # SEC-04 pin: verify the downloaded installer SHA-256 before patching/executing it.
+    $aimemInstallSha256 = if ($env:AIMEM_INSTALL_SHA256) { $env:AIMEM_INSTALL_SHA256.Trim() } else { "9bfc75eb5d64d2c5844bd685f4fa73c64cff1d3edd46b0d604d00efa385992c7" }
     $aimemVersion = if ($env:AIMEM_VERSION) { $env:AIMEM_VERSION.Trim().TrimStart('v') } else { "0.1.0" }
     $aimemPrefix = if ($env:AIMEM_PREFIX) { $env:AIMEM_PREFIX.Trim() } else { Join-Path $HOME ".local" }
     $aimemBin = Join-Path $aimemPrefix "bin\aimem"
@@ -1674,6 +1877,10 @@ function Mod-AiMemory {
     try {
         Invoke-Step -Phase $phase -Action {
             Invoke-WebRequest -Uri "https://raw.githubusercontent.com/darkrei08/ai-memory-kit/$aimemRef/install.ps1" -OutFile $installer
+            $actual = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -cne $aimemInstallSha256.ToLowerInvariant()) {
+                throw "ai-memory installer checksum mismatch (expected=$aimemInstallSha256;actual=$actual)"
+            }
             $text = Get-Content -LiteralPath $installer -Raw
             $text = $text.Replace('/tar.gz/refs/heads/$Ref', '/tar.gz/$Ref')
             Set-Content -LiteralPath $installer -Value $text -Encoding utf8
@@ -1722,9 +1929,27 @@ function Mod-SkillOptSleep {
     if (-not (Test-Cmd git)) { throw "git is required for skillopt-sleep" }
     if (-not (Test-Cmd python)) { throw "python is required for skillopt-sleep" }
     New-Item -ItemType Directory -Force -Path $SkillOptHome | Out-Null
+    $expected = ""
     if (-not (Test-Path -LiteralPath (Join-Path $repo ".git") -PathType Container)) {
-        Invoke-Step -Phase $phase -Action { git clone --depth 1 --branch $SkillOptRef $SkillOptRepo $repo }
+        # --branch accepts only branch/tag names, so init+fetch the resolved ref
+        # and detach at it (works for the default full-SHA pin too).
+        Invoke-Step -Phase $phase -Action { git init -q $repo }
+        Invoke-Step -Phase $phase -Action { git -C $repo fetch --depth 1 $SkillOptRepo $SkillOptRef }
+        Invoke-Step -Phase $phase -Action { git -C $repo checkout -q --detach FETCH_HEAD }
+        # Resolve from FETCH_HEAD: a branch-name override creates no local ref on
+        # fetch, so <ref>^{commit} would not resolve locally on a fresh checkout.
+        $expected = (git -C $repo rev-parse FETCH_HEAD | Out-String).Trim()
     }
+    # SEC-01: verify the checkout against the pin before pip builds it (preserve an
+    # existing checkout, never move it). HEAD alone is not enough: tracked edits
+    # or untracked files would change what pip builds, so require a clean tree.
+    $head = (git -C $repo rev-parse HEAD | Out-String).Trim()
+    if (-not $expected) {
+        $expected = (git -C $repo rev-parse --verify "$SkillOptRef^{commit}" | Out-String).Trim()
+    }
+    if ($head -cne $expected) { throw "SkillOpt checkout does not match the pin ($head)" }
+    $treeStatus = (git -C $repo status --porcelain | Out-String).Trim()
+    if ($treeStatus) { throw "SkillOpt checkout working tree is not clean at the pin" }
     if (-not (Test-Path -LiteralPath (Join-Path $repo "pyproject.toml") -PathType Leaf)) {
         throw "SkillOpt checkout has no pyproject.toml: $repo"
     }
@@ -1791,7 +2016,7 @@ function Mod-Ee {
         Push-Location -LiteralPath $HOME
         try {
             Invoke-Step -Phase "engineering-excellence" -Action {
-                npx --yes skills@latest add $EE_Slug --skill $EE_Skill --global --agent $a --copy --yes
+                npx --yes $SkillsCliSpec add $EE_Slug --skill $EE_Skill --global --agent $a --copy --yes
             }
         } finally { Pop-Location }
     }
@@ -1806,7 +2031,7 @@ function New-SkillInstallArguments {
     # then reads "triage grill-me ..." as a single skill name and matches nothing.
     # Splat the result so each skill name stays its own argument.
     $skillList = @($Skills | ForEach-Object { $_ -split '\s+' } | Where-Object { $_ })
-    return @('--yes', 'skills@latest', 'add', $Source, '--skill') + $skillList + @('--global', '--agent', $Agent, '--copy', '--yes')
+    return @('--yes', $SkillsCliSpec, 'add', $Source, '--skill') + $skillList + @('--global', '--agent', $Agent, '--copy', '--yes')
 }
 
 function Mod-Skills {
@@ -1919,12 +2144,11 @@ function Mod-PiWorkflows {
     # inspects the separate extensions-root copy.
     Install-PiPackageOwned -Phase "pi-workflows" -Spec "npm:pi-extensible-workflows@$ver"
     New-Item -ItemType Directory -Force -Path $PiExtDir | Out-Null
-    # Append-only, so the npm 12 remote-source opt-in written above survives.
-    Add-LineIfMissing -Path (Join-Path $PiExtDir ".npmrc") -Line "ignore-scripts=false"
+    # SEC-06: lifecycle scripts are enabled per-command below, never persisted in .npmrc.
     Push-Location $PiExtDir
     try {
         Invoke-Step -Phase "pi-workflows" -Action {
-            npm install --save-exact --no-audit --no-fund --legacy-peer-deps "pi-extensible-workflows@$ver"
+            npm install --save-exact --no-audit --no-fund --legacy-peer-deps --ignore-scripts=false "pi-extensible-workflows@$ver"
         }
     } finally { Pop-Location }
 
@@ -1949,11 +2173,11 @@ function Mod-PiWorkflows {
     $dotenvBarrel = Join-Path $DotenvDir "pi\agent\extensions\piextworkflows.ts"
     if (Test-Path -LiteralPath $dotenvExtDir -PathType Container) {
         Enable-NpmRemoteSources -Dir $dotenvExtDir
-        Add-LineIfMissing -Path (Join-Path $dotenvExtDir ".npmrc") -Line "ignore-scripts=false"
+        # SEC-06: lifecycle scripts per-command below, not persisted in .npmrc.
         Push-Location $dotenvExtDir
         try {
             Invoke-Step -Phase "dotenv-workflows" -Action {
-                npm install --save-exact --no-audit --no-fund --legacy-peer-deps "pi-extensible-workflows@$ver"
+                npm install --save-exact --no-audit --no-fund --legacy-peer-deps --ignore-scripts=false "pi-extensible-workflows@$ver"
             }
         } finally { Pop-Location }
 
@@ -2041,7 +2265,9 @@ function Mod-Herdr {
         Write-Log INFO "herdr" "already_present" "herdr already installed"
         return
     }
-    Invoke-RemoteScript -Url "https://herdr.dev/install.ps1" -Phase "herdr"
+    Install-PinnedRemoteScript -Phase "herdr" -Url $HerdrInstall -Sha256 $HerdrInstallSha256 -Mode Iex
+    # #229: see Mod-Bun — refresh the living PATH from the registry before probing.
+    Update-SessionPath
     if (Test-Cmd herdr) {
         Write-Log INFO "herdr" "installed" "herdr available after remote installer"
     } else {
@@ -2058,11 +2284,20 @@ function Mod-ClaudeCode {
         if (Test-NpmInstallScriptsSupport -Phase "claude-code") {
             $allowScripts = @('--allow-scripts=@anthropic-ai/claude-code')
         }
-        Invoke-Step -Phase "claude-code" -Action { npm install -g @anthropic-ai/claude-code @allowScripts }
+        # SEC-05: pin the fallback too (mirror opencode SEC-02); readback below
+        # fails closed on drift.
+        Invoke-Step -Phase "claude-code" -Action { npm install -g "@anthropic-ai/claude-code@$ClaudeCodeNpmVersion" @allowScripts }
         Update-SessionPath
         if (-not (Test-Cmd claude)) {
             Write-Log ERROR "claude-code" "install_missing" "claude not found on PATH after npm install" 1
             throw "claude not found on PATH after npm install"
+        }
+        Invoke-Step -Phase "claude-code" -Verify -Action { $script:SetupAiClaudeVersionReadback = (claude --version | Out-String).Trim() }
+        $claudeVersionMatch = [regex]::Match($script:SetupAiClaudeVersionReadback, '\d+\.\d+\.\d+')
+        $claudeVersionActual = if ($claudeVersionMatch.Success) { $claudeVersionMatch.Value } else { '' }
+        if ($claudeVersionActual -cne $ClaudeCodeNpmVersion) {
+            Write-Log ERROR "claude-code" "version_mismatch" "Installed Claude Code version does not match the pin" 1
+            throw "Installed Claude Code version '$script:SetupAiClaudeVersionReadback' does not match the pin '$ClaudeCodeNpmVersion'"
         }
     } else {
         Write-Log INFO "claude-code" "already_present" "Claude Code already installed"
@@ -2527,7 +2762,7 @@ function Mod-GentleAi {
     Resolve-GentleAiCli
     if (-not (Test-Cmd gentle-ai)) {
         # Vendor's official Windows method installs to GOBIN or GOPATH\bin.
-        Invoke-RemoteScript -Url "https://raw.githubusercontent.com/Gentleman-Programming/gentle-ai/main/scripts/install.ps1" -Phase "gentle-ai"
+        Install-GentleAiPinned
         Update-SessionPath
     }
 
@@ -2545,9 +2780,11 @@ function Mod-GentleAi {
     # this machine has; without one the call stays unauthenticated and the upstream error
     # is reported as before.
     $ghToken = Get-GitHubToken
+    $hadPrevGithubToken = Test-Path Env:GITHUB_TOKEN
+    $prevGithubToken = if ($hadPrevGithubToken) { $env:GITHUB_TOKEN } else { $null }
+    $hadPrevGhToken = Test-Path Env:GH_TOKEN
+    $prevGhToken = if ($hadPrevGhToken) { $env:GH_TOKEN } else { $null }
     if ($ghToken) {
-        $env:GITHUB_TOKEN = $ghToken
-        $env:GH_TOKEN = $ghToken
         Write-Log INFO "gentle-ai" "github_token_forwarded" "Forwarding a GitHub token to the gentle-ai configurator for its API calls"
     } else {
         Write-Log INFO "gentle-ai" "github_token_absent" "No GitHub token available; the configurator's GitHub API calls stay unauthenticated"
@@ -2587,6 +2824,11 @@ function Mod-GentleAi {
     if (-not (Test-GentleAiProfilePath)) {
         Write-Log ERROR "gentle-ai" "configurator_unsafe_profile" "The gentle-ai configurator cannot run when the user profile path contains a quote, apostrophe, or space" 1 "profile=$env:USERPROFILE"
         throw "gentle-ai install cannot run with a quote, apostrophe, or space in the user profile path: $env:USERPROFILE"
+    }
+    # Assign immediately before the protected region so no later setup step can leak it (SEC-07).
+    if ($ghToken) {
+        $env:GITHUB_TOKEN = $ghToken
+        $env:GH_TOKEN = $ghToken
     }
     try {
         while ($true) {
@@ -2656,6 +2898,11 @@ function Mod-GentleAi {
             }
         }
     } finally {
+        # The credential lives in this process's environment only for the configurator call (SEC-07, parity with bash).
+        if ($ghToken) {
+            if ($hadPrevGithubToken) { $env:GITHUB_TOKEN = $prevGithubToken } else { Remove-Item Env:GITHUB_TOKEN -ErrorAction SilentlyContinue }
+            if ($hadPrevGhToken) { $env:GH_TOKEN = $prevGhToken } else { Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue }
+        }
         if (Test-Path -LiteralPath $configuratorOutput) {
             try {
                 Remove-Item -LiteralPath $configuratorOutput -Force -ErrorAction Stop
@@ -2722,13 +2969,24 @@ function Mod-Codex {
     # The vendor installer reads CODEX_NON_INTERACTIVE and skips its "Start Codex
     # now?" prompt; without it an unattended run waits on stdin.
     $previousCodexNonInteractive = $env:CODEX_NON_INTERACTIVE
+    $previousCodexRelease = $env:CODEX_RELEASE
     $env:CODEX_NON_INTERACTIVE = "1"
+    $env:CODEX_RELEASE = $CodexVersion
     try {
-        Invoke-RemoteScript -Url "https://chatgpt.com/codex/install.ps1" -Phase "codex"
+        Install-PinnedRemoteScript -Phase "codex" -Url $CodexInstall -Sha256 $CodexInstallSha256 -Mode Iex
     } finally {
         $env:CODEX_NON_INTERACTIVE = $previousCodexNonInteractive
+        $env:CODEX_RELEASE = $previousCodexRelease
     }
+    # #229: see Mod-Bun — refresh the living PATH from the registry before probing.
+    Update-SessionPath
     if (Test-Cmd codex) {
+        $codexVersionActual = (codex --version | Out-String).Trim()
+        if ($codexVersionActual -match '([0-9]+\.[0-9]+\.[0-9]+)') { $codexVersionActual = $Matches[1] }
+        if ($codexVersionActual -cne $CodexVersion) {
+            Write-Log ERROR "codex" "version_mismatch" "Installed Codex version does not match the pin" 1
+            throw "Installed Codex version '$codexVersionActual' does not match the pin '$CodexVersion'"
+        }
         Write-Log INFO "codex" "installed" "codex available after remote installer"
     } else {
         Write-Log ERROR "codex" "install_missing" "codex not found on PATH after remote installer" 1
@@ -2743,7 +3001,7 @@ function Mod-Antigravity {
     Add-UserPathDirectory -Directory (Join-Path $env:LOCALAPPDATA 'agy\bin')
     Update-SessionPath
     if (Test-Cmd agy) { Write-Log INFO "antigravity" "already_present" "agy already installed"; return }
-    Invoke-RemoteScript -Url "https://antigravity.google/cli/install.ps1" -Phase "antigravity"
+    Install-PinnedRemoteScript -Phase "antigravity" -Url "https://antigravity.google/cli/install.ps1" -Sha256 $AntigravityInstallSha256 -Mode Iex
     Add-UserPathDirectory -Directory (Join-Path $env:LOCALAPPDATA 'agy\bin')
     Update-SessionPath
     if (Test-Cmd agy) {
@@ -2852,13 +3110,24 @@ function Mod-Opencode {
     $npmAvailable = Test-Cmd npm
     $allowScripts = @()
     if ($npmAvailable -and (Test-NpmInstallScriptsSupport -Phase "opencode")) { $allowScripts = @('--allow-scripts=opencode-ai') }
+    $opencodeInstalledThisRun = $false
+    $opencodePresent = $false
     if (Test-Cmd opencode) {
+        # A shim on PATH is not proof it executes (a stale shim can point at a
+        # missing binary); only a successful version probe earns already_present.
+        $opencodePresent = [bool](Invoke-Step -Phase "opencode" -Optional -Verify -Action { opencode --version })
+    }
+    if ($opencodePresent) {
         Write-Log INFO "opencode" "already_present" "opencode already installed"
     } else {
+        $opencodeInstalledThisRun = $true
         if (-not $npmAvailable) {
             throw "npm not found; opencode cannot be installed"
         }
-        Invoke-Step -Phase "opencode" -Action { npm install -g opencode-ai @allowScripts }
+        # SEC-02 parity with setup-ai.sh: the npm install is the only ps1
+        # opencode path, so it carries the pin (${OpencodeVersion}) instead of
+        # resolving latest; readback below fails closed on drift.
+        Invoke-Step -Phase "opencode" -Action { npm install -g "opencode-ai@$OpencodeVersion" @allowScripts }
         # npm writes the shim into the user PATH; refresh this session so the
         # verification below sees it without a new shell (parity with setup-ai.sh).
         Update-SessionPath
@@ -2866,6 +3135,11 @@ function Mod-Opencode {
             Write-Log ERROR "opencode" "install_missing" "opencode not found on PATH after npm install" 1
             throw "opencode not found on PATH after npm install"
         }
+        # SEC-02: no version readback here - a stub left by a blocked
+        # postinstall exits 1 under $PSNativeCommandUseErrorActionPreference
+        # and would abort before the npm rebuild repair below can run. The
+        # pin check sits after rebuild + final CLI verification, where the
+        # stub is already proven gone.
     }
     # Repair an install the blocked postinstall left on the stub: reinstalling does not
     # re-run it (npm treats the package as already installed), which is why an earlier
@@ -2878,6 +3152,19 @@ function Mod-Opencode {
     # The stub exits 1 with its own message, so the exit code of the CLI - not the
     # existence of the shim - is what proves the real launcher is installed.
     $null = Invoke-Step -Phase "opencode" -Verify -Action { opencode --version }
+    # SEC-02 post-repair readback (see install branch): only now, after rebuild
+    # fixed any stub, can --version output be trusted to prove the pin. Scoped
+    # to installs from this run, mirroring mod_opencode (sh): a pre-existing
+    # opencode from another installer keeps the already_present contract on
+    # both sides instead of failing on a pin it never claimed.
+    if ($opencodeInstalledThisRun) {
+        $opencodeVersionActual = (opencode --version | Out-String).Trim()
+        if ($opencodeVersionActual -match '([0-9]+\.[0-9]+\.[0-9]+)') { $opencodeVersionActual = $Matches[1] }
+        if ($opencodeVersionActual -cne $OpencodeVersion) {
+            Write-Log ERROR "opencode" "version_mismatch" "Installed opencode version does not match the pin" 1
+            throw "Installed opencode version '$opencodeVersionActual' does not match the pin '$OpencodeVersion'"
+        }
+    }
     Set-OpenCodePiBin
     @"
   OpenCode Go (paid) is hosted-model access; after install run: opencode auth login
@@ -2890,11 +3177,22 @@ function Mod-Cockpit {
     Write-Log INFO "cockpit" "start" "cockpit-tools (GUI)"
     Write-Log INFO "cockpit" "license_notice" "cockpit-tools is a desktop GUI app under CC BY-NC-SA 4.0"
     try {
-        $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/jlcodes99/cockpit-tools/releases/latest" -Headers (Get-GitHubApiHeaders)
-        $asset = $rel.assets | Where-Object { $_.name -match '\.msi$' } | Select-Object -First 1
-        if (-not $asset) { Write-Log WARN "cockpit" "no_msi" "No .msi asset in latest release; download manually"; return }
-        $msi = Join-Path $env:TEMP $asset.name
+        # SEC-03: pinned release + exact expected .msi asset; SHA-256 verified
+        # before msiexec. A mismatch fails closed into the WARN path below.
+        $cockpitVersion = $CockpitRef.TrimStart('v')
+        $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/jlcodes99/cockpit-tools/releases/tags/$CockpitRef" -Headers (Get-GitHubApiHeaders)
+        $asset = $rel.assets | Where-Object { $_.name -ceq "Cockpit.Tools_${cockpitVersion}_x64_en-US.msi" } | Select-Object -First 1
+        if (-not $asset) { Write-Log WARN "cockpit" "no_msi" "No pinned .msi asset in release $CockpitRef; download manually"; return }
+        # SEC-13: the local filename is built from the expected literal, never
+        # from the wire-provided $asset.name (path separators in a crafted
+        # release asset name must not redirect the download).
+        $expectedMsiName = "Cockpit.Tools_${cockpitVersion}_x64_en-US.msi"
+        $msi = Join-Path $env:TEMP $expectedMsiName
         Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $msi
+        $msiHash = (Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($msiHash -cne $CockpitMsiSha256) {
+            throw "Cockpit .msi SHA-256 does not match the pin (expected $CockpitMsiSha256, got $msiHash)"
+        }
         Invoke-Step -Phase "cockpit" -Optional -Action {
             $process = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qb" -Wait -PassThru
             if ($process.ExitCode -ne 0) { throw "msiexec exited with code $($process.ExitCode)" }
@@ -3033,7 +3331,7 @@ function Install-ExtrasSkill {
         $env:HOME = $stageHome; $env:USERPROFILE = $stageHome
         try {
             Push-Location -LiteralPath $stageHome
-            try { Invoke-Step -Phase 'extras' -Action { npx --yes skills@latest add $Source --skill $Skill --global --agent $Agent --copy --yes } }
+            try { Invoke-Step -Phase 'extras' -Action { npx --yes $SkillsCliSpec add $Source --skill $Skill --global --agent $Agent --copy --yes } }
             finally { Pop-Location }
         } finally { $env:HOME = $oldHome; $env:USERPROFILE = $oldProfile }
         if (-not (Test-Path -LiteralPath (Join-Path $staged 'SKILL.md') -PathType Leaf)) { throw "Staged $Skill has no SKILL.md ($staged)" }
@@ -3044,7 +3342,7 @@ function Install-ExtrasSkill {
         New-Item -ItemType Directory -Force -Path $canonical | Out-Null
         if (Test-Path -LiteralPath $target) {
             $item = Get-Item -Force -LiteralPath $target
-            if ($item.LinkType -or -not $item.PSIsContainer -or -not (Test-DirectoryContentEqual $staged $target)) { throw "Preserving existing conflicting skill ($target)" }
+            if ($item.LinkType -or -not $item.PSIsContainer -or -not (Test-DirectoryContentEqual $staged $target)) { Write-Log WARN 'extras' 'skill_conflict_preserved' "Preserving existing conflicting skill; skipping this skill and its links ($target)"; $script:ExtrasSkillPreserved = $true; return }
             return
         }
         Invoke-Step -Phase 'extras' -Action { Copy-Item -LiteralPath $staged -Destination $target -Recurse }
@@ -3078,9 +3376,9 @@ function Link-ExtrasSkill {
                 } catch {
                     throw "Could not resolve existing skill link ($target)"
                 }
-                if ($linkTarget -notcontains $canonicalTarget) { throw "Preserving existing conflicting skill link ($target)" }
+                if ($linkTarget -notcontains $canonicalTarget) { Write-Log WARN 'extras' 'skill_link_conflict_preserved' "Preserving existing conflicting skill link; skipping this harness root ($target)"; continue }
             } elseif (-not $item.PSIsContainer -or -not (Test-DirectoryContentEqual $canonical $target)) {
-                throw "Preserving existing conflicting skill copy ($target)"
+                Write-Log WARN 'extras' 'skill_link_conflict_preserved' "Preserving existing conflicting skill copy; skipping this harness root ($target)"; continue
             }
         } else {
             New-Item -ItemType Directory -Force -Path $root | Out-Null
@@ -3098,8 +3396,9 @@ function Test-ExtrasMarker {
 }
 
 # A global package is verified only as a real directory whose package.json names it exactly.
+# With -ExpectedVersion the installed version must equal the SEC-05 pin too.
 function Test-ExtrasNpmPackage {
-    param([string]$Package, [string]$PackageDir)
+    param([string]$Package, [string]$PackageDir, [string]$ExpectedVersion = '')
     if ($Package.StartsWith('@')) {
         $scope = Get-Item -Force -LiteralPath (Split-Path -Parent $PackageDir) -ErrorAction SilentlyContinue
         if (-not $scope -or $scope.LinkType -or -not $scope.PSIsContainer) { return $false }
@@ -3110,23 +3409,28 @@ function Test-ExtrasNpmPackage {
     if (-not $item -or $item.LinkType -or -not $item.PSIsContainer -or
         -not $packageJsonItem -or $packageJsonItem.LinkType -or
         ($packageJsonItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
-    try { return (Get-Content -Raw -LiteralPath $packageJson | ConvertFrom-Json).name -ceq $Package } catch { return $false }
+    try {
+        $parsed = Get-Content -Raw -LiteralPath $packageJson | ConvertFrom-Json
+        if ($parsed.name -cne $Package) { return $false }
+        return (-not $ExpectedVersion -or $parsed.version -ceq $ExpectedVersion)
+    } catch { return $false }
 }
 
 # Only a package this run installed gets the ownership marker; an existing one is verified and left unowned.
+# SEC-05: -ExpectedVersion is the pin; an existing install at another version fails closed.
 function Install-ExtrasGlobalPackage {
-    param([string]$Package)
+    param([string]$Package, [string]$ExpectedVersion)
     $npmRoot = (npm root -g | Out-String).Trim()
     $packageDir = Join-Path $npmRoot ($Package.Replace('/', [IO.Path]::DirectorySeparatorChar))
     $marker = Join-Path $packageDir '.setup-ai-owned'
     $expected = "setup-ai extras npm-global $Package"
     if (Get-Item -Force -LiteralPath $packageDir -ErrorAction SilentlyContinue) {
-        if (-not (Test-ExtrasNpmPackage -Package $Package -PackageDir $packageDir)) { throw "Preserving an existing global package whose identity could not be verified ($packageDir)" }
+        if (-not (Test-ExtrasNpmPackage -Package $Package -PackageDir $packageDir -ExpectedVersion $ExpectedVersion)) { throw "Preserving an existing global package whose identity or pinned version could not be verified ($packageDir; expected $ExpectedVersion)" }
         Write-Log INFO 'extras' 'package_preserved' 'Existing global package verified and left in place' 0 "path=$packageDir"
         return
     }
-    Invoke-Step -Phase 'extras' -Action { npm install -g $Package }
-    if (-not (Test-ExtrasNpmPackage -Package $Package -PackageDir $packageDir)) { throw "Installed global package identity could not be verified ($packageDir)" }
+    Invoke-Step -Phase 'extras' -Action { npm install -g "$Package@$ExpectedVersion" }
+    if (-not (Test-ExtrasNpmPackage -Package $Package -PackageDir $packageDir -ExpectedVersion $ExpectedVersion)) { throw "Installed global package identity or pinned version could not be verified ($packageDir; expected $ExpectedVersion)" }
     [IO.File]::WriteAllText($marker, "$expected`n")
     if (-not (Test-ExtrasMarker -Marker $marker -Expected $expected)) { throw "Global package ownership marker could not be verified ($marker)" }
     Write-Log INFO 'extras' 'package_verified' 'Global package installed and marked as setup-ai-owned' 0 "path=$packageDir"
@@ -3190,17 +3494,46 @@ function Mod-Extras {
     }
     foreach ($entry in ($SkillRegistry | Where-Object { $_.Module -eq 'extras' -and (-not $ExtrasOnly -or $ExtrasOnly -ccontains $_.Id) })) {
         foreach ($skill in $entry.Skills) {
-            foreach ($agent in $entry.Agents) { Install-ExtrasSkill -Source $entry.Source -Skill $skill -Agent $agent }
-            Link-ExtrasSkill -Skill $skill
+            # Flag, not return value: Invoke-Step output flows through this
+            # function's pipeline, so a numeric sentinel would false-positive.
+            $script:ExtrasSkillPreserved = $false
+            foreach ($agent in $entry.Agents) { Install-ExtrasSkill -Source $entry.Source -Skill $skill -Agent $agent | Out-Null }
+            $preserved = $script:ExtrasSkillPreserved
+            if ($preserved) {
+                Write-Log WARN 'extras' 'skill_link_skipped' "Skipping links for preserved conflicting skill ($skill)"
+            } else {
+                Link-ExtrasSkill -Skill $skill
+            }
         }
     }
     # -Extras narrows the module to the chosen registry entries.
     if ($ExtrasOnly) { return }
-    Invoke-Step -Phase 'extras' -Action { npx --yes impeccable install -y --providers=claude,codex,opencode,gemini,antigravity,pi --scope=global --no-hooks }
+    # SEC-05: pinned npx tools with fail-closed version readbacks. Both CLIs
+    # answer --version with their npm package version (impeccable shim prints
+    # pkg.version; hyperframes root --version prints the package version).
+    Invoke-Step -Phase 'extras' -Action { npx --yes "impeccable@$ImpeccableVersion" install -y "--providers=claude,codex,opencode,gemini,antigravity,pi" --scope=global --no-hooks }
+    if (-not $DryRun) {
+        Invoke-Step -Phase 'extras' -Verify -Action { $script:SetupAiImpeccableReadback = (& npx --yes "impeccable@$ImpeccableVersion" --version | Out-String).Trim() }
+        $impeccableMatch = [regex]::Match($script:SetupAiImpeccableReadback, '\d+\.\d+\.\d+')
+        $impeccableActual = if ($impeccableMatch.Success) { $impeccableMatch.Value } else { '' }
+        if ($impeccableActual -cne $ImpeccableVersion) {
+            Write-Log ERROR 'extras' 'version_mismatch' 'Impeccable version readback does not match the pin' 1
+            throw "Impeccable version readback '$script:SetupAiImpeccableReadback' does not match the pin '$ImpeccableVersion'"
+        }
+    }
     # Redirected stdin, like </dev/null in Bash: the update never waits on a prompt.
-    Invoke-Step -Phase 'extras' -Action { '' | npx --yes hyperframes skills update }
-    Install-ExtrasGlobalPackage -Package 'typescript-express-starter'
-    Install-ExtrasGlobalPackage -Package '@alibaba-group/open-code-review'
+    Invoke-Step -Phase 'extras' -Action { '' | npx --yes "hyperframes@$HyperframesVersion" skills update }
+    if (-not $DryRun) {
+        Invoke-Step -Phase 'extras' -Verify -Action { $script:SetupAiHyperframesReadback = (& npx --yes "hyperframes@$HyperframesVersion" --version | Out-String).Trim() }
+        $hyperframesMatch = [regex]::Match($script:SetupAiHyperframesReadback, '\d+\.\d+\.\d+')
+        $hyperframesActual = if ($hyperframesMatch.Success) { $hyperframesMatch.Value } else { '' }
+        if ($hyperframesActual -cne $HyperframesVersion) {
+            Write-Log ERROR 'extras' 'version_mismatch' 'HyperFrames version readback does not match the pin' 1
+            throw "HyperFrames version readback '$script:SetupAiHyperframesReadback' does not match the pin '$HyperframesVersion'"
+        }
+    }
+    Install-ExtrasGlobalPackage -Package 'typescript-express-starter' -ExpectedVersion $TypescriptExpressStarterVersion
+    Install-ExtrasGlobalPackage -Package '@alibaba-group/open-code-review' -ExpectedVersion $OpenCodeReviewVersion
     Install-CliAnything
 }
 
@@ -3227,6 +3560,22 @@ function Mod-Cliproxyapi {
             if (-not [uri]::TryCreate($baseUrl, [System.UriKind]::Absolute, [ref]$uri) -or $uri.Scheme -notin @('http', 'https')) {
                 Write-Log ERROR $phase 'remote_url_invalid' 'CLIPROXYAPI_BASE_URL must be an absolute http or https URL' 1
                 throw 'CLIPROXYAPI_BASE_URL must be an absolute http or https URL'
+            }
+            # SEC-08: plain http carries the apiKey in cleartext; allow only validated loopback/private/CGNAT IPs or exact localhost/::1.
+            if ($uri.Scheme -eq 'http') {
+                $h = $uri.Host.ToLowerInvariant().Trim('[', ']')
+                $isPrivate = $false
+                if ($h -eq 'localhost' -or $h -eq '::1') { $isPrivate = $true }
+                elseif ($h -match '^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$') {
+                    $o = @($Matches[1], $Matches[2], $Matches[3], $Matches[4] | ForEach-Object { [int]$_ })
+                    if ($o[0] -le 255 -and $o[1] -le 255 -and $o[2] -le 255 -and $o[3] -le 255) {
+                        $isPrivate = ($o[0] -eq 127 -or $o[0] -eq 10 -or ($o[0] -eq 192 -and $o[1] -eq 168) -or ($o[0] -eq 172 -and $o[1] -ge 16 -and $o[1] -le 31) -or ($o[0] -eq 100 -and $o[1] -ge 64 -and $o[1] -le 127))
+                    }
+                }
+                if (-not $isPrivate) {
+                    Write-Log ERROR $phase 'remote_url_insecure_http' 'CLIPROXYAPI_BASE_URL uses plain http to a non-private host; use https or a loopback/private/tailnet address' 1
+                    throw 'CLIPROXYAPI_BASE_URL uses plain http to a non-private host; use https or a loopback/private/tailnet address'
+                }
             }
             if ($uri.UserInfo -or $uri.Query -or $uri.Fragment) {
                 Write-Log ERROR $phase 'remote_url_invalid' 'CLIPROXYAPI_BASE_URL must not embed credentials, a query or a fragment' 1
@@ -3841,9 +4190,9 @@ function Get-WindowsModuleInventory {
         'dotenv' {
             $items += [pscustomobject]@{
                 Module = 'dotenv'
-                Resource = 'Linux dotfiles'
-                Classification = 'absent'
-                Reason = 'not applicable on Windows'
+                Resource = 'pi-dotenv config files'
+                Classification = 'protected'
+                Reason = 'synced pi/agent config in ~/.pi/agent is protected user configuration'
             }
         }
         default {
@@ -3994,10 +4343,10 @@ foreach ($m in $selected) {
     try { & $ModuleFn[$m]; $script:SucceededModules += $m; Write-Host ("  OK  {0} completed" -f $m) -ForegroundColor Green }
     catch {
         $script:FailedModules += $m
-        Write-Log ERROR "modules" "module_failed" "Module $m failed: $($_.Exception.Message)" 1
-        # Fail-fast: mirror the Bash ERR trap so we never run modules whose
-        # ordered prerequisites just failed.
-        break
+        Write-Log ERROR "modules" "module_failed" "Module $m failed: $($_.Exception.Message); continuing with the remaining modules" 1
+        # Continue past the failure: modules check their own prerequisites, so
+        # one failed module must not skip the rest of the plan. The run still
+        # reports failure at the end via $script:FailedModules.
     }
 }
 

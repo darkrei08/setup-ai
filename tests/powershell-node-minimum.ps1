@@ -29,6 +29,9 @@ function Update-SessionPath { }
 function Test-Cmd { param($Name) return ($Name -in @('node', 'npm')) }
 function Invoke-Step { param($Phase, $Action, [switch]$Optional, [switch]$Verify) return $true }
 function Assert-NodeMinimum { }
+# SEC-05: Mod-Node reads back the pinned npm outside dry-run; this fixture stubs
+# execution (Invoke-Step no-op), so plan-only is the matching mode.
+$DryRun = $true
 
 # A runtime that already meets the minimum must not trigger the pinned MSI, which
 # fails with 1603 when another Node is present.

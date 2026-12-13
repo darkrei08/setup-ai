@@ -50,12 +50,12 @@ for (const modules of [bashModules, powershellModules, nodeModules]) {
   }
 }
 for (const [name, source, needles] of [
-  ['uv', sh, ['ensure_uv()', 'UV_INSTALL_DIR', 'astral.sh/uv/install.sh']],
+  ['uv', sh, ['ensure_uv()', 'UV_INSTALL_DIR', 'github.com/astral-sh/uv/releases/download/', 'verify_installer_sha256 "uv"']],
   ['toon', sh, ['mod_toon()', 'TOON_VERSION', 'toon --version', 'bun add --global --exact']],
   ['lea', sh, ['mod_lea()', 'vendor/wz-ai-context-formats.cjs', 'encodeLEA']],
   ['graphify', sh, ['mod_graphify()', 'uv tool install "graphifyy[mcp]"', 'graphify --version', 'graphify-mcp', 'import mcp']],
   ['llmlingua', sh, ['mod_llmlingua()', 'pip install --dry-run', 'torch==${LLMLINGUA_TORCH_VERSION}', 'download_guard']],
-  ['uv', ps, ['function Ensure-Uv', 'UV_INSTALL_DIR', 'astral.sh/uv/install.ps1']],
+  ['uv', ps, ['function Ensure-Uv', 'UV_INSTALL_DIR', 'github.com/astral-sh/uv/releases/download/', 'Install-PinnedRemoteScript -Phase "uv"']],
   ['toon', ps, ['function Mod-Toon', 'toon --version', 'bun add --global --exact']],
   ['lea', ps, ['function Mod-Lea', 'vendor\\wz-ai-context-formats.cjs', 'encodeLEA']],
   ['graphify', ps, ['function Mod-Graphify', "uv tool install 'graphifyy[mcp]'", 'graphify --version', 'graphify-mcp', 'import mcp']],
@@ -64,7 +64,7 @@ for (const [name, source, needles] of [
   for (const needle of needles) if (!source.includes(needle)) throw new Error(`${name} missing ${needle}`);
 }
 if (!sh.includes('path|lea|') || !sh.includes('path|llmlingua|')) throw new Error('Owned context-tool paths missing from Bash uninstall catalog');
-const windowsInventory = ps.match(/function Get-WindowsModuleInventory \{([\s\S]*?)\n    return \$items\n\}/)?.[1] ?? '';
+const windowsInventory = ps.match(/function Get-WindowsModuleInventory \{([\s\S]*?)\r?\n    return \$items\r?\n\}/)?.[1] ?? '';
 for (const contextTool of ['toon', 'lea', 'graphify', 'llmlingua']) {
   if (!windowsInventory.includes(`'${contextTool}' {`)) throw new Error(`Windows uninstall inventory missing ${contextTool}`);
 }
@@ -132,9 +132,9 @@ if (!shellOptional.includes('"graphify"') || !/'graphify'\s*=\s*\$true/.test(pow
 }
 const bashStage = sh.match(/install_extras_skill\(\) \{([\s\S]*?)\n\}/)?.[1] ?? '';
 const psStage = ps.match(/function Install-ExtrasSkill \{([\s\S]*?)\n\}/)?.[1] ?? '';
-if (!bashStage.includes('cd "${stage_cwd}"') || !/skills@latest add[^\n]*--global --agent/.test(bashStage) ||
+if (!bashStage.includes('cd "${stage_cwd}"') || !/SKILLS_CLI_SPEC/.test(bashStage) || !/--global --agent/.test(bashStage) ||
     !bashStage.includes('"${stage_home}/.agents/skills/${skill}"') ||
-    !psStage.includes('Push-Location -LiteralPath $stageHome') || !/skills@latest add[^\n]*--global --agent/.test(psStage) ||
+    !psStage.includes('Push-Location -LiteralPath $stageHome') || !/\$SkillsCliSpec/.test(psStage) || !/--global --agent/.test(psStage) ||
     !psStage.includes('Join-Path $stageHome ".agents\\\\skills\\\\$Skill"')) {
   throw new Error('extras skills must be staged locally before canonical installation');
 }
@@ -165,18 +165,19 @@ for (const skill of [
 ]) {
   if (!sh.includes(skill) || !ps.includes(skill)) throw new Error(`Missing extras skill ${skill}`);
 }
-const impeccableInstallArgs = 'impeccable install -y --providers=claude,codex,opencode,gemini,antigravity,pi --scope=global --no-hooks';
-if (!bashExtras.includes(impeccableInstallArgs) || !psExtras.includes(impeccableInstallArgs)) {
+if (!bashExtras.includes("\"impeccable@${IMPECCABLE_VERSION}\"") || !psExtras.includes('"impeccable@$ImpeccableVersion"') ||
+    !bashExtras.includes('install -y --providers=claude,codex,opencode,gemini,antigravity,pi --scope=global --no-hooks') ||
+    !psExtras.includes('install -y "--providers=claude,codex,opencode,gemini,antigravity,pi" --scope=global --no-hooks')) {
   throw new Error('extras must install Impeccable globally without hooks');
 }
 const cliAnythingRef = '34f519533bc175d2fe287ab8316b0dd99bb9cc43';
-if (!bashExtras.includes('npx --yes hyperframes skills update </dev/null') ||
-    !psExtras.includes("'' | npx --yes hyperframes skills update") ||
+if (!bashExtras.includes('"hyperframes@${HYPERFRAMES_VERSION}" skills update') ||
+    !psExtras.includes('"hyperframes@$HyperframesVersion" skills update') ||
     !sh.includes(`CLI_ANYTHING_REF="${cliAnythingRef}"`) || !ps.includes(`$CliAnythingRef = '${cliAnythingRef}'`)) {
   throw new Error('extras must update HyperFrames skills non-interactively and pin CLI-Anything in both scripts');
 }
 for (const pkg of ['typescript-express-starter', '@alibaba-group/open-code-review']) {
-  if (!bashExtras.includes(`install_extras_global_package ${pkg}`) ||
+  if (!bashExtras.includes(`install_extras_global_package ${pkg} "`) ||
       !psExtras.includes(`Install-ExtrasGlobalPackage -Package '${pkg}'`) ||
       !sh.includes(`npm-global|extras|${pkg}|-|setup-ai extras npm-global ${pkg}`)) {
     throw new Error(`extras must install, mark, and catalog ${pkg} in both scripts`);
@@ -216,13 +217,13 @@ for (const needle of [
   if (!sh.includes(needle)) throw new Error(`Bash missing ${needle}`);
 }
 const powershellClaude = ps.match(/function Mod-ClaudeCode \{([\s\S]*?)\n\}/)?.[1] ?? '';
-if (!powershellClaude.includes('npm install -g @anthropic-ai/claude-code') ||
+if (!powershellClaude.includes('@anthropic-ai/claude-code@$ClaudeCodeNpmVersion') ||
     powershellClaude.includes('https://claude.ai/install.ps1') ||
     powershellClaude.includes('Invoke-RemoteScriptNoPrompt')) {
   throw new Error('Claude Code PowerShell install must use npm directly');
 }
 for (const needle of [
-  'npm install -g @anthropic-ai/claude-code',
+  'ClaudeCodeNpmVersion',
   'function Mod-ClaudeCode',
   'nvim --headless "+Lazy! sync" +qa',
   '$script:LazyVimCloned',

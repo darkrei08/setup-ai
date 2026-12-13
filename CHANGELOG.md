@@ -5,7 +5,16 @@ All notable changes to `@darkrei08/setup-ai` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [4.2.2] - 2026-12-13
+
+### Fixed
+
+- Windows `dotenv` module is no longer a no-op: `Mod-Dotenv` clones (or reuses) the pi-dotenv checkout and syncs `settings.json`, `pi-packages.txt`, and `extensions/*/config.json` into `~/.pi/agent/`, backing up overwritten files as `<name>.bak.<run-id>` and logging `already_in_sync` on repeat runs; credentials files such as `ha.json` are never copied (#235).
+
+### Changed
+
+- GGA gate mode is now declared in `.gga` (`GGA_MODE="diff-only"`, #238/#239), mirroring the pi-dotenv bridge profile: staged diff-only review travels with the clone instead of living only in locally installed hooks.
+- Windows installer: two unused remote-script wrapper functions removed from `setup-ai.ps1` (module simplification, #236).
 
 ## [4.2.1] - 2026-12-11
 

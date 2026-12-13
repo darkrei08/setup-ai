@@ -61,10 +61,12 @@ for distro_pm in debian:apt-get ubuntu:apt-get arch:pacman; do
     DOTENV_DIR="${TEST_DIR}/${distro}"
     # shellcheck disable=SC2034 # Global is consumed by the extracted production function.
     DOTENV_REPO=https://example.invalid/dotenv.git
+    # shellcheck disable=SC2034 # Global is consumed by the extracted production function.
+    DOTENV_REF=v0.4.61
     mod_dotenv || { printf 'FAIL: %s supported dotenv path returned non-zero\n' "${distro}" >&2; exit 1; }
     [[ ! -s "${log_file}" ]] \
         || { printf 'FAIL: %s supported dotenv path logged a warning\n' "${distro}" >&2; exit 1; }
-    grep -Fq "git clone https://example.invalid/dotenv.git ${DOTENV_DIR}" "${dry_run_file}" \
+    grep -Fq "git clone https://example.invalid/dotenv.git#${DOTENV_REF} ${DOTENV_DIR}" "${dry_run_file}" \
         || { printf 'FAIL: %s supported dotenv path was skipped\n' "${distro}" >&2; exit 1; }
 done
 

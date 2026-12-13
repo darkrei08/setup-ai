@@ -65,6 +65,33 @@ bash tests/agent-install-parity.sh
 step 'Gentle AI preset parity'
 bash tests/gentle-ai-preset-parity.sh
 
+step 'SEC-01 pins'
+bash tests/sec01-pins.sh
+
+step 'SEC-02 vendor pins'
+bash tests/sec02-vendor-pins.sh
+
+step 'SEC-05 npm pins'
+bash tests/sec05-npm-pins.sh
+
+step 'SEC-03 artifact pins'
+bash tests/sec03-artifact-pins.sh
+
+step 'SEC-04 installer pins'
+bash tests/sec04-installer-pins.sh
+
+step 'SEC-06 npmrc policy'
+bash tests/sec06-npmrc-policy.sh
+
+step 'SEC-09-14 Low/Info tail'
+bash tests/sec09-14-tail.sh
+
+step 'Brew pins'
+bash tests/brew-pins.sh
+
+step 'SEC-07 token restore'
+bash tests/sec07-token-restore.sh
+
 step 'Dotenv workflows link'
 bash tests/dotenv-workflows-link.sh
 
@@ -79,6 +106,7 @@ pwsh -NoProfile -File tests/powershell-uninstall-reparse.ps1
 pwsh -NoProfile -File tests/powershell-pi-workflows-retry.ps1
 pwsh -NoProfile -File tests/powershell-pi-package-id.ps1
 pwsh -NoProfile -File tests/powershell-graphify-lookup.ps1
+pwsh -NoProfile -File tests/powershell-path-after-installer.ps1
 pwsh -NoProfile -File tests/cliproxyapi-compose.ps1
 
 step 'Package content'

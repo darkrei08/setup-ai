@@ -25,7 +25,7 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import process from "node:process";
-import { chosenNames, createRenderer, initState, reduce, view } from "./menu.mjs";
+import { chosenNames, createRenderer, initState, reduce, splitKeys, view } from "./menu.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PKG_ROOT = join(__dirname, "..");
@@ -34,7 +34,7 @@ const PKG_ROOT = join(__dirname, "..");
 // core:false => optional (unchecked by default in the menu).
 const MODULES = [
   { name: "base",         core: true,  category: "System", desc: "System packages (build tools, git, gh, python, neovim, jq, imagemagick, go, clipboard)" },
-  { name: "node",         core: true,  category: "System", desc: "Node.js 22+ + npm@latest (nvm on Unix, winget on Windows)" },
+  { name: "node",         core: true,  category: "System", desc: "Node.js 22+ + pinned npm (nvm on Unix, winget on Windows)" },
   { name: "bun",          core: true,  category: "System", desc: "Bun runtime" },
   { name: "toon",         core: false, category: "Context", desc: "TOON CLI converter (installed; verify: toon --version)" },
   { name: "lea",          core: false, category: "Context", desc: "LEA context encoder (installed vendored module; verify: node -e encodeLEA)" },
@@ -52,7 +52,7 @@ const MODULES = [
   { name: "antigravity",  core: true,  category: "Agents", desc: "Google Antigravity CLI (agy)" },
   { name: "opencode",     core: true,  category: "Agents", desc: "opencode agent CLI (opencode-ai)" },
   { name: "gentle-ai",    core: true,  category: "Memory & review", desc: "gentle-ai / gga ecosystem configurator (per-agent select + MCP) + gentle-pi" },
-  { name: "dotenv",       core: true,  category: "System", desc: "darkrei08/pi-dotenv dotfiles (Linux only: clones + runs setup_env.sh)" },
+  { name: "dotenv",       core: true,  category: "System", desc: "darkrei08/pi-dotenv config (clones + syncs pi/agent config; Linux also runs setup_env.sh)" },
   { name: "lazyvim",      core: true,  category: "Editors", desc: "Neovim x86_64 tarball and LazyVim starter (headless sync)" },
   { name: "pi-packages",  core: true,  category: "Skills & workflows", desc: "Extra Pi packages from a declarative manifest (pi-packages.txt)" },
   { name: "pi-workflows", core: true,  category: "Skills & workflows", desc: "pi-extensible-workflows (published release + npm 12 remote sources for pi installs)" },
@@ -71,9 +71,8 @@ const EXTRA_ITEMS = [
   { extra: true, name: "mjml-email", kind: "skill", core: false, category: "Extras", desc: "Responsive MJML email skill" },
 ];
 
-// dotenv is Linux-only; drop it from the Windows menu.
 const isWin = process.platform === "win32";
-const menuModules = [...MODULES.filter((m) => !(isWin && m.name === "dotenv")), ...EXTRA_ITEMS];
+const menuModules = [...MODULES, ...EXTRA_ITEMS];
 
 const argv = process.argv.slice(2);
 const has = (f) => argv.includes(f);
@@ -93,6 +92,10 @@ function runScript(passArgs) {
   if (isWin) {
     const ps1 = join(PKG_ROOT, "setup-ai.ps1");
     const psExe = process.env.SETUP_AI_PWSH || "pwsh";
+    // SEC-10 (accepted risk): Bypass is scoped to this package's own setup-ai.ps1,
+    // the file the launcher exists to run. SEC-12 (accepted risk): SETUP_AI_PWSH
+    // selects the pwsh binary; only exploitable if another principal controls
+    // the operator environment, and the ps1 side pins+hashes what it executes.
     cmdArgs = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ps1, ...passArgs];
     cmd = psExe;
   } else {
@@ -166,6 +169,7 @@ function interactiveMenu() {
     draw(state);
 
     const cleanup = () => {
+      if (escTimer) { clearTimeout(escTimer); escTimer = null; }
       try {
         stdin.setRawMode(false);
       } catch (err) {
@@ -180,8 +184,13 @@ function interactiveMenu() {
     // of hanging or exiting silently.
     const onEnd = () => { cleanup(); reject(new Error("stdin closed before a choice was made")); };
 
-    const onData = (key) => {
-      state = reduce(state, key, menuModules);
+    let keyBuffer = "";
+    let escTimer = null;
+    const applyKeys = (keys) => {
+      for (const key of keys) {
+        state = reduce(state, key, menuModules);
+        if (state.done) break;
+      }
       if (state.done === "quit") {
         cleanup();
         process.stdout.write("\nAborted.\n");
@@ -191,6 +200,22 @@ function interactiveMenu() {
         resolve(chosenNames(state, menuModules));
       } else {
         draw(state);
+      }
+    };
+    const onData = (chunk) => {
+      if (escTimer) { clearTimeout(escTimer); escTimer = null; }
+      const { keys, rest } = splitKeys(keyBuffer + chunk);
+      keyBuffer = rest;
+      applyKeys(keys);
+      if (keyBuffer && !state.done) {
+        // Lone ESC (or split CSI) with no continuation: flush as keys after a
+        // short grace period so Escape navigation stays responsive (#233 GGA).
+        escTimer = setTimeout(() => {
+          escTimer = null;
+          const pending = keyBuffer; keyBuffer = "";
+          applyKeys(splitKeys(pending).keys.length ? splitKeys(pending).keys : [pending]);
+        }, 35);
+        escTimer.unref?.();
       }
     };
     stdin.on("data", onData);
