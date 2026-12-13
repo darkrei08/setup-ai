@@ -1,0 +1,135 @@
+# Remote access operator guide
+
+## Install and inventory
+
+```sh
+cd remote && go build -o remote ./cmd/remote   # Go ≥1.24; deps: bubbletea/bubbles/lipgloss
+mkdir -p ~/.config/setupai-remote
+cp remote/examples/hosts.example.json ~/.config/setupai-remote/hosts.json
+```
+
+Edit per host: stable `alias` (no IP/user in the name), `hostname`
+(Tailscale IP/MagicDNS or LAN address — reachability only, never
+identity), `port`, authorized `user`, `os`, `shell` (the shell sshd
+actually runs: Windows default is `cmd`), `identity_file` (path
+reference to your private key — never key content), `trust_zone`,
+`allow_auth` (true only when the owner authorized diagnostics/auth for
+that host), `host_keys` pins (SHA256 fingerprints read on the target).
+
+## Commands
+
+| Command | Auth? | Effect |
+| --- | --- | --- |
+| `remote version` | no | prints version |
+| `remote hosts list [--json]` | no | inventory table/JSON |
+| `remote hosts show HOST [--json]` | no | one record |
+| `remote config check [--json]` | no | schema validation (secret fields rejected) |
+| `remote doctor [HOST\|--all] [--json]` | ≤1/host | staged diagnosis, exit 4 unless VERIFIED |
+| `remote trust inspect HOST` | no | offered vs pinned host keys |
+| `remote keys status` | no | client-key public fingerprints + agent state |
+| `remote connect HOST` | authorized only | interactive ssh |
+| `remote exec HOST -- CMD...` | authorized only | argv-quoted per target shell, exit preserved |
+| `remote test HOST\|--all` | authorized only | fixed per-shell probe |
+| `remote provision HOST --plan\|--inspect\|--apply` | inspect: authorized | plan is local text; apply disabled in v1 |
+| `remote tui` | doctor screen authorized | Bubble Tea: Dashboard/Hosts/Doctor/Help (1–4, tab, r, q) |
+
+Exit codes: 0 ok, 2 usage/config, 3 refused/not-authorized, 4 remote failure.
+
+`exec`/`test`/`connect` re-verify host-key pins (keyscan compare) before
+authenticating — the inventory pin is enforced on every path. For `cmd`
+hosts, arguments containing `"`, CR/LF, `%`, or a trailing backslash are
+refused: cmd.exe has no safe general quoting for them.
+
+## Windows SSH troubleshooting (owner-run, local)
+
+Failure is AUTH-stage only when banner/KEX/host-keys pass. Check locally,
+in order:
+
+1. **H1 wrong keys file / ACL.** Administrators-group accounts read
+   `C:\ProgramData\ssh\administrators_authorized_keys` (ACL: only
+   `SYSTEM:F` + `BUILTIN\Administrators:F`, via
+   `icacls ... /inheritance:r /grant "Administrators:F" /grant "SYSTEM:F"`);
+   standard users read `%USERPROFILE%\.ssh\authorized_keys`.
+   Verify with `ssh-keygen -lf <file>` (fingerprints only) +
+   `Get-LocalGroupMember Administrators`.
+2. **H2 account exists/enabled/local.** `Get-LocalUser <name>` —
+   Microsoft/Entra accounts cannot use key auth; `root` does not exist
+   on Windows.
+3. **H3 effective sshd config.** `sshd.exe -T -C user=...,host=...,addr=...`
+   filtered to `pubkeyauthentication|allowusers|denyusers|authorizedkeysfile`;
+   restart `sshd` after edits; names are matched lower-case.
+4. **H4 server logs.** `OpenSSH/Operational` event log (or
+   `%ProgramData%\ssh\logs` with `LOCAL0`) distinguishes handshake
+   failures from auth failures.
+
+Never diagnose by trying more usernames/passwords remotely: one
+publickey attempt per doctor run, then fix server-side config locally.
+
+## Compromised password rotation (procedure)
+
+A password that appeared in a script/chat/log is compromised. The owner
+rotates it out-of-band on the account, checks `4624/4625` + OpenSSH logs
+for use, deletes script copies/history, and — after an authorized key
+enrollment is verified — sets `PasswordAuthentication no` in
+`sshd_config` + restarts sshd. Diagnostics never use passwords; the
+secret is never reproduced in tickets, code, or logs.
+
+## Enrollment (out-of-band)
+
+1. Owner authorizes the host (`allow_auth` + review date discipline).
+2. On the target: install the public key in the correct file per H1,
+   verify ACL, restrict `sshd_config` (`AllowUsers`), restart sshd.
+3. Read host fingerprints on the target
+   (`ssh-keygen -lf C:\ProgramData\ssh\ssh_host_ed25519_key.pub`),
+   conveys them over a second channel; pin into inventory.
+4. `remote doctor HOST` must reach `VERIFIED` before any exec/test use.
+
+## Tailscale notes
+
+Tailnet membership is transport, not authorization. Keep ACLs scoped to
+the specific tailnet devices, prefer MagicDNS names in `hostname`, and
+never import every peer as an authorized host.
+
+## Rollback
+
+`remote` is a standalone binary + one JSON file under
+`~/.config/setupai-remote/`. Rollback = delete both. No installer,
+firewall, or sshd state is changed by build/doctor/test; `provision
+--apply` does not exist in v1.
+
+## Evidence matrix (2026-12-13)
+
+| Check | Result |
+| --- | --- |
+| `go vet ./...`, `go test ./...`, `-race` (doctor/cli) | PASS |
+| Cross-build linux/windows/darwin amd64 | PASS |
+| `remote doctor vm136` (live) | VERIFIED (pwsh 7.6.10, 3/3 keys match) |
+| `remote doctor --all` office nodes | HOST_KEY_MATCH → NOT_RUN (auth never attempted) |
+| `remote exec vm136 -- pwsh -NoProfile -Command ...` | exit 0, `7.6.10` |
+| `remote trust inspect office-ced-desktop` | MATCH (3 offered = 3 pinned) |
+| TUI pty capture (dashboard/hosts/doctor VERIFIED) | PASS |
+| Office AUTH root cause | NOT RUN remotely by design; local checks H1–H3 specified above |
+| `provision --apply` | NOT RUN (disabled in v1) |
+
+
+## JSON contract for Pi / Herdr workflows (REM-09)
+
+Operational commands accept `--json` and emit a single JSON object on stdout
+(errors become `{"error": "..."}` with the documented exit code). The interactive
+commands (`connect`, `tui`) reject `--json` with exit 2 instead of launching. Workflows
+consume these deterministically — no LLM call is involved in routine SSH
+checks:
+
+- `remote doctor <host> --json` → staged result (`alias`, `code`, `stages[]`, `remote_output`)
+  for capability routing: only hosts with `code=VERIFIED` and a probe output
+  matching the declared capability (e.g. `pwsh` present) are selected.
+- `remote exec <host> --json -- <cmd>` → `{exit_code, stdout, stderr}`; remote
+  exit codes are preserved, transport failures exit 4.
+- `remote provision <host> --plan/--inspect --json` → plan text or
+  read-only inspection output; `--apply` always returns the DISABLED error.
+
+Concurrency contract: a workflow must run at most one `remote` invocation
+per host at a time (doctor performs exactly one public-key attempt for
+authorized hosts). No private key material, passwords, or inventory beyond
+the authorized-hosts file is ever emitted; inventory records contain only
+public fingerprints.
