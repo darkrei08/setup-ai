@@ -4113,7 +4113,8 @@ mod_remote() {
         fi
         # gh attestation verify needs API auth; pass the token via the
         # environment (never argv, so run_cmd's display/log cannot leak it).
-        local att_token="$(github_api_token)" saved_gh_token="${GH_TOKEN:-}" att_rc=0
+        local att_token="" saved_gh_token="${GH_TOKEN:-}" att_rc=0
+        att_token="$(github_api_token)"
         if [[ -z "${att_token}" ]]; then
             log_event "ERROR" "remote" "attestation_unverifiable" "No GitHub token available for gh attestation verify (set GITHUB_TOKEN or gh auth login); install aborted" 1 "path=$1"
             return 1
