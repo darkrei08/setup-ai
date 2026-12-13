@@ -58,6 +58,7 @@ const MODULES = [
   { name: "pi-workflows", core: true,  category: "Skills & workflows", desc: "pi-extensible-workflows (published release + npm 12 remote sources for pi installs)" },
   { name: "cockpit",      core: false, kind: "software", category: "Extras", desc: "cockpit-tools desktop GUI app (optional, CC BY-NC-SA)" },
   { name: "cliproxyapi",  core: false, category: "Gateway", desc: "CLIProxyAPI + CPA Usage Keeper: local Docker Compose stack (default), or a remote client (CLIPROXYAPI_MODE=remote), or disabled (optional, opt-in)" },
+  { name: "remote",       core: false, category: "System", desc: "setup-ai-remote SSH management CLI (pinned release download, SHA-256 + attestation verified; verify: setup-ai-remote version)" },
   { name: "extras",       core: false, kind: "software", category: "Extras", desc: "Optional shared Taste, Humanizer, HeroUI, Emil design, MJML email, and Impeccable skills" },
 ];
 
