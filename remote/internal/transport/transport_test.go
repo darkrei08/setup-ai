@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"setupai-remote/internal/config"
+	"setupai-remote/internal/testfake"
 )
 
 func sleepScript(t *testing.T, marker string) string {
@@ -18,18 +19,12 @@ func sleepScript(t *testing.T, marker string) string {
 	if testing.Short() {
 		t.Skip("slow process test")
 	}
-	p := filepath.Join(t.TempDir(), "sleep-ssh")
-	script := "#!/bin/sh\nsleep 5\ntouch " + marker + "\n"
-	if err := os.WriteFile(p, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	return p
+	t.Setenv("FAKE_SLEEP_MS", "5000")
+	t.Setenv("FAKE_MARKER", marker)
+	return testfake.CopyAs(t, t.TempDir(), "ssh")
 }
 
 func TestRunSSHTimesOutAndKillsChild(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX sh helper cannot spawn natively on Windows")
-	}
 	marker := filepath.Join(t.TempDir(), "ran")
 	SSHBinOverride = sleepScript(t, marker)
 	defer func() { SSHBinOverride = "" }()
@@ -63,9 +58,6 @@ func TestRunSSHMissingBinary(t *testing.T) {
 }
 
 func TestPinnedKnownHostsFileRejectsUnpinnedType(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX sh helper cannot spawn natively on Windows")
-	}
 	dir := t.TempDir()
 	gen := func(name, typ string) (string, string) {
 		kp := filepath.Join(dir, name)
@@ -81,12 +73,8 @@ func TestPinnedKnownHostsFileRejectsUnpinnedType(t *testing.T) {
 	}
 	edPub, edFP := gen("ed", "ed25519")
 	rsaPub, rsaFP := gen("rsa", "rsa")
-	ks := filepath.Join(dir, "ssh-keyscan")
-	script := "#!/bin/sh\ncat <<'EOF'\n127.0.0.1 " + edPub + "\n127.0.0.1 " + rsaPub + "\nEOF\n"
-	if err := os.WriteFile(ks, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	KeyscanBinOverride = ks
+	t.Setenv("FAKE_KEYSCAN_OUT", "127.0.0.1 "+edPub+"\n127.0.0.1 "+rsaPub+"\n")
+	KeyscanBinOverride = testfake.CopyAs(t, dir, "ssh-keyscan")
 	defer func() { KeyscanBinOverride = "" }()
 
 	// Only ed25519 pinned: offered RSA is unpinned -> refuse entirely.
@@ -107,7 +95,12 @@ func TestPinnedKnownHostsFileRejectsUnpinnedType(t *testing.T) {
 	if n := len(strings.Split(strings.TrimSpace(string(data)), "\n")); n != 2 {
 		t.Fatalf("pinned file lines=%d want 2; content=%q", n, data)
 	}
-	if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {
-		t.Fatalf("temp known_hosts perm=%v want 0600", info.Mode().Perm())
+	// POSIX perm bits are not represented on Windows (Go returns 0666-ish
+	// there regardless of the requested mode); assert 0600 only where the
+	// platform honors it.
+	if runtime.GOOS != "windows" {
+		if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {
+			t.Fatalf("temp known_hosts perm=%v want 0600", info.Mode().Perm())
+		}
 	}
 }

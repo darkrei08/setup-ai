@@ -6,6 +6,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/charmbracelet/bubbletea"
@@ -27,13 +28,23 @@ const (
 )
 
 type doctorMsg struct {
-	line string
-	err  error
+	line  string
+	err   error
+	op    int
+	alias string
 }
 
 type testMsg struct {
+	line  string
+	err   error
+	op    int
+	alias string
+}
+
+type keysMsg struct {
 	line string
 	err  error
+	op   int
 }
 
 // HostInfo is one inventory row as the TUI sees it: alias plus whether the
@@ -66,8 +77,12 @@ type Model struct {
 	planLine     string
 	doctorRun    bool
 	doctorCancel context.CancelFunc
+	doctorOp     int
 	testRun      bool
 	testCancel   context.CancelFunc
+	testOp       int
+	keysRun      bool
+	keysOp       int
 	helpOff      int
 }
 
@@ -135,20 +150,26 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					ctx, cancel := context.WithCancel(context.Background())
 					m.doctorCancel = cancel
 					m.doctorRun = true
+					m.doctorOp++
 					m.doctorLine, m.doctorErr = "running doctor...", ""
 					fn := m.DoctorFn
 					alias := m.selectedHost()
+					op := m.doctorOp
 					return m, func() tea.Msg {
 						line, err := fn(ctx, alias)
-						return doctorMsg{line, err}
+						return doctorMsg{line: line, err: err, op: op, alias: alias}
 					}
 				}
 			case scrTrust:
-				if m.KeysFn != nil {
-					if line, err := m.KeysFn(); err != nil {
-						m.keysLine = "error: " + err.Error()
-					} else {
-						m.keysLine = line
+				if m.KeysFn != nil && !m.keysRun {
+					m.keysRun = true
+					m.keysOp++
+					m.keysLine = "loading key status..."
+					fn := m.KeysFn
+					op := m.keysOp
+					return m, func() tea.Msg {
+						line, err := fn()
+						return keysMsg{line: line, err: err, op: op}
 					}
 				}
 			case scrTest:
@@ -156,12 +177,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					ctx, cancel := context.WithCancel(context.Background())
 					m.testCancel = cancel
 					m.testRun = true
+					m.testOp++
 					m.testLine = "running test..."
 					fn := m.TestFn
 					alias := m.selectedHost()
+					op := m.testOp
 					return m, func() tea.Msg {
 						line, err := fn(ctx, alias)
-						return testMsg{line, err}
+						return testMsg{line: line, err: err, op: op, alias: alias}
 					}
 				}
 			case scrProvision:
@@ -184,6 +207,18 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 	case testMsg:
+		// Stale guard: a superseded op must never overwrite newer state
+		// (the newer op owns testRun/testCancel). A result for a different
+		// selected host is discarded but frees the running state.
+		if msg.op != m.testOp {
+			return m, nil
+		}
+		if msg.alias != m.selectedHost() {
+			m.testRun = false
+			m.testCancel = nil
+			m.testLine = "result discarded (host changed)"
+			return m, nil
+		}
 		m.testRun = false
 		m.testCancel = nil
 		if msg.err != nil {
@@ -191,7 +226,27 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			m.testLine = msg.line
 		}
+	case keysMsg:
+		if msg.op != m.keysOp {
+			return m, nil
+		}
+		m.keysRun = false
+		if msg.err != nil {
+			m.keysLine = "error: " + msg.err.Error()
+		} else {
+			m.keysLine = msg.line
+		}
 	case doctorMsg:
+		if msg.op != m.doctorOp {
+			return m, nil
+		}
+		if msg.alias != m.selectedHost() {
+			m.doctorRun = false
+			m.doctorCancel = nil
+			m.doctorLine = "result discarded (host changed)"
+			m.doctorErr = ""
+			return m, nil
+		}
 		m.doctorRun = false
 		m.doctorCancel = nil
 		m.doctorLine = msg.line
@@ -206,11 +261,27 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// Rosé Pine palette (https://rosepinetheme.com): rose #ebbcba, foam
+// #9ccfd8, love #eb6f92, muted #908caa. NO_COLOR (https://no-color.org)
+// disables all styling for plain-text terminals.
+var noColor = os.Getenv("NO_COLOR") != ""
+
+func styled(bold bool, color string) lipgloss.Style {
+	st := lipgloss.NewStyle()
+	if noColor {
+		return st
+	}
+	if bold {
+		st = st.Bold(true)
+	}
+	return st.Foreground(lipgloss.Color(color))
+}
+
 var (
-	titleStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("63"))
-	selStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("42")).Bold(true)
-	errStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("196"))
-	dimStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("245"))
+	titleStyle = styled(true, "#ebbcba")
+	selStyle   = styled(true, "#9ccfd8")
+	errStyle   = styled(false, "#eb6f92")
+	dimStyle   = styled(false, "#908caa")
 )
 
 func (m Model) screenTitle() string {
@@ -222,6 +293,9 @@ func (m Model) screenTitle() string {
 }
 
 func (m Model) View() string {
+	if m.width > 0 && m.height > 0 && (m.width < 40 || m.height < 12) {
+		return fmt.Sprintf("terminal too small (%dx%d, minimum 40x12) — resize or use the CLI\n", m.width, m.height)
+	}
 	var b strings.Builder
 	b.WriteString(titleStyle.Render("setup-ai remote — "+m.screenTitle()) + "\n")
 	b.WriteString(dimStyle.Render("1-9 screens · tab next · j/k select or scroll · r run · c cancel doctor · q quit") + "\n\n")

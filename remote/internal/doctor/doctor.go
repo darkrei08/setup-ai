@@ -156,7 +156,10 @@ func Run(ctx context.Context, h *config.Host) Result {
 	t0 = time.Now()
 	dialTimeout := timeoutFor(h, 5*time.Second)
 	addr := net.JoinHostPort(h.Hostname, fmt.Sprint(h.Port))
-	conn, err := net.DialTimeout("tcp", addr, dialTimeout)
+	dialCtx, dialCancel := context.WithTimeout(ctx, dialTimeout)
+	defer dialCancel()
+	dialer := net.Dialer{Timeout: dialTimeout}
+	conn, err := dialer.DialContext(dialCtx, "tcp", addr)
 	if err != nil {
 		code := CodePortClosed
 		msg := err.Error()
@@ -169,9 +172,13 @@ func Run(ctx context.Context, h *config.Host) Result {
 	}
 	res.add("network", CodeNetwork, true, "tcp connect ok", int(time.Since(t0).Milliseconds()))
 
-	// Stage 4: banner.
+	// Stage 4: banner (deadline bounded by both the stage timeout and ctx).
 	t0 = time.Now()
-	_ = conn.SetReadDeadline(time.Now().Add(dialTimeout))
+	bannerDeadline := time.Now().Add(dialTimeout)
+	if dl, ok := ctx.Deadline(); ok && dl.Before(bannerDeadline) {
+		bannerDeadline = dl
+	}
+	_ = conn.SetReadDeadline(bannerDeadline)
 	buf := make([]byte, 256)
 	n, rerr := conn.Read(buf)
 	_ = conn.Close()
@@ -188,7 +195,7 @@ func Run(ctx context.Context, h *config.Host) Result {
 
 	// Stages 5-7: kex + host key carry (native keyscan performs KEXINIT).
 	t0 = time.Now()
-	fps, _ := transport.KeyscanFingerprints(ctx, h, timeoutFor(h, 8*time.Second))
+	lines, fps, _ := transport.KeyscanOffered(ctx, h, timeoutFor(h, 8*time.Second))
 	res.HostKeys = fps
 	if len(fps) == 0 {
 		res.add("kex/hostkey", CodeKexFailed, false, "no host key offered", int(time.Since(t0).Milliseconds()))
@@ -208,10 +215,14 @@ func Run(ctx context.Context, h *config.Host) Result {
 
 	// Stages 8-10: the single auth attempt runs the fixed probe.
 	t0 = time.Now()
-	capRes, pinErr := transport.RunPinnedSSH(ctx, h, ProbeForHost(h), timeoutFor(h, 20*time.Second), true)
+	capRes, pinErr := transport.RunPinnedSSHWithLines(ctx, h, lines, ProbeForHost(h), timeoutFor(h, 20*time.Second), true)
 	if pinErr != nil {
 		res.add(stageNameOf(), CodeHostKeyUnknown, false, pinErr.Error(), int(time.Since(t0).Milliseconds()))
 		return finish(CodeHostKeyUnknown)
+	}
+	if ctx.Err() != nil {
+		res.add(stageNameOf(), CodeCommandFailed, false, "cancelled: "+ctx.Err().Error(), int(time.Since(t0).Milliseconds()))
+		return finish(CodeCommandFailed)
 	}
 	cls := ClassifySsh(capRes.Stderr, capRes.ExitCode, capRes.Stdout)
 	stageName := "auth/shell/command"

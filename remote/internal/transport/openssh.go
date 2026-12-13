@@ -7,6 +7,8 @@ package transport
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
 	"os"
 	"os/exec"
@@ -52,6 +54,10 @@ type Capture struct {
 	Stderr   string
 	ExitCode int
 	Ms       int
+	// Truncated is true when stdout or stderr exceeded the capture cap
+	// and bytes were discarded. Callers must not treat the captured
+	// output as complete when it is set.
+	Truncated bool
 }
 
 // Run executes argv with captured, size-capped output and a hard timeout.
@@ -93,12 +99,13 @@ func Run(ctx context.Context, bin string, args []string, timeout time.Duration, 
 			code = -1
 		}
 	}
-	return Capture{Stdout: outBuf.String(), Stderr: errBuf.String(), ExitCode: code, Ms: int(time.Since(start).Milliseconds())}
+	return Capture{Stdout: outBuf.String(), Stderr: errBuf.String(), ExitCode: code, Ms: int(time.Since(start).Milliseconds()), Truncated: outBuf.overflow || errBuf.overflow}
 }
 
 type cappedBuffer struct {
-	buf bytes.Buffer
-	cap int
+	buf      bytes.Buffer
+	cap      int
+	overflow bool
 }
 
 func (b *cappedBuffer) Write(p []byte) (int, error) {
@@ -108,6 +115,11 @@ func (b *cappedBuffer) Write(p []byte) (int, error) {
 			n = len(p)
 		}
 		b.buf.Write(p[:n])
+		if n < len(p) {
+			b.overflow = true
+		}
+	} else if len(p) > 0 {
+		b.overflow = true
 	}
 	return len(p), nil
 }
@@ -148,6 +160,8 @@ func baseArgs(h *config.Host, knownHosts string) []string {
 		"-o", "ProxyJump=none",
 		"-o", "ProxyCommand=none",
 		"-o", "PasswordAuthentication=no",
+		"-o", "IdentityAgent=none",
+		"-o", "IdentitiesOnly=yes",
 		"-o", "KbdInteractiveAuthentication=no",
 		"-o", "NumberOfPasswordPrompts=0",
 		"-o", "ForwardAgent=no",
@@ -164,7 +178,6 @@ func AuthArgs(h *config.Host) []string {
 func AuthArgsKH(h *config.Host, knownHosts string) []string {
 	args := BaseArgsKH(h, knownHosts)
 	args = append(args,
-		"-o", "IdentitiesOnly=yes",
 		"-i", h.IdentityFile,
 		"-o", "PreferredAuthentications=publickey",
 	)
@@ -195,21 +208,33 @@ func RunSSHv(ctx context.Context, h *config.Host, remoteCmd string, useAuth bool
 	return Run(ctx, sshBin(), args, timeout, 65536)
 }
 
-// KeyscanFingerprints returns "TYPE SHA256:..." entries offered by the host.
-func KeyscanFingerprints(ctx context.Context, h *config.Host, timeout time.Duration) ([]string, Capture) {
+// fingerprintOfLine computes the OpenSSH SHA256 fingerprint of one keyscan
+// line with the standard library only: base64(sha256(key blob)) without
+// padding, identical to `ssh-keygen -lf` output. No subprocess per key.
+func fingerprintOfLine(line string) string {
+	parts := strings.Fields(line)
+	if len(parts) < 3 {
+		return ""
+	}
+	blob, err := base64.StdEncoding.DecodeString(parts[2])
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(blob)
+	return "SHA256:" + base64.RawStdEncoding.EncodeToString(sum[:])
+}
+
+// KeyscanOffered performs ONE keyscan and returns the raw lines plus their
+// "TYPE SHA256:..." fingerprints. Callers that need both (doctor) must use
+// this instead of scanning twice.
+func KeyscanOffered(ctx context.Context, h *config.Host, timeout time.Duration) ([]string, []string, Capture) {
 	args := []string{"-T", strconv.Itoa(int(timeout.Seconds())), "-t", "ed25519,rsa,ecdsa"}
 	if h.Port != 22 {
 		args = append(args, "-p", strconv.Itoa(h.Port))
 	}
 	args = append(args, h.Hostname)
 	capRes := Run(ctx, keyscanBin(), args, timeout+5*time.Second, 65536)
-	var fps []string
-	var tmpPaths []string
-	defer func() {
-		for _, tp := range tmpPaths {
-			os.Remove(tp)
-		}
-	}()
+	var lines, fps []string
 	for _, line := range strings.Split(capRes.Stdout, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -219,105 +244,26 @@ func KeyscanFingerprints(ctx context.Context, h *config.Host, timeout time.Durat
 		if len(parts) < 3 {
 			continue
 		}
-		f, err := os.CreateTemp("", "remote-keyscan-*.pub")
-		if err != nil {
-			return nil, capRes
+		fp := fingerprintOfLine(line)
+		if fp == "" {
+			continue
 		}
-		pubPath := f.Name()
-		tmpPaths = append(tmpPaths, pubPath)
-		if _, err := f.WriteString(line + "\n"); err != nil {
-			f.Close()
-			return nil, capRes
-		}
-		f.Close()
-		g := Run(ctx, "ssh-keygen", []string{"-lf", pubPath}, 10*time.Second, 4096)
-		if g.ExitCode == 0 {
-			out := strings.Fields(g.Stdout)
-			if len(out) >= 2 {
-				fps = append(fps, parts[1]+" "+out[1])
-			}
-		}
+		lines = append(lines, line)
+		fps = append(fps, parts[1]+" "+fp)
 	}
+	return lines, fps, capRes
+}
+
+// KeyscanFingerprints returns "TYPE SHA256:..." entries offered by the host.
+func KeyscanFingerprints(ctx context.Context, h *config.Host, timeout time.Duration) ([]string, Capture) {
+	_, fps, capRes := KeyscanOffered(ctx, h, timeout)
 	return fps, capRes
 }
 
 // KeyscanLines returns raw known_hosts lines offered by the host.
 func KeyscanLines(ctx context.Context, h *config.Host, timeout time.Duration) ([]string, Capture) {
-	args := []string{"-T", strconv.Itoa(int(timeout.Seconds())), "-t", "ed25519,rsa,ecdsa"}
-	if h.Port != 22 {
-		args = append(args, "-p", strconv.Itoa(h.Port))
-	}
-	args = append(args, h.Hostname)
-	capRes := Run(ctx, keyscanBin(), args, timeout+5*time.Second, 65536)
-	var lines []string
-	for _, line := range strings.Split(capRes.Stdout, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		if len(strings.Fields(line)) >= 3 {
-			lines = append(lines, line)
-		}
-	}
+	lines, _, capRes := KeyscanOffered(ctx, h, timeout)
 	return lines, capRes
-}
-
-func fingerprintsFromLines(ctx context.Context, lines []string) ([]string, bool) {
-	var fps []string
-	var tmpPaths []string
-	defer func() {
-		for _, tp := range tmpPaths {
-			os.Remove(tp)
-		}
-	}()
-	for _, line := range lines {
-		parts := strings.Fields(line)
-		if len(parts) < 3 {
-			continue
-		}
-		f, err := os.CreateTemp("", "remote-fp-*.pub")
-		if err != nil {
-			return nil, false
-		}
-		tmpPaths = append(tmpPaths, f.Name())
-		if _, err := f.WriteString(line + "\n"); err != nil {
-			f.Close()
-			return nil, false
-		}
-		f.Close()
-		g := Run(ctx, "ssh-keygen", []string{"-lf", f.Name()}, 10*time.Second, 4096)
-		if g.ExitCode == 0 {
-			out := strings.Fields(g.Stdout)
-			if len(out) >= 2 {
-				fps = append(fps, parts[1]+" "+out[1])
-			}
-		}
-	}
-	return fps, true
-}
-
-// fingerprintOfLine returns the SHA256 fingerprint ("SHA256:...") of one
-// keyscan line, or "" when it cannot be derived.
-func fingerprintOfLine(ctx context.Context, line string) string {
-	f, err := os.CreateTemp("", "remote-fp-*")
-	if err != nil {
-		return ""
-	}
-	defer os.Remove(f.Name())
-	if _, err := f.WriteString(line + "\n"); err != nil {
-		f.Close()
-		return ""
-	}
-	f.Close()
-	g := Run(ctx, "ssh-keygen", []string{"-lf", f.Name()}, 10*time.Second, 4096)
-	if g.ExitCode != 0 {
-		return ""
-	}
-	out := strings.Fields(g.Stdout)
-	if len(out) >= 2 {
-		return out[1]
-	}
-	return ""
 }
 
 // PinnedKnownHostsFile scans the host, verifies offered fingerprints
@@ -325,14 +271,25 @@ func fingerprintOfLine(ctx context.Context, line string) string {
 // known_hosts file for use with StrictHostKeyChecking=yes. The caller
 // owns cleanup() (removes the temp file).
 func PinnedKnownHostsFile(ctx context.Context, h *config.Host) (string, func(), error) {
+	lines, _, _ := KeyscanOffered(ctx, h, 8*time.Second)
+	return PinnedKnownHostsFileWithLines(h, lines)
+}
+
+// PinnedKnownHostsFileWithLines is PinnedKnownHostsFile over already-scanned
+// lines (doctor scans once and reuses). Same gate, same filter, same file.
+func PinnedKnownHostsFileWithLines(h *config.Host, lines []string) (string, func(), error) {
 	noop := func() {}
-	lines, _ := KeyscanLines(ctx, h, 8*time.Second)
 	if len(lines) == 0 {
 		return "", noop, fmt.Errorf("host %s: no host key offered, refusing authenticated operation", h.Alias)
 	}
-	fps, ok := fingerprintsFromLines(ctx, lines)
-	if !ok || len(fps) == 0 {
-		return "", noop, fmt.Errorf("host %s: could not fingerprint offered host keys", h.Alias)
+	var fps []string
+	for _, l := range lines {
+		parts := strings.Fields(l)
+		fp := fingerprintOfLine(l)
+		if len(parts) < 3 || fp == "" {
+			return "", noop, fmt.Errorf("host %s: could not fingerprint offered host keys", h.Alias)
+		}
+		fps = append(fps, parts[1]+" "+fp)
 	}
 	// Gate first: ComparePins refuses when ANY offered key type is
 	// unpinned (HOST_KEY_UNKNOWN) or differs from its pin
@@ -352,12 +309,11 @@ func PinnedKnownHostsFile(ctx context.Context, h *config.Host) (string, func(), 
 	}
 	path := f.Name()
 	wrote := 0
-	for _, l := range lines {
+	for i, l := range lines {
 		// Defense in depth beyond ComparePins: only lines whose
 		// fingerprint exactly matches an inventory pin enter the file
 		// that StrictHostKeyChecking=yes will trust.
-		parts := strings.Fields(l)
-		if len(parts) < 3 || !pinned[parts[1]+" "+fingerprintOfLine(ctx, l)] {
+		if !pinned[fps[i]] {
 			continue
 		}
 		if _, err := f.WriteString(l + "\n"); err != nil {
@@ -385,6 +341,20 @@ func RunPinnedSSH(ctx context.Context, h *config.Host, remoteCmd string, timeout
 		return Capture{ExitCode: -1}, err
 	}
 	defer cleanup()
+	return runPinned(ctx, h, khPath, remoteCmd, timeout, verbose)
+}
+
+// RunPinnedSSHWithLines is RunPinnedSSH over already-scanned keyscan lines.
+func RunPinnedSSHWithLines(ctx context.Context, h *config.Host, lines []string, remoteCmd string, timeout time.Duration, verbose bool) (Capture, error) {
+	khPath, cleanup, err := PinnedKnownHostsFileWithLines(h, lines)
+	if err != nil {
+		return Capture{ExitCode: -1}, err
+	}
+	defer cleanup()
+	return runPinned(ctx, h, khPath, remoteCmd, timeout, verbose)
+}
+
+func runPinned(ctx context.Context, h *config.Host, khPath, remoteCmd string, timeout time.Duration, verbose bool) (Capture, error) {
 	args := AuthArgsKH(h, khPath)
 	if verbose {
 		args = append(args, "-v")

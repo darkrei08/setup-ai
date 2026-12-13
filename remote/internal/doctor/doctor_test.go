@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"setupai-remote/internal/config"
+	"setupai-remote/internal/testfake"
 	"setupai-remote/internal/transport"
 )
 
@@ -122,11 +123,12 @@ func TestRunDoctorVerifiedWithFakes(t *testing.T) {
 	}
 	fp := strings.Fields(string(fpOut))[1]
 	// Fake keyscan: emit the canned line.
-	keyscanPath := filepath.Join(dir, "ssh-keyscan")
-	os.WriteFile(keyscanPath, []byte("#!/bin/sh\ncat <<'EOF'\n"+pubLine+"\nEOF\n"), 0o755)
+	t.Setenv("FAKE_KEYSCAN_OUT", pubLine+"\n")
+	keyscanPath := testfake.CopyAs(t, dir, "ssh-keyscan")
 	// Fake ssh: authenticated marker + version output.
-	sshPath := filepath.Join(dir, "ssh")
-	os.WriteFile(sshPath, []byte("#!/bin/sh\necho 'debug1: Authenticated to 127.0.0.1 (publickey).' 1>&2\necho 7.6.10\nexit 0\n"), 0o755)
+	t.Setenv("FAKE_STDOUT", "7.6.10\n")
+	t.Setenv("FAKE_STDERR", "debug1: Authenticated to 127.0.0.1 (publickey).\n")
+	sshPath := testfake.CopyAs(t, dir, "ssh")
 	transport.SSHBinOverride = sshPath
 	transport.KeyscanBinOverride = keyscanPath
 	defer func() { transport.SSHBinOverride = ""; transport.KeyscanBinOverride = "" }()

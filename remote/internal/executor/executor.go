@@ -47,9 +47,9 @@ func QuoteCmd(arg string) string {
 func CheckCmdArg(arg string) error {
 	switch {
 	case strings.ContainsAny(arg, "\"\r\n%"):
-		return fmt.Errorf("cmd shell: argument contains quote/CR/LF/percent and cannot be quoted safely: %q", arg)
+		return fmt.Errorf("cmd shell: argument contains quote/CR/LF/percent and cannot be quoted safely (value not shown)")
 	case strings.HasSuffix(arg, "\\"):
-		return fmt.Errorf("cmd shell: argument ends with backslash and cannot be quoted safely: %q", arg)
+		return fmt.Errorf("cmd shell: argument ends with backslash and cannot be quoted safely (value not shown)")
 	}
 	return nil
 }
@@ -67,16 +67,25 @@ func Quote(shell, arg string) string {
 
 var simpleToken = regexp.MustCompile(`^[A-Za-z0-9_./\\-]+$`)
 
-// BuildRemote joins argv into one remote command string for the target shell.
+// BuildRemoteE joins argv into one remote command string for the target
+// shell, with validation: arguments that cannot be quoted safely produce
+// an error instead of a string (checked BEFORE any ssh spawn, and the
+// error never echoes the offending value).
+//
+// Shell semantics: the inventory `shell` field declares the target's
+// sshd default shell. bash targets therefore require a POSIX sshd default
+// shell. Windows targets run through cmd.exe as the sshd default shell:
+//   - shell=cmd: argv is quoted for cmd.exe (CheckCmdArg rejects quotes,
+//     CR/LF, %, trailing backslash — cmd.exe has no safe general quoting).
+//   - shell=powershell7/powershell: argv is quoted for PowerShell and the
+//     whole script is wrapped as `pwsh -NoProfile -Command "..."` quoted
+//     for the outer cmd.exe (same CheckCmdArg limits apply to the inner
+//     script). This makes exec independent of the sshd default shell.
+//
 // argv[0] is left raw when it is a simple token: quoting the program name
-// breaks cmd.exe (the Windows OpenSSH default shell).
-func BuildRemote(shell string, argv []string) string {
-	s, _ := BuildRemoteE(shell, argv)
-	return s
-}
-
-// BuildRemoteE is BuildRemote with validation: cmd arguments that cannot
-// be quoted safely produce an error instead of a string.
+// breaks cmd.exe. For PowerShell, a non-simple argv[0] (e.g. a path with
+// spaces) is invoked via `& 'path'` because a bare quoted string is not
+// executable there.
 func BuildRemoteE(shell string, argv []string) (string, error) {
 	if shell == "cmd" {
 		for _, a := range argv {
@@ -91,9 +100,24 @@ func BuildRemoteE(shell string, argv []string) (string, error) {
 			parts[i] = a
 			continue
 		}
+		if i == 0 && (shell == "powershell7" || shell == "powershell") {
+			parts[i] = "& " + QuotePowerShell(a)
+			continue
+		}
 		parts[i] = Quote(shell, a)
 	}
-	return strings.Join(parts, " "), nil
+	inner := strings.Join(parts, " ")
+	if shell == "powershell7" || shell == "powershell" {
+		exe := "pwsh"
+		if shell == "powershell" {
+			exe = "powershell"
+		}
+		if err := CheckCmdArg(inner); err != nil {
+			return "", fmt.Errorf("powershell via cmd wrapper: %w", err)
+		}
+		return exe + " -NoProfile -Command " + QuoteCmd(inner), nil
+	}
+	return inner, nil
 }
 
 type Result struct {
@@ -101,10 +125,13 @@ type Result struct {
 	Stdout   string `json:"stdout"`
 	Stderr   string `json:"stderr"`
 	Ms       int    `json:"ms"`
+	// Truncated reports that stdout or stderr exceeded the capture cap
+	// and the captured text is incomplete.
+	Truncated bool `json:"truncated,omitempty"`
 }
 
 func toResult(c transport.Capture) Result {
-	return Result{ExitCode: c.ExitCode, Stdout: c.Stdout, Stderr: c.Stderr, Ms: c.Ms}
+	return Result{ExitCode: c.ExitCode, Stdout: c.Stdout, Stderr: c.Stderr, Ms: c.Ms, Truncated: c.Truncated}
 }
 
 // Exec runs argv on the host. Requires inventory authorization (AllowAuth).

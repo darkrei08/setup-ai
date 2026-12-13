@@ -42,4 +42,7 @@ Service tests alone are not treated as CLI proof: the CI `remote` workflow
 runs the compiled binary natively on Linux/Windows/macOS (full `go test` on Linux/macOS runners; Windows runner = native build+smoke only, because the POSIX sh test fakes skip on Windows by design; `version` with the
 injected `+<sha>` stamp, `config check`, `hosts list` against a generated
 inventory) on every PR touching `remote/`. Live runs: VM136 (Windows,
-`VERIFIED`), LXC Debian container (Linux native binary).
+`VERIFIED`), re-verified after transport hardening. Linux/macOS native evidence
+comes from CI runners and local Linux binary runs; a live LXC-on-Proxmox run
+was NOT RUN in the certification round (no `pct` path from the certifying
+host) — earlier wording claiming it was run has been corrected here.

@@ -117,3 +117,47 @@ configuration source; anything not representable there fails closed.
 The Windows institutional authentication root cause remains **unconfirmed**:
 evidence places the failure at the authentication stage; no server-side
 configuration defect is asserted.
+
+## Remote shell semantics and effective options (REL-01, verified)
+
+The inventory `shell` field declares which quoting rules the remote command
+string is built for. Verified behavior:
+
+- `ssh -G` with the exact policy argv confirms effective options:
+  `stricthostkeychecking true`, `identityagent none`, `identitiesonly yes`,
+  `passwordauthentication no`, `batchmode yes`, and
+  `globalknownhostsfile` == `userknownhostsfile` == the pinned temp file.
+  `ProxyJump=none`/`ProxyCommand=none` are asserted on argv (ssh -G omits
+  them when none). Covered by `TestPolicyOptionsAreIdenticalOnAllPaths` and
+  `TestEffectiveOptionsViaSSH_G`.
+- `shell=cmd`: args are rejected before any ssh spawn when they contain
+  double-quote, CR/LF, `%`, or a trailing backslash (cmd.exe has no safe
+  general quoting; no universal support is claimed). Live VM136 proof:
+  `echo "x;y&z"` echoed literally, `100%` rejected locally with exit 3.
+- `shell=powershell7|powershell`: argv is PowerShell-quoted and wrapped as
+  `pwsh -NoProfile -Command "..."` (quoted for the outer cmd.exe sshd
+  default shell, same reject rules). Live VM136 proof: each tricky argument
+  (spaces, injection-shaped quote, unicode, empty string, Windows path)
+  arrived as exactly one PowerShell argument. Byte transport preserves
+  unicode; rendering depends on the remote console codepage.
+- `shell=bash`: POSIX single-quote quoting; assumes a POSIX sshd default
+  shell on the target (standard for Linux sshd). Covered by unit tests and
+  fake-argv logs; no live bash target was available in the cert round.
+
+Output capture preserves stdout/stderr separately and sets `truncated`
+(JSON) when either stream exceeded the capture cap.
+
+## Doctor performance accounting (REL-03, measured)
+
+Baseline (pre-optimization, VM136, successful VERIFIED runs): banner
+~135 ms median, kex/hostkey ~435 ms, auth ~1.6-1.9 s. Per doctor invocation:
+2 keyscan subprocesses, 9 ssh-keygen subprocesses (3 keys x 3 fingerprint
+passes), 4 TCP connections (dial + 2 keyscan + auth).
+
+After optimization: 1 keyscan, 0 ssh-keygen (OpenSSH SHA256 fingerprint
+computed with stdlib sha256+base64 over the key blob, byte-identical to
+ssh-keygen -lf), 3 TCP connections. Wall-clock stage medians on the same
+VM were variance-dominated (server load grew across the sample), so no
+latency improvement is claimed; the eliminated subprocesses and duplicate
+network operation are the deterministic win. No persistent trust cache was
+introduced and the final native OpenSSH verification is unchanged.

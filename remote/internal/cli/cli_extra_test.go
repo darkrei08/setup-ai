@@ -6,20 +6,18 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
+	"setupai-remote/internal/testfake"
 	"setupai-remote/internal/transport"
 )
 
-// fakeEnv installs fake ssh/keyscan binaries and returns a fingerprint
+// fakeEnv installs portable Go fake ssh/keyscan binaries (no POSIX shell
+// scripts, so the suite runs natively on Windows) and returns a fingerprint
 // whose pin matches the fake keyscan output. Restores overrides on cleanup.
 func fakeEnv(t *testing.T) (fp string, argvLog string) {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX sh fakes cannot spawn natively on Windows; Windows runtime is covered by VM136 live runs and the CI build/smoke job")
-	}
 	dir := t.TempDir()
 	keyPath := filepath.Join(dir, "hostkey")
 	if out, err := exec.Command("ssh-keygen", "-t", "ed25519", "-f", keyPath, "-N", "", "-q").CombinedOutput(); err != nil {
@@ -31,13 +29,11 @@ func fakeEnv(t *testing.T) (fp string, argvLog string) {
 		t.Fatal(err)
 	}
 	fp = strings.Fields(string(fpOut))[1]
-	ksPath := filepath.Join(dir, "ssh-keyscan")
-	os.WriteFile(ksPath, []byte("#!/bin/sh\ncat <<'EOF'\n127.0.0.1 "+strings.TrimSpace(string(pub))+"\nEOF\n"), 0o755)
 	argvLog = filepath.Join(dir, "argv.log")
-	sshPath := filepath.Join(dir, "ssh")
-	os.WriteFile(sshPath, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > \""+argvLog+"\"\necho fake-ok\nexit 0\n"), 0o755)
-	transport.SSHBinOverride = sshPath
-	transport.KeyscanBinOverride = ksPath
+	t.Setenv("FAKE_ARGV_LOG", argvLog)
+	t.Setenv("FAKE_KEYSCAN_OUT", "127.0.0.1 "+strings.TrimSpace(string(pub))+"\n")
+	transport.SSHBinOverride = testfake.CopyAs(t, dir, "ssh")
+	transport.KeyscanBinOverride = testfake.CopyAs(t, dir, "ssh-keyscan")
 	t.Cleanup(func() { transport.SSHBinOverride = ""; transport.KeyscanBinOverride = "" })
 	return fp, argvLog
 }
