@@ -107,7 +107,9 @@ func (h *Host) VerifiedAuth() bool {
 func ComparePins(h *Host, offered []string) (string, string) {
 	pins := map[string]string{}
 	for _, p := range h.HostKeys {
-		pins[p.Type] = p.SHA256
+		// Pins may carry base64 '=' padding (ssh-keygen style); offered
+		// fingerprints are raw (unpadded). Normalize both sides.
+		pins[p.Type] = strings.TrimRight(p.SHA256, "=")
 	}
 	if len(pins) == 0 {
 		return "HOST_KEY_UNKNOWN", "no pinned host keys in inventory"
@@ -122,7 +124,7 @@ func ComparePins(h *Host, offered []string) (string, string) {
 		switch {
 		case !has:
 			missing++
-		case pin != parts[1]:
+		case pin != strings.TrimRight(parts[1], "="):
 			return "HOST_KEY_CHANGED", "offered " + parts[0] + " fingerprint differs from pin"
 		default:
 			matched++
