@@ -301,7 +301,8 @@ func PinnedKnownHostsFileWithLines(h *config.Host, lines []string) (string, func
 	}
 	pinned := map[string]bool{}
 	for _, pk := range h.HostKeys {
-		pinned[pk.Type+" "+pk.SHA256] = true
+		// Same normalization as config.ComparePins: pins may carry '=' padding.
+		pinned[pk.Type+" "+strings.TrimRight(pk.SHA256, "=")] = true
 	}
 	f, err := os.CreateTemp("", "remote-known-hosts-*")
 	if err != nil {

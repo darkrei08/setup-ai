@@ -103,4 +103,14 @@ func TestPinnedKnownHostsFileRejectsUnpinnedType(t *testing.T) {
 			t.Fatalf("temp known_hosts perm=%v want 0600", info.Mode().Perm())
 		}
 	}
+	// Padded (ssh-keygen style) pins must pass the same gate and filter.
+	pad := func(fp string) string { return strings.TrimRight(fp, "=") + "=" }
+	h.HostKeys[0].SHA256 = pad(edFP)
+	h.HostKeys[1].SHA256 = pad(rsaFP)
+	path2, cleanup2, err := PinnedKnownHostsFile(context.Background(), h)
+	if err != nil {
+		t.Fatalf("padded pins must be accepted: %v", err)
+	}
+	cleanup2()
+	_ = path2
 }
