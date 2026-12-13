@@ -39,10 +39,16 @@ Every public command has at least one explicit test or a recorded live run.
 ## Compiled-binary evidence
 
 Service tests alone are not treated as CLI proof: the CI `remote` workflow
-runs the compiled binary natively on Linux/Windows/macOS (full `go test` on Linux/macOS runners; Windows runner = native build+smoke only, because the POSIX sh test fakes skip on Windows by design; `version` with the
-injected `+<sha>` stamp, `config check`, `hosts list` against a generated
-inventory) on every PR touching `remote/`. Live runs: VM136 (Windows,
-`VERIFIED`), re-verified after transport hardening. Linux/macOS native evidence
-comes from CI runners and local Linux binary runs; a live LXC-on-Proxmox run
-was NOT RUN in the certification round (no `pct` path from the certifying
-host) — earlier wording claiming it was run has been corrected here.
+runs the compiled binary natively on Linux/Windows/macOS with the full
+`go test` suite on every platform (portable Go test fakes since REL-02;
+no shell-script fakes remain), plus `version` with the injected `+<sha>`
+stamp, `config check`, `hosts list` against a generated inventory, on
+every PR touching `remote/`. Live runs: VM136 (Windows, `VERIFIED`),
+recorded during development and re-verified after transport hardening;
+the final REL-08 review host had no enrollment inventory, so the live
+VM136 doctor was **not re-run** there (released-binary smoke, exit-code
+and authorization-boundary checks were run instead). Linux/macOS native
+evidence comes from CI runners and local Linux binary runs; a live
+LXC-on-Proxmox run was **NOT RUN** in the certification round (no `pct`
+path from the certifying host) — earlier wording claiming it was run has
+been corrected here.
