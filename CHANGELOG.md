@@ -5,6 +5,19 @@ All notable changes to `@darkrei08/setup-ai` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.3.0] - 2026-12-13
+
+### Added
+
+- Secure remote SSH access management (`remote/` Go module, CLI + Bubble Tea TUI): staged doctor (`CONFIG_INVALID`..`VERIFIED`/`NOT_RUN`), secret-free JSON inventory, native OpenSSH transport with pinned host keys re-verified on every path, `exec`/`connect`/`test` refused for unauthorized hosts, `provision --apply` disabled in v1.
+- Standalone `setup-ai-remote` releases from annotated `remote-vX.Y.Z` tags (`remote-release.yml`): 5-target matrix, full-sha version stamp, `release-manifest.json` + SHA-256 sidecars, build-provenance attestations. v0.1.0 published and consumer-verified.
+- Installer module `remote` (opt-in, sh/ps1/mjs parity): downloads the pinned `remote-v0.1.0` release, verifies SHA-256 against the manifest and the GitHub build attestation (`gh attestation verify`, fail-closed), installs to `~/.local/bin/setup-ai-remote`.
+
+### Changed
+
+- Remote transport/doctor hardening (REL-01..04): effective-options tests via `ssh -G`, stdin-arg quoting verified live for cmd/PowerShell, native stdlib host-key fingerprints (keyscan subprocesses eliminated), async TUI keys with stale-result guards and `NO_COLOR` support.
+- Go test suite runs natively on Linux/macOS/Windows in CI via portable Go test fakes (REL-02); shell-script test fakes removed.
+
 ## [4.2.2] - 2026-12-13
 
 ### Fixed
