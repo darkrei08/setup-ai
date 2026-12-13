@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -94,7 +95,12 @@ func TestPinnedKnownHostsFileRejectsUnpinnedType(t *testing.T) {
 	if n := len(strings.Split(strings.TrimSpace(string(data)), "\n")); n != 2 {
 		t.Fatalf("pinned file lines=%d want 2; content=%q", n, data)
 	}
-	if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {
-		t.Fatalf("temp known_hosts perm=%v want 0600", info.Mode().Perm())
+	// POSIX perm bits are not represented on Windows (Go returns 0666-ish
+	// there regardless of the requested mode); assert 0600 only where the
+	// platform honors it.
+	if runtime.GOOS != "windows" {
+		if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {
+			t.Fatalf("temp known_hosts perm=%v want 0600", info.Mode().Perm())
+		}
 	}
 }
