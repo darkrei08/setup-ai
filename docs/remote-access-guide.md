@@ -8,6 +8,12 @@ mkdir -p ~/.config/setupai-remote
 cp remote/examples/hosts.example.json ~/.config/setupai-remote/hosts.json
 ```
 
+Prefer the pinned standalone release: the setup-ai installer `remote`
+module (opt-in) or a direct download of `setup-ai-remote-<os>-<arch>`
+from the `remote-v0.1.0` GitHub Release, verified per
+remote-release.md (manifest SHA-256 + `gh attestation verify`
+before execution). The binary still identifies itself as `remote`.
+
 Edit per host: stable `alias` (no IP/user in the name), `hostname`
 (Tailscale IP/MagicDNS or LAN address — reachability only, never
 identity), `port`, authorized `user`, `os`, `shell` (the shell sshd
@@ -39,6 +45,32 @@ Exit codes: 0 ok, 2 usage/config, 3 refused/not-authorized, 4 remote failure.
 authenticating — the inventory pin is enforced on every path. For `cmd`
 hosts, arguments containing `"`, CR/LF, `%`, or a trailing backslash are
 refused: cmd.exe has no safe general quoting for them.
+
+## Operator diagnostic checklist
+
+Walk the stages in order; stop at the first failure and fix that stage
+locally — never retry remotely with different credentials:
+
+1. `remote config check` — exit 2 means the inventory itself is invalid
+   (missing file, malformed JSON, schema violation, secret field).
+   Fix the JSON; no network involved.
+2. `remote doctor HOST` — read the staged codes top-down:
+   `CONFIG_INVALID` (config stage failed) → fix inventory.
+   `HOST_NOT_AUTHORIZED` / `NOT_RUN` (allow_auth false or state not
+   verified) → enrollment/authorization decision, out-of-band; doctor
+   intentionally attempts no authentication.
+   `PORT_CLOSED` / DNS / timeout stages → transport reachability
+   (firewall, tailnet ACL, sshd listening) — check from the host's
+   side, not by trying other usernames.
+   `HOST_KEY_MISMATCH` → trust break: stop, re-pin only via the
+   out-of-band fingerprint procedure below.
+   AUTH-stage failure after banner/KEX/host-keys pass → Windows
+   checks H1–H4 below, owner-run on the target.
+3. Exit codes: 0 verified/ok, 2 usage/config, 3 refused (not
+   authorized / disabled path), 4 remote/stage failure. Anything
+   other than `VERIFIED` means no exec/test/connect.
+4. One publickey attempt per doctor run for authorized hosts;
+   diagnostics never use passwords.
 
 ## Windows SSH troubleshooting (owner-run, local)
 
@@ -110,6 +142,11 @@ firewall, or sshd state is changed by build/doctor/test; `provision
 | TUI pty capture (dashboard/hosts/doctor VERIFIED) | PASS |
 | Office AUTH root cause | NOT RUN remotely by design; local checks H1–H3 specified above |
 | `provision --apply` | NOT RUN (disabled in v1) |
+| Released `remote-v0.1.0` (annotated tag on `main`, PR #268 promotion) | PUBLISHED; consumer-verified: manifest SHA-256 match, `gh attestation verify` PASS, version stamp `0.1.0+<full sha>`, config-check smoke (workflow run 49107262158) |
+| Native `go test ./...` on Windows/macOS/Linux CI runners | PASS (portable Go fakes, REL-02; e.g. run 49106324354) |
+| setup-ai installer `remote` module (sh/ps1/mjs parity) | MERGED to `dev` (PR #269); sh path exercised end-to-end vs the real release; ps1 download path parse/dry-run verified, full Windows run pending a Windows host |
+| Final REL-08 review (released binary) | PASS for version/config/exit-codes/authz boundaries/`provision --apply` refusal; live VM136 doctor NOT re-run (no enrollment inventory on the review host; dev-phase VERIFIED runs stand as recorded) |
+| Live LXC-on-Proxmox run | NOT RUN (no `pct` path from the certifying host) |
 
 
 ## JSON contract for Pi / Herdr workflows (REM-09)
