@@ -250,7 +250,7 @@ func (m Model) View() string {
 	case scrDetail:
 		if h := m.selectedHost(); h != "" {
 			fmt.Fprintf(&b, "Host: %s\n", (h))
-			b.WriteString("Press 4 (SSH Doctor) or 5 (Test Center) to run checks against the selected host.\n")
+			b.WriteString("Press 4 (SSH Doctor) or 6 (Test Center) to run checks against the selected host.\n")
 		} else {
 			b.WriteString("(no host selected)\n")
 		}
