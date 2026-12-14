@@ -50,7 +50,27 @@ section() { :; }
 handle_quiet_tools_conflict() { return 0; }
 verify_pi_startup() { return 0; }
 agent_config_dir() { printf '%s/missing-agent-config' "${TEST_DIR}"; }
+gentle_ai_agent_config_dir() { agent_config_dir "$1"; }
 github_api_token() { return 0; }
+
+# mod_gentle_ai reads the pinned ref and the managed Pi roots. Without them the
+# module aborts on an unbound variable under set -u, so the guard below asserted
+# nothing; every side effect it reaches is stubbed back to a no-op.
+GENTLE_AI_REF="v5.3.0"
+GENTLE_AI_AGENT_NAMES=(pi)
+PI_NPM_DIR="${TEST_DIR}/pi-npm"
+PI_AGENT_DIR="${TEST_DIR}/pi-agent"
+install_pi_package_owned() { return 0; }
+ensure_npm_remote_sources() { return 0; }
+approve_npm_install_scripts() { return 0; }
+prune_retired_pi_mcp_adapter() { return 0; }
+assert_pi_package_registered() { return 0; }
+capture_cmd() {
+    local output_var="$1"
+    shift 2
+    [[ "${1:-}" == "--optional" ]] && shift
+    printf -v "${output_var}" '%s' "$("$@")"
+}
 run_cmd() {
     local phase="$1"
     shift
@@ -118,7 +138,12 @@ run_on_path_case() {
 run_preinstall_guard_case() {
     local bin_dir="${TEST_DIR}/vendor/bin"
     mkdir -p "${bin_dir}"
-    printf '#!/usr/bin/env bash\n' > "${bin_dir}/gentle-ai"
+    # A compliant version, or the minimum-compatible policy correctly refreshes
+    # instead of reusing the binary and the guard has nothing left to assert.
+    cat > "${bin_dir}/gentle-ai" <<'FAKE'
+#!/usr/bin/env bash
+printf 'v5.3.0\n'
+FAKE
     chmod +x "${bin_dir}/gentle-ai"
     : > "${TEST_DIR}/events.log"
     : > "${TEST_DIR}/installer.calls"
