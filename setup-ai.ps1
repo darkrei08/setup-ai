@@ -2235,9 +2235,14 @@ function Mod-PiWorkflows {
     }
     if (-not $ver) { throw "Could not resolve pi-extensible-workflows version" }
     Write-Log INFO "pi-workflows" "version" "Version $ver"
+    # Pi registration floats on the stable channel by default so `pi update`
+    # can move it; only an explicit PI_WORKFLOW_VERSION env pin persists the
+    # exact spec. $ver still pins the plain npm roots below (--save-exact)
+    # for transaction reproducibility and readback verification.
+    $piWorkflowSpec = if ($env:PI_WORKFLOW_VERSION) { "npm:pi-extensible-workflows@$ver" } else { "npm:pi-extensible-workflows" }
     # Prove what Pi recorded instead of trusting the command: the quality gate below only
     # inspects the separate extensions-root copy.
-    Install-PiPackageOwned -Phase "pi-workflows" -Spec "npm:pi-extensible-workflows@$ver"
+    Install-PiPackageOwned -Phase "pi-workflows" -Spec $piWorkflowSpec
     New-Item -ItemType Directory -Force -Path $PiExtDir | Out-Null
     # SEC-06: lifecycle scripts are enabled per-command below, never persisted in .npmrc.
     Push-Location $PiExtDir
@@ -2899,10 +2904,39 @@ function Mod-GentleAi {
     # itself; a legacy standalone gga is NOT enough, so install whenever the
     # gentle-ai CLI is missing even if an old gga is on PATH.
     Resolve-GentleAiCli
-    if (-not (Test-Cmd gentle-ai)) {
+    $gentleAiCliStale = $false
+    if (Test-Cmd gentle-ai) {
+        $script:GentleAiCliVersion = ''
+        Invoke-Step -Phase "gentle-ai" -Optional -Verify -Action {
+            $cliLines = @(& gentle-ai --version 2>&1)
+            $script:GentleAiCliVersion = if ($cliLines.Count -gt 0) { [string]$cliLines[0] } else { '' }
+        }
+        $cliVersionLine = [string]$script:GentleAiCliVersion
+        $refMajor = 0
+        if ($GentleAiRef -match '^v(\d+)\.') { $refMajor = [int]$Matches[1] }
+        $cliMajor = 0
+        if ($cliVersionLine -match '(\d+)\.\d+\.\d+') { $cliMajor = [int]$Matches[1] }
+        if ($refMajor -gt 0 -and ($cliMajor -eq 0 -or $cliMajor -lt $refMajor)) {
+            $gentleAiCliStale = $true
+            Write-Log WARN "gentle-ai" "cli_stale_major" "gentle-ai CLI '$cliVersionLine' is below the pinned major v$refMajor or unprobeable; refreshing via the pinned installer before the configurator runs" 0 "path=$((Get-Command gentle-ai).Source)"
+        }
+    }
+    if (-not (Test-Cmd gentle-ai) -or $gentleAiCliStale) {
         # Vendor's official Windows method installs to GOBIN or GOPATH\bin.
         Install-GentleAiPinned
         Update-SessionPath
+        if ($gentleAiCliStale) {
+            # A stale binary elsewhere on PATH must not shadow the refresh:
+            # prefer the installer's own bin directories for this session.
+            $candidateDirs = @($env:GOBIN) + @($env:GOPATH -split [IO.Path]::PathSeparator | Where-Object { $_ } | ForEach-Object { Join-Path $_ "bin" })
+            if ($env:USERPROFILE) { $candidateDirs += Join-Path $env:USERPROFILE "go\bin" }
+            foreach ($directory in $candidateDirs) {
+                if ($directory -and (Test-Path -LiteralPath (Join-Path $directory "gentle-ai.exe") -PathType Leaf)) {
+                    $env:Path = "$directory;$env:Path"
+                    break
+                }
+            }
+        }
     }
 
     Resolve-GentleAiCli
@@ -2910,7 +2944,23 @@ function Mod-GentleAi {
         Write-Log ERROR "gentle-ai" "install_missing" "gentle-ai CLI not found on PATH after remote installer" 1
         throw "gentle-ai CLI not found on PATH after remote installer"
     }
+    Write-Log INFO "gentle-ai" "cli_resolved" "gentle-ai CLI resolved at $((Get-Command gentle-ai).Source)" 0 ""
     Invoke-Step -Phase "gentle-ai" -Verify -Action { & gentle-ai --version }
+    # Fail closed if a stale binary still shadows the refresh: the resolved
+    # CLI must meet the pinned ref major before the configurator runs.
+    $script:GentleAiCliVersion = ''
+    Invoke-Step -Phase "gentle-ai" -Optional -Verify -Action {
+        $cliLines = @(& gentle-ai --version 2>&1)
+        $script:GentleAiCliVersion = if ($cliLines.Count -gt 0) { [string]$cliLines[0] } else { '' }
+    }
+    $finalMajor = 0
+    if ([string]$script:GentleAiCliVersion -match '(\d+)\.\d+\.\d+') { $finalMajor = [int]$Matches[1] }
+    $refMajorNow = 0
+    if ($GentleAiRef -match '^v(\d+)\.') { $refMajorNow = [int]$Matches[1] }
+    if ($refMajorNow -gt 0 -and $finalMajor -lt $refMajorNow) {
+        Write-Log ERROR "gentle-ai" "cli_stale_after_refresh" "gentle-ai CLI '$($script:GentleAiCliVersion)' is still below the pinned major v$refMajorNow after refresh; refusing to run the configurator on a stale CLI" 1 "path=$((Get-Command gentle-ai).Source)"
+        throw "gentle-ai CLI still below the pinned major after refresh ($($script:GentleAiCliVersion))"
+    }
 
     # The configurator downloads the engram binary through the GitHub API. Unauthenticated
     # that is the same 60-requests-per-hour-per-IP quota that already broke this ecosystem
