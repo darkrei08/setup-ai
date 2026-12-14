@@ -11,8 +11,8 @@ PS1_FILE="${ROOT}/setup-ai.ps1"
 GENTLE_AI_REF_PIN="v5.3.0"
 GENTLE_AI_SH_SHA256="1a9c34b0c2db536ee203186332ed0ef1b6c275411b53feee4818db0d9c054bf8"
 GENTLE_AI_PS1_SHA256="06e71c130006feb2ec0e783b73d85f42837351f660828c5fb87833861520e289"
-DOTENV_REF_PIN="v0.4.61"
-DOTENV_COMMIT_PIN="5e2ad8dbe830887a15dbde7a95a5a44666cc3de5"
+DOTENV_REF_PIN="v0.4.62"
+DOTENV_COMMIT_PIN="b8992cffa12fb9411c4e98c4b01ec5a30fbc1242"
 SKILLOPT_REF_PIN="b91a5f02c6206299747f93476f80461092aa5abc"
 WRONG_SHA="0000000000000000000000000000000000000000"
 
@@ -184,7 +184,6 @@ eval "$(extract_function verify_installer_sha256)"
 eval "$(extract_function verify_gentle_ai_installer)"  # SEC-02: wrapper delegates to the generic helper, extract it too
 eval "$(extract_function mod_skillopt_sleep)"
 eval "$(extract_function mod_dotenv)"
-eval "$(extract_function reconcile_dotenv_settings)"
 
 # --- gentle-ai installer checksum helper (fixture file) ---------------------
 # shellcheck disable=SC2034 # consumed by the extracted helper via its globals
