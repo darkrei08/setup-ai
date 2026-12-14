@@ -2677,6 +2677,59 @@ link_dotenv_workflow_extensions() {
     fi
 }
 
+sync_pi_workflow_policy() {
+    # Policy-aware PEW registration readback (parity with setup-ai.ps1
+    # Sync-PiWorkflowRegistrationPolicy): migrate installer-owned entries
+    # pinned at the just-resolved version to the selected policy form;
+    # user pins at other versions are preserved untouched.
+    local resolved="$1" pinned="$2"
+    python3 - "${PI_AGENT_DIR}/settings.json" "${resolved}" "${pinned}" <<'PYEOF'
+import json, sys, pathlib
+settings = pathlib.Path(sys.argv[1]); resolved = sys.argv[2]; pinned = sys.argv[3] == "1"
+floating = "npm:pi-extensible-workflows"; pinned_spec = f"{floating}@{resolved}"
+desired = pinned_spec if pinned else floating
+def ident(s):
+    if s.startswith("npm:"):
+        rest = s[4:]; body = rest[1:] if rest.startswith("@") else rest
+        if "@" in body: rest = rest[:len(rest)-len(body)+body.rindex("@")]
+        return "npm:" + rest
+    if s.startswith("git:") and "@" in s[4:]: return s.rsplit("@",1)[0]
+    return s
+def source(e):
+    return e if isinstance(e, str) else (str(e.get("source", "")) if isinstance(e, dict) else "")
+try:
+    data = json.loads(settings.read_text())
+except Exception as e:
+    print(f"policy: settings unparseable: {e}", file=sys.stderr); sys.exit(1)
+pkgs = data.get("packages")
+if not isinstance(pkgs, list):
+    print("policy: no packages array", file=sys.stderr); sys.exit(0)
+pew = [source(e) for e in pkgs if ident(source(e)) == floating]
+has_floating = floating in pew; has_pinned = pinned_spec in pew
+satisfied = has_pinned if pinned else has_floating
+out = []; converted = False
+for e in pkgs:
+    s = source(e); is_pew = ident(s) == floating
+    if is_pew and s == pinned_spec and not pinned:
+        if not satisfied and not converted:
+            out.append(floating if isinstance(e, str) else {**e, "source": floating}); converted = True
+        continue
+    if is_pew and s == floating and pinned:
+        if not satisfied and not converted:
+            out.append(pinned_spec if isinstance(e, str) else {**e, "source": pinned_spec}); converted = True
+        continue
+    out.append(e)
+changed = converted or len(out) != len(pkgs)
+if changed:
+    data["packages"] = out
+    tmp = settings.with_name(settings.name + ".setup-ai.tmp")
+    tmp.write_text(json.dumps(data, indent=2) + "\n")
+    json.loads(tmp.read_text())
+    tmp.replace(settings)
+print(f"policy: spec={desired} resolved={resolved} entries={len(pew)} changed={1 if changed else 0} satisfied={1 if (satisfied or converted) else 0}")
+PYEOF
+}
+
 mod_pi_workflows() {
     section "pi-extensible-workflows"
     require_command pi
@@ -2706,7 +2759,7 @@ mod_pi_workflows() {
     # can move it; only an explicit PI_WORKFLOW_VERSION env pin persists the
     # exact spec. The resolved version still pins the plain npm roots below.
     local pi_workflow_spec="npm:pi-extensible-workflows"
-    [[ "${workflow_pinned}" == "1" ]] && pi_workflow_spec="npm:pi-extensible-workflows@${PI_WORKFLOW_VERSION}"
+    if [[ "${workflow_pinned}" == "1" ]]; then pi_workflow_spec="npm:pi-extensible-workflows@${PI_WORKFLOW_VERSION}"; fi
     if ! install_pi_package_owned "pi-workflows" "${pi_workflow_spec}"; then
         log_event "ERROR" "pi-workflows" "published_package_not_registered" \
             "pi did not install and register the published workflow package" 1 \
@@ -2714,6 +2767,12 @@ mod_pi_workflows() {
         return 1
     fi
 
+    if (( DRY_RUN != 1 )); then
+        if ! sync_pi_workflow_policy "${PI_WORKFLOW_VERSION}" "${workflow_pinned}"; then
+            log_event "ERROR" "pi-workflows" "policy_failed" "PEW registration policy sync failed" 1 "settings=${PI_AGENT_DIR}/settings.json"
+            return 1
+        fi
+    fi
     if (( DRY_RUN == 1 )); then
         dry_run_note "pi-workflows" "${PI_EXTENSIONS_DIR}"
     else
@@ -3497,17 +3556,20 @@ mod_gentle_ai() {
     # itself; a legacy standalone `gga` is NOT enough, so install whenever the
     # gentle-ai CLI is missing even if an old gga is on PATH.
     local gentle_ai_stale=0
+    # Minimum-compatible policy: installed CLI must be >= the pinned ref
+    # version (full semver). Ref tuple computed unconditionally.
+    local ref_major=0 ref_minor=0 ref_patch=0
+    if [[ "${GENTLE_AI_REF}" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then ref_major="${BASH_REMATCH[1]}"; ref_minor="${BASH_REMATCH[2]}"; ref_patch="${BASH_REMATCH[3]}"; fi
     if command -v gentle-ai >/dev/null 2>&1; then
         local gentle_ai_version=""
-        local ref_major=0 cli_major=0
-        [[ "${GENTLE_AI_REF}" =~ ^v([0-9]+)\. ]] && ref_major="${BASH_REMATCH[1]}"
+        local cli_major=0 cli_minor=0 cli_patch=0
         if capture_cmd gentle_ai_version "gentle-ai" --optional gentle-ai --version; then
             gentle_ai_version="${gentle_ai_version%%$'\n'*}"
-            [[ "${gentle_ai_version}" =~ ([0-9]+)\.[0-9]+\.[0-9]+ ]] && cli_major="${BASH_REMATCH[1]}"
+            if [[ "${gentle_ai_version}" =~ ([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then cli_major="${BASH_REMATCH[1]}"; cli_minor="${BASH_REMATCH[2]}"; cli_patch="${BASH_REMATCH[3]}"; fi
         fi
-        if (( ref_major > 0 && cli_major < ref_major )); then
+        if (( ref_major > 0 && (cli_major < ref_major || (cli_major == ref_major && (cli_minor < ref_minor || (cli_minor == ref_minor && cli_patch < ref_patch)))) )); then
             gentle_ai_stale=1
-            log_event "WARN" "gentle-ai" "cli_stale_major" "gentle-ai CLI '${gentle_ai_version:-unprobeable}' is below the pinned major v${ref_major}; refreshing via the pinned installer before the configurator runs" 0 "ref=${GENTLE_AI_REF}"
+            log_event "WARN" "gentle-ai" "cli_below_policy" "gentle-ai CLI '${gentle_ai_version:-unprobeable}' is below the pinned version ${GENTLE_AI_REF} or unprobeable; refreshing via the pinned installer before the configurator runs" 0 "ref=${GENTLE_AI_REF}"
         fi
     fi
     if [[ "${gentle_ai_stale}" == "1" ]] || ! command -v gentle-ai >/dev/null 2>&1; then
@@ -3547,13 +3609,13 @@ mod_gentle_ai() {
     run_cmd "gentle-ai" --verify gentle-ai --version
     # Fail closed if a stale binary still shadows the refresh: the resolved
     # CLI must meet the pinned ref major before the configurator runs.
-    local final_version="" final_major=0
+    local final_version="" final_major=0 final_minor=0 final_patch=0
     if capture_cmd final_version "gentle-ai" --optional gentle-ai --version; then
         final_version="${final_version%%$'\n'*}"
-        [[ "${final_version}" =~ ([0-9]+)\.[0-9]+\.[0-9]+ ]] && final_major="${BASH_REMATCH[1]}"
+        if [[ "${final_version}" =~ ([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then final_major="${BASH_REMATCH[1]}"; final_minor="${BASH_REMATCH[2]}"; final_patch="${BASH_REMATCH[3]}"; fi
     fi
-    if (( ${ref_major:-0} > 0 && final_major < ref_major )); then
-        log_event "ERROR" "gentle-ai" "cli_stale_after_refresh" "gentle-ai CLI '${final_version:-unprobeable}' is still below the pinned major v${ref_major} after refresh; refusing to run the configurator on a stale CLI" 1 "ref=${GENTLE_AI_REF};path=$(command -v gentle-ai)"
+    if (( ref_major > 0 && (final_major < ref_major || (final_major == ref_major && (final_minor < ref_minor || (final_minor == ref_minor && final_patch < ref_patch)))) )); then
+        log_event "ERROR" "gentle-ai" "cli_below_policy_after_refresh" "gentle-ai CLI '${final_version:-unprobeable}' is still below the pinned version ${GENTLE_AI_REF} after refresh; refusing to run the configurator on a stale CLI" 1 "ref=${GENTLE_AI_REF};path=$(command -v gentle-ai)"
         return 1
     fi
 
