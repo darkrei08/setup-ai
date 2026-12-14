@@ -2686,6 +2686,8 @@ mod_pi_workflows() {
     ensure_npm_remote_sources "${PI_NPM_DIR}"
     ensure_npm_remote_sources "${PI_EXTENSIONS_DIR}"
 
+    local workflow_pinned=0
+    [[ -n "${PI_WORKFLOW_VERSION}" ]] && workflow_pinned=1
     if [[ -z "${PI_WORKFLOW_VERSION}" ]]; then
         capture_cmd PI_WORKFLOW_VERSION "pi-workflows" npm view pi-extensible-workflows version
     fi
@@ -2697,7 +2699,12 @@ mod_pi_workflows() {
 
     # Prove what pi recorded instead of trusting the command's exit code: the parity rule
     # here is the same readback the PowerShell sibling performs right after its install.
-    if ! install_pi_package_owned "pi-workflows" "npm:pi-extensible-workflows@${PI_WORKFLOW_VERSION}"; then
+    # Pi registration floats on the stable channel by default so `pi update`
+    # can move it; only an explicit PI_WORKFLOW_VERSION env pin persists the
+    # exact spec. The resolved version still pins the plain npm roots below.
+    local pi_workflow_spec="npm:pi-extensible-workflows"
+    [[ "${workflow_pinned}" == "1" ]] && pi_workflow_spec="npm:pi-extensible-workflows@${PI_WORKFLOW_VERSION}"
+    if ! install_pi_package_owned "pi-workflows" "${pi_workflow_spec}"; then
         log_event "ERROR" "pi-workflows" "published_package_not_registered" \
             "pi did not install and register the published workflow package" 1 \
             "version=${PI_WORKFLOW_VERSION}"
@@ -3486,7 +3493,21 @@ mod_gentle_ai() {
     # The per-agent selector and the pi harness both require the gentle-ai CLI
     # itself; a legacy standalone `gga` is NOT enough, so install whenever the
     # gentle-ai CLI is missing even if an old gga is on PATH.
-    if ! command -v gentle-ai >/dev/null 2>&1; then
+    local gentle_ai_stale=0
+    if command -v gentle-ai >/dev/null 2>&1; then
+        local gentle_ai_version=""
+        local ref_major=0 cli_major=0
+        [[ "${GENTLE_AI_REF}" =~ ^v([0-9]+)\. ]] && ref_major="${BASH_REMATCH[1]}"
+        if capture_cmd gentle_ai_version "gentle-ai" --optional gentle-ai --version; then
+            gentle_ai_version="${gentle_ai_version%%$'\n'*}"
+            [[ "${gentle_ai_version}" =~ ([0-9]+)\.[0-9]+\.[0-9]+ ]] && cli_major="${BASH_REMATCH[1]}"
+        fi
+        if (( ref_major > 0 && cli_major < ref_major )); then
+            gentle_ai_stale=1
+            log_event "WARN" "gentle-ai" "cli_stale_major" "gentle-ai CLI '${gentle_ai_version:-unprobeable}' is below the pinned major v${ref_major}; refreshing via the pinned installer before the configurator runs" 0 "ref=${GENTLE_AI_REF}"
+        fi
+    fi
+    if [[ "${gentle_ai_stale}" == "1" ]] || ! command -v gentle-ai >/dev/null 2>&1; then
         # #207: macOS uses the same pinned-script + SHA-256 path as Linux. The
         # tap formula (gentleman-programming/tap Formula/gentle-ai.rb, v5.3.0
         # GoReleaser-generated) tracks tap HEAD with no versioned formula, so
@@ -3504,6 +3525,8 @@ mod_gentle_ai() {
         verify_gentle_ai_installer "${installer}" || return 1
         run_cmd "gentle-ai" bash "${installer}"
     fi
+    # A refreshed binary must not be shadowed by a stale hashed PATH entry.
+    hash -r
 
     resolve_gentle_ai_cli
 
@@ -3517,7 +3540,19 @@ mod_gentle_ai() {
         log_event "ERROR" "gentle-ai" "binary_missing" "gentle-ai CLI not found on PATH after install" 1
         return 1
     fi
+    log_event "INFO" "gentle-ai" "cli_resolved" "gentle-ai CLI resolved" 0 "path=$(command -v gentle-ai)"
     run_cmd "gentle-ai" --verify gentle-ai --version
+    # Fail closed if a stale binary still shadows the refresh: the resolved
+    # CLI must meet the pinned ref major before the configurator runs.
+    local final_version="" final_major=0
+    if capture_cmd final_version "gentle-ai" --optional gentle-ai --version; then
+        final_version="${final_version%%$'\n'*}"
+        [[ "${final_version}" =~ ([0-9]+)\.[0-9]+\.[0-9]+ ]] && final_major="${BASH_REMATCH[1]}"
+    fi
+    if (( ${ref_major:-0} > 0 && final_major < ref_major )); then
+        log_event "ERROR" "gentle-ai" "cli_stale_after_refresh" "gentle-ai CLI '${final_version:-unprobeable}' is still below the pinned major v${ref_major} after refresh; refusing to run the configurator on a stale CLI" 1 "ref=${GENTLE_AI_REF};path=$(command -v gentle-ai)"
+        return 1
+    fi
 
     # Detect the agents/IDEs present on this machine using gentle-ai's harness names.
     local agent
