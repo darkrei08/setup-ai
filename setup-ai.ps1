@@ -1778,7 +1778,7 @@ function Merge-DotenvSettings {
         else { $merged | Add-Member -NotePropertyName $prop.Name -NotePropertyValue $prop.Value }
     }
     $preserved = 0
-    if ($null -ne $src.PSObject.Properties['packages']) {
+    if ($null -ne $src.PSObject.Properties['packages'] -and $src.packages -is [array]) {
         $dstPkgs = @()
         if ($null -ne $dst.PSObject.Properties['packages'] -and $null -ne $dst.packages) { $dstPkgs = @($dst.packages) }
         $byId = [ordered]@{}

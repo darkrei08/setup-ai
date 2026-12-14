@@ -2257,14 +2257,16 @@ def merge_entry(src, dst):
     if isinstance(dst, dict):
         return dst
     return src
-if isinstance(live.get("packages"), list) or isinstance(snap.get("packages"), list):
+live_pkgs = live.get("packages") if isinstance(live.get("packages"), list) else []
+snap_pkgs = snap.get("packages") if isinstance(snap.get("packages"), list) else []
+if live_pkgs or snap_pkgs:
     by_id = {}
     order = []
-    for e in live.get("packages") or []:
+    for e in live_pkgs:
         i = ident(e)
         if i not in by_id: order.append(i)
         by_id[i] = e
-    for e in snap.get("packages") or []:
+    for e in snap_pkgs:
         i = ident(e)
         if i in by_id:
             by_id[i] = merge_entry(by_id[i], e)
