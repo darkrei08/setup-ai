@@ -2,7 +2,7 @@
 
 # ==============================================================================
 # AI Dev Suite - Engineering Excellence Edition
-# Version: 4.3.0
+# Version: 4.3.1
 #
 # Cross-platform (macOS + all major Linux distros) installer for an AI coding
 # toolchain. Windows is handled by the sibling setup-ai.ps1; the Node launcher
@@ -30,7 +30,7 @@
 set -Eeuo pipefail
 IFS=$'\n\t'
 
-SCRIPT_VERSION="4.3.0"
+SCRIPT_VERSION="4.3.1"
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/ai-dev-suite.XXXXXXXX")"
@@ -45,7 +45,9 @@ for arg in "$@"; do
         --dry-run) DRY_RUN=1 ;;
     esac
 done
-LOG_DIR="${SCRIPT_DIR}/logs"
+# Persistent operator-owned log dir (survives npx cache eviction).
+# Override: SETUP_AI_LOG_DIR. Default: XDG state (or ~/.local/state).
+LOG_DIR="${SETUP_AI_LOG_DIR:-${XDG_STATE_HOME:-${HOME}/.local/state}/setup-ai/logs}"
 if (( DRY_RUN == 1 )); then
     LOG_DIR="${TMP_DIR}/logs"
     export npm_config_cache="${TMP_DIR}/npm-cache"
@@ -97,8 +99,8 @@ LLMLINGUA_PREFIX="${LLMLINGUA_PREFIX:-${HOME}/.local/share/setup-ai/llmlingua}"
 
 DOTENV_REPO="${DOTENV_REPO:-https://github.com/darkrei08/pi-dotenv.git}"
 # SEC-01 pins: the tag names the release, the commit is the fail-closed check (tags can move).
-DOTENV_REF="${DOTENV_REF:-v0.4.61}"
-DOTENV_COMMIT="${DOTENV_COMMIT:-5e2ad8dbe830887a15dbde7a95a5a44666cc3de5}"
+DOTENV_REF="${DOTENV_REF:-v0.4.62}"
+DOTENV_COMMIT="${DOTENV_COMMIT:-b8992cffa12fb9411c4e98c4b01ec5a30fbc1242}"
 
 # Gentle AI ecosystem configurator installer (macOS/Linux). `gentle-ai install`
 # is the interactive per-agent/per-IDE selector that also wires each agent's MCP
@@ -2215,74 +2217,6 @@ mod_go() {
 }
 
 # --- dotenv (Linux only) ----------------------------------------------------
-reconcile_dotenv_settings() {
-    # Ownership-aware post-sync merge (parity with setup-ai.ps1 Mod-Dotenv):
-    # setup_env.sh rsyncs the repo settings.json over the live file; restore
-    # runtime registrations (packages) and target-only keys from the pre-sync
-    # snapshot so gentle-ai/pi registrations survive the sync. Malformed
-    # snapshot: keep synced settings. Malformed live file: fail the module.
-    local live="$1" snapshot="$2"
-    python3 - "${live}" "${snapshot}" <<'PYEOF'
-import json, sys, pathlib
-live_p, snap_p = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-try:
-    live = json.loads(live_p.read_text())
-except Exception as e:
-    print(f"reconcile: live settings unparseable: {e}", file=sys.stderr); sys.exit(1)
-try:
-    snap = json.loads(snap_p.read_text())
-except Exception:
-    print("reconcile: pre-sync snapshot unparseable; keeping synced settings", file=sys.stderr); sys.exit(0)
-merged = dict(live)
-for k, v in snap.items():
-    if k != "packages" and k not in merged:
-        merged[k] = v
-def ident(e):
-    s = e if isinstance(e, str) else (str(e.get("source", "")) if isinstance(e, dict) else "")
-    if s.startswith("npm:"):
-        rest = s[4:]
-        body = rest[1:] if rest.startswith("@") else rest
-        if "@" in body:
-            rest = rest[: len(rest) - len(body) + body.rindex("@")]
-        return "npm:" + rest
-    if s.startswith("git:") and "@" in s[4:]:
-        return s.rsplit("@", 1)[0]
-    return s
-def merge_entry(src, dst):
-    if isinstance(src, dict) and isinstance(dst, dict):
-        out = dict(src)
-        for k, v in dst.items():
-            if k not in out: out[k] = v
-        return out
-    if isinstance(dst, dict):
-        return dst
-    return src
-live_pkgs = live.get("packages") if isinstance(live.get("packages"), list) else []
-snap_pkgs = snap.get("packages") if isinstance(snap.get("packages"), list) else []
-if live_pkgs or snap_pkgs:
-    by_id = {}
-    order = []
-    for e in live_pkgs:
-        i = ident(e)
-        if i not in by_id: order.append(i)
-        by_id[i] = e
-    for e in snap_pkgs:
-        i = ident(e)
-        if i in by_id:
-            by_id[i] = merge_entry(by_id[i], e)
-        else:
-            by_id[i] = e; order.append(i)
-    merged["packages"] = [by_id[i] for i in order]
-if json.dumps(merged, sort_keys=True) == json.dumps(live, sort_keys=True):
-    sys.exit(0)
-tmp = live_p.with_name(live_p.name + ".setup-ai.tmp")
-tmp.write_text(json.dumps(merged, indent=2) + "\n")
-json.loads(tmp.read_text())
-tmp.replace(live_p)
-print("reconcile: merged pre-sync registrations preserved")
-PYEOF
-}
-
 mod_dotenv() {
     section "dotenv"
     if [[ "${OS_FAMILY}" != "linux" ]]; then
@@ -2485,22 +2419,10 @@ PYPATCH
         # setup-ai owns the shared skill stack through mod_skills. Do not let
         # dotenv run its separate manifest: it contains skills that setup-ai
         # does not own and fails closed when those canonical entries are absent.
-        local dotenv_settings_snapshot=""
-        if [[ -n "${PI_AGENT_DIR:-}" && -f "${PI_AGENT_DIR}/settings.json" ]]; then
-            dotenv_settings_snapshot="$(mktemp "${TMP_DIR}/dotenv-settings-snapshot.XXXXXX")"
-            cp -- "${PI_AGENT_DIR}/settings.json" "${dotenv_settings_snapshot}"
-        fi
+        # settings.json reconciliation is transactional inside pi-dotenv
+        # sync_pi (validate-then-merge, pinned >=v0.4.62): setup-ai does not
+        # run a second merge engine over its output.
         run_cmd "dotenv" env SETUP_AI_SKIP_SKILLS=1 bash "${DOTENV_DIR}/setup_env.sh"
-        if [[ -n "${dotenv_settings_snapshot}" ]]; then
-            if ! reconcile_dotenv_settings "${PI_AGENT_DIR}/settings.json" "${dotenv_settings_snapshot}"; then
-                log_event "ERROR" "dotenv" "settings_reconcile_failed" \
-                    "Post-sync settings reconciliation failed; snapshot kept at ${dotenv_settings_snapshot}" 1 "expected=${PI_AGENT_DIR}/settings.json"
-                return 1
-            fi
-            rm -f -- "${dotenv_settings_snapshot}"
-            log_event "INFO" "dotenv" "settings_reconciled" \
-                "Post-sync settings reconciliation preserves pre-sync registrations" 0 "settings=${PI_AGENT_DIR}/settings.json"
-        fi
     else
         log_event "ERROR" "dotenv" "setup_script_missing" \
             "dotenv/setup_env.sh missing or not executable" 1 \
@@ -2757,6 +2679,59 @@ link_dotenv_workflow_extensions() {
     fi
 }
 
+sync_pi_workflow_policy() {
+    # Policy-aware PEW registration readback (parity with setup-ai.ps1
+    # Sync-PiWorkflowRegistrationPolicy): migrate installer-owned entries
+    # pinned at the just-resolved version to the selected policy form;
+    # user pins at other versions are preserved untouched.
+    local resolved="$1" pinned="$2"
+    python3 - "${PI_AGENT_DIR}/settings.json" "${resolved}" "${pinned}" <<'PYEOF'
+import json, sys, pathlib
+settings = pathlib.Path(sys.argv[1]); resolved = sys.argv[2]; pinned = sys.argv[3] == "1"
+floating = "npm:pi-extensible-workflows"; pinned_spec = f"{floating}@{resolved}"
+desired = pinned_spec if pinned else floating
+def ident(s):
+    if s.startswith("npm:"):
+        rest = s[4:]; body = rest[1:] if rest.startswith("@") else rest
+        if "@" in body: rest = rest[:len(rest)-len(body)+body.rindex("@")]
+        return "npm:" + rest
+    if s.startswith("git:") and "@" in s[4:]: return s.rsplit("@",1)[0]
+    return s
+def source(e):
+    return e if isinstance(e, str) else (str(e.get("source", "")) if isinstance(e, dict) else "")
+try:
+    data = json.loads(settings.read_text())
+except Exception as e:
+    print(f"policy: settings unparseable: {e}", file=sys.stderr); sys.exit(1)
+pkgs = data.get("packages")
+if not isinstance(pkgs, list):
+    print("policy: no packages array", file=sys.stderr); sys.exit(0)
+pew = [source(e) for e in pkgs if ident(source(e)) == floating]
+has_floating = floating in pew; has_pinned = pinned_spec in pew
+satisfied = has_pinned if pinned else has_floating
+out = []; converted = False
+for e in pkgs:
+    s = source(e); is_pew = ident(s) == floating
+    if is_pew and s == pinned_spec and not pinned:
+        if not satisfied and not converted:
+            out.append(floating if isinstance(e, str) else {**e, "source": floating}); converted = True
+        continue
+    if is_pew and s == floating and pinned:
+        if not satisfied and not converted:
+            out.append(pinned_spec if isinstance(e, str) else {**e, "source": pinned_spec}); converted = True
+        continue
+    out.append(e)
+changed = converted or len(out) != len(pkgs)
+if changed:
+    data["packages"] = out
+    tmp = settings.with_name(settings.name + ".setup-ai.tmp")
+    tmp.write_text(json.dumps(data, indent=2) + "\n")
+    json.loads(tmp.read_text())
+    tmp.replace(settings)
+print(f"policy: spec={desired} resolved={resolved} entries={len(pew)} changed={1 if changed else 0} satisfied={1 if (satisfied or converted) else 0}")
+PYEOF
+}
+
 mod_pi_workflows() {
     section "pi-extensible-workflows"
     require_command pi
@@ -2786,7 +2761,7 @@ mod_pi_workflows() {
     # can move it; only an explicit PI_WORKFLOW_VERSION env pin persists the
     # exact spec. The resolved version still pins the plain npm roots below.
     local pi_workflow_spec="npm:pi-extensible-workflows"
-    [[ "${workflow_pinned}" == "1" ]] && pi_workflow_spec="npm:pi-extensible-workflows@${PI_WORKFLOW_VERSION}"
+    if [[ "${workflow_pinned}" == "1" ]]; then pi_workflow_spec="npm:pi-extensible-workflows@${PI_WORKFLOW_VERSION}"; fi
     if ! install_pi_package_owned "pi-workflows" "${pi_workflow_spec}"; then
         log_event "ERROR" "pi-workflows" "published_package_not_registered" \
             "pi did not install and register the published workflow package" 1 \
@@ -2794,6 +2769,12 @@ mod_pi_workflows() {
         return 1
     fi
 
+    if (( DRY_RUN != 1 )); then
+        if ! sync_pi_workflow_policy "${PI_WORKFLOW_VERSION}" "${workflow_pinned}"; then
+            log_event "ERROR" "pi-workflows" "policy_failed" "PEW registration policy sync failed" 1 "settings=${PI_AGENT_DIR}/settings.json"
+            return 1
+        fi
+    fi
     if (( DRY_RUN == 1 )); then
         dry_run_note "pi-workflows" "${PI_EXTENSIONS_DIR}"
     else
@@ -3577,17 +3558,20 @@ mod_gentle_ai() {
     # itself; a legacy standalone `gga` is NOT enough, so install whenever the
     # gentle-ai CLI is missing even if an old gga is on PATH.
     local gentle_ai_stale=0
+    # Minimum-compatible policy: installed CLI must be >= the pinned ref
+    # version (full semver). Ref tuple computed unconditionally.
+    local ref_major=0 ref_minor=0 ref_patch=0
+    if [[ "${GENTLE_AI_REF}" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then ref_major="${BASH_REMATCH[1]}"; ref_minor="${BASH_REMATCH[2]}"; ref_patch="${BASH_REMATCH[3]}"; fi
     if command -v gentle-ai >/dev/null 2>&1; then
         local gentle_ai_version=""
-        local ref_major=0 cli_major=0
-        [[ "${GENTLE_AI_REF}" =~ ^v([0-9]+)\. ]] && ref_major="${BASH_REMATCH[1]}"
+        local cli_major=0 cli_minor=0 cli_patch=0
         if capture_cmd gentle_ai_version "gentle-ai" --optional gentle-ai --version; then
             gentle_ai_version="${gentle_ai_version%%$'\n'*}"
-            [[ "${gentle_ai_version}" =~ ([0-9]+)\.[0-9]+\.[0-9]+ ]] && cli_major="${BASH_REMATCH[1]}"
+            if [[ "${gentle_ai_version}" =~ ([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then cli_major="${BASH_REMATCH[1]}"; cli_minor="${BASH_REMATCH[2]}"; cli_patch="${BASH_REMATCH[3]}"; fi
         fi
-        if (( ref_major > 0 && cli_major < ref_major )); then
+        if (( ref_major > 0 && (cli_major < ref_major || (cli_major == ref_major && (cli_minor < ref_minor || (cli_minor == ref_minor && cli_patch < ref_patch)))) )); then
             gentle_ai_stale=1
-            log_event "WARN" "gentle-ai" "cli_stale_major" "gentle-ai CLI '${gentle_ai_version:-unprobeable}' is below the pinned major v${ref_major}; refreshing via the pinned installer before the configurator runs" 0 "ref=${GENTLE_AI_REF}"
+            log_event "WARN" "gentle-ai" "cli_below_policy" "gentle-ai CLI '${gentle_ai_version:-unprobeable}' is below the pinned version ${GENTLE_AI_REF} or unprobeable; refreshing via the pinned installer before the configurator runs" 0 "ref=${GENTLE_AI_REF}"
         fi
     fi
     if [[ "${gentle_ai_stale}" == "1" ]] || ! command -v gentle-ai >/dev/null 2>&1; then
@@ -3627,13 +3611,13 @@ mod_gentle_ai() {
     run_cmd "gentle-ai" --verify gentle-ai --version
     # Fail closed if a stale binary still shadows the refresh: the resolved
     # CLI must meet the pinned ref major before the configurator runs.
-    local final_version="" final_major=0
+    local final_version="" final_major=0 final_minor=0 final_patch=0
     if capture_cmd final_version "gentle-ai" --optional gentle-ai --version; then
         final_version="${final_version%%$'\n'*}"
-        [[ "${final_version}" =~ ([0-9]+)\.[0-9]+\.[0-9]+ ]] && final_major="${BASH_REMATCH[1]}"
+        if [[ "${final_version}" =~ ([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then final_major="${BASH_REMATCH[1]}"; final_minor="${BASH_REMATCH[2]}"; final_patch="${BASH_REMATCH[3]}"; fi
     fi
-    if (( ${ref_major:-0} > 0 && final_major < ref_major )); then
-        log_event "ERROR" "gentle-ai" "cli_stale_after_refresh" "gentle-ai CLI '${final_version:-unprobeable}' is still below the pinned major v${ref_major} after refresh; refusing to run the configurator on a stale CLI" 1 "ref=${GENTLE_AI_REF};path=$(command -v gentle-ai)"
+    if (( ref_major > 0 && (final_major < ref_major || (final_major == ref_major && (final_minor < ref_minor || (final_minor == ref_minor && final_patch < ref_patch)))) )); then
+        log_event "ERROR" "gentle-ai" "cli_below_policy_after_refresh" "gentle-ai CLI '${final_version:-unprobeable}' is still below the pinned version ${GENTLE_AI_REF} after refresh; refusing to run the configurator on a stale CLI" 1 "ref=${GENTLE_AI_REF};path=$(command -v gentle-ai)"
         return 1
     fi
 
@@ -5026,6 +5010,58 @@ configure_shell_env() {
 # Quality gates (run only for modules that were selected)
 # ==============================================================================
 
+assert_engram_mcp_convergence() {
+    # LC-05: under Pi >=0.99.0 built-in MCP the retired pi-mcp-adapter must
+    # be absent; gentle-engram registered exactly once; existing mcp.json
+    # readable with servers preserved. Result meta goes to the variable
+    # named by $1 (never stdout: capture_cmd logs there and its step
+    # counters would be lost in a command-substitution subshell).
+    local out_var="$1"
+    local pi_version=""
+    capture_cmd pi_version "quality" --optional pi --version || pi_version=""
+    pi_version="${pi_version%%$'\n'*}"
+    local meta=""
+    meta="$(python3 - "${PI_AGENT_DIR}/settings.json" "${PI_AGENT_DIR}/mcp.json" "${pi_version}" <<'PYEOF'
+import json, sys, pathlib, re
+settings = pathlib.Path(sys.argv[1]); mcp_path = pathlib.Path(sys.argv[2]); pi_version = sys.argv[3]
+try:
+    data = json.loads(settings.read_text())
+except Exception as e:
+    print(f"gate: could not parse pi settings ({settings}): {e}", file=sys.stderr); sys.exit(1)
+def source(e):
+    return e if isinstance(e, str) else (str(e.get("source", "")) if isinstance(e, dict) else "")
+def ident(s):
+    if s.startswith("npm:"):
+        rest = s[4:]; body = rest[1:] if rest.startswith("@") else rest
+        if "@" in body: rest = rest[:len(rest)-len(body)+body.rindex("@")]
+        return "npm:" + rest
+    if s.startswith("git:") and "@" in s[4:]: return s.rsplit("@",1)[0]
+    return s
+pkgs = data.get("packages") if isinstance(data, dict) else None
+sources = [source(e) for e in pkgs] if isinstance(pkgs, list) else []
+sources = [s for s in sources if s]
+engram = sum(1 for s in sources if ident(s) == "npm:gentle-engram")
+if engram != 1:
+    print(f"gate: gentle-engram must be registered exactly once (found {engram}): {settings}", file=sys.stderr); sys.exit(1)
+m = re.search(r"(\d+)\.(\d+)\.(\d+)", pi_version)
+native = bool(m) and (int(m.group(1)) > 0 or int(m.group(2)) >= 99)
+adapter = sum(1 for s in sources if ident(s) == "npm:pi-mcp-adapter")
+if native and adapter > 0:
+    print(f"gate: retired pi-mcp-adapter still registered but pi {pi_version} ships built-in MCP: {settings}", file=sys.stderr); sys.exit(1)
+servers = ""
+if mcp_path.is_file():
+    try:
+        mcp = json.loads(mcp_path.read_text())
+    except Exception as e:
+        print(f"gate: pi mcp.json is malformed ({mcp_path}): {e}", file=sys.stderr); sys.exit(1)
+    srv = mcp.get("mcpServers") if isinstance(mcp, dict) else None
+    servers = ",".join(sorted(srv.keys())) if isinstance(srv, dict) else ""
+print(f"engram={engram};adapter={adapter};native={1 if native else 0};servers={servers}")
+PYEOF
+    )" || return 1
+    printf -v "${out_var}" '%s' "${meta}"
+}
+
 quality_gates() {
     if (( DRY_RUN == 1 )); then
         log_event "INFO" "quality" "dry_run_skipped" "Quality gates verify an installed state; a dry run installs nothing" 0
@@ -5107,6 +5143,14 @@ quality_gates() {
                     "gentle-pi not registered in pi settings" 1 "expected=${gentle_settings}"
                 exit 1
             fi
+            local convergence_meta=""
+            if ! assert_engram_mcp_convergence convergence_meta; then
+                log_event "ERROR" "quality" "engram_mcp_gate_failed" \
+                    "Engram/MCP convergence check failed" 1 "settings=${gentle_settings}"
+                exit 1
+            fi
+            log_event "INFO" "quality" "engram_mcp_convergence" \
+                "Engram/MCP convergence verified" 0 "${convergence_meta}"
             log_event "INFO" "quality" "gentle_ai_gate_passed" \
                 "gentle-ai verified (CLI present; gentle-pi registered in pi)" 0
         else

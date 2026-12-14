@@ -5,6 +5,22 @@ All notable changes to `@darkrei08/setup-ai` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.3.1] - 2026-12-14
+
+### Fixed
+
+- Installation lifecycle convergence (map #275), from the 2026-12-14 operator log (run 20261214T103038Z: 18 modules ok, quality gate failed):
+  - Retired `pi-mcp-adapter` is no longer installed or required by the quality gate (Pi >=0.99.0 ships built-in MCP; upstream gentle-ai retires it the same way). The gentle-ai module prunes pre-existing registrations, and the gate verifies adapter absence under native MCP, exactly-once `gentle-engram`, and preserved `mcp.json` servers (#276, #283).
+  - Windows/Linux `settings.json` sync is ownership-aware instead of full-file overwrite: runtime registrations and target-only keys survive, explicit live npm pins win, malformed JSON fails closed byte-identical. Linux reconciliation is delegated to pi-dotenv `sync_pi` (pin bumped to v0.4.62, transactional merge) (#277).
+  - A stale `gentle-ai` CLI (below the pinned ref version, full semver) is refreshed via the pinned installer before the configurator runs and re-probed fail-closed afterwards; the package-local gentle-pi binary is no longer mistaken for the CLI (#278).
+  - PEW registration floats on the stable channel by default (no persisted `@<version>` pin blocking `pi update`); policy-aware readback migrates installer-owned pinned entries and preserves user pins. Resolved versions still pin plain npm roots per transaction (#279).
+
+### Added
+
+- Persistent operator-owned log/report directory outside the evictable npx cache (`%LOCALAPPDATA%\setup-ai\logs` / XDG state, `SETUP_AI_LOG_DIR` override) (#282 first slice).
+- Lifecycle design (`docs/lifecycle-commands.md`) and PEW multi-root audit (`docs/pew-multi-root-audit.md`, #280/#282).
+- Release gate now executes the dotenv config-sync and PEW policy regression suites.
+
 ## [4.3.0] - 2026-12-13
 
 ### Added

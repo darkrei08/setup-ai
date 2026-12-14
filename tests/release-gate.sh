@@ -56,6 +56,12 @@ bash tests/pi-workflows-retry.sh
 step 'Pi package id scope (bash)'
 bash tests/pi-package-id.sh
 
+step 'Pi workflow registration policy (bash)'
+bash tests/pi-workflow-policy.sh
+
+step 'Engram/MCP convergence gate (bash)'
+bash tests/engram-mcp-gate.sh
+
 step 'Graphify command lookup (bash)'
 bash tests/graphify-lookup.sh
 
@@ -95,6 +101,11 @@ bash tests/sec07-token-restore.sh
 step 'Dotenv workflows link'
 bash tests/dotenv-workflows-link.sh
 
+step 'Lifecycle regressions (dotenv boundary, gentle-ai resolution)'
+bash tests/dotenv-platform-boundary.sh
+bash tests/gentle-ai-cli-resolution.sh
+bash tests/gentle-ai-cli-resolution-pwsh.sh
+
 step 'CLIProxyAPI configuration and Compose (bash)'
 bash tests/cliproxyapi-compose.sh
 
@@ -107,6 +118,9 @@ pwsh -NoProfile -File tests/powershell-pi-workflows-retry.ps1
 pwsh -NoProfile -File tests/powershell-pi-package-id.ps1
 pwsh -NoProfile -File tests/powershell-graphify-lookup.ps1
 pwsh -NoProfile -File tests/powershell-path-after-installer.ps1
+pwsh -NoProfile -File tests/powershell-dotenv-config-sync.ps1
+pwsh -NoProfile -File tests/powershell-pew-policy.ps1
+pwsh -NoProfile -File tests/powershell-engram-mcp-gate.ps1
 pwsh -NoProfile -File tests/cliproxyapi-compose.ps1
 
 step 'Package content'
