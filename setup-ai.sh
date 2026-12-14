@@ -45,7 +45,9 @@ for arg in "$@"; do
         --dry-run) DRY_RUN=1 ;;
     esac
 done
-LOG_DIR="${SCRIPT_DIR}/logs"
+# Persistent operator-owned log dir (survives npx cache eviction).
+# Override: SETUP_AI_LOG_DIR. Default: XDG state (or ~/.local/state).
+LOG_DIR="${SETUP_AI_LOG_DIR:-${XDG_STATE_HOME:-${HOME}/.local/state}/setup-ai/logs}"
 if (( DRY_RUN == 1 )); then
     LOG_DIR="${TMP_DIR}/logs"
     export npm_config_cache="${TMP_DIR}/npm-cache"
