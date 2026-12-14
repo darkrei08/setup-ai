@@ -2739,12 +2739,56 @@ function Test-PiStartup {
 # configurator is a CORE step: it always runs (interactively with a console, or
 # non-interactively over the detected agents in CI/pipes) and a failure fails
 # the module. For pi we additionally guarantee + verify the first-class
-# gentle-pi harness and pi-mcp-adapter. Idempotent: safe to re-run.
+# gentle-pi harness. Retired pi-mcp-adapter is pruned (Pi >=0.99.0 ships
+# built-in MCP; upstream gentle-ai retires it the same way). Idempotent.
 function Test-GentleAiProfilePath {
     # The configurator hands paths to Git bash, which reads a quote as syntax and a
     # space as a separator, then fails to find install.sh with exit 127.
     if (-not $env:USERPROFILE) { return $true }
     return -not ($env:USERPROFILE -match '[''"\s]')
+}
+
+function Remove-RetiredPiMcpAdapter {
+    # Upstream parity: gentle-ai retires pi-mcp-adapter because Pi >=0.99.0
+    # ships built-in MCP support and an installed adapter shadows it. Prune
+    # string and object package forms from settings.json; malformed JSON is
+    # reported and left unchanged. Unrelated keys and MCP servers preserved.
+    $settings = Join-Path $PiAgentDir "settings.json"
+    if (-not (Test-Path -LiteralPath $settings -PathType Leaf)) { return }
+    try {
+        $parsed = ConvertFrom-Json -InputObject ([System.IO.File]::ReadAllText($settings))
+    } catch {
+        Write-Log WARN "gentle-ai" "pi_mcp_adapter_prune_skipped" "Could not parse $settings while pruning the retired pi-mcp-adapter; left unchanged" 0 "settings=$settings"
+        return
+    }
+    if ($null -eq $parsed -or $null -eq $parsed.PSObject.Properties['packages'] -or $null -eq $parsed.packages) { return }
+    $packages = @($parsed.packages)
+    $kept = @($packages | Where-Object {
+        if ($null -eq $_) { return $false }
+        $source = if ($_ -is [string]) { [string]$_ } elseif ($null -ne $_.PSObject.Properties['source']) { [string]$_.source } else { '' }
+        $source -cnotmatch '^npm:pi-mcp-adapter(@.*)?$'
+    })
+    if ($kept.Count -eq $packages.Count) { return }
+    $parsed.packages = $kept
+    $updated = $parsed | ConvertTo-Json -Depth 100
+    $tmp = "$settings.setup-ai.tmp"
+    $backup = "$settings.setup-ai.bak"
+    try {
+        [System.IO.File]::WriteAllText($tmp, $updated)
+        $null = [System.IO.File]::ReadAllText($tmp) | ConvertFrom-Json
+        [System.IO.File]::Replace($tmp, $settings, $backup)
+    } catch {
+        Write-Log WARN "gentle-ai" "pi_mcp_adapter_prune_failed" "Could not prune the retired pi-mcp-adapter from ${settings}: $($_.Exception.Message)" 0 "settings=$settings;package=npm:pi-mcp-adapter"
+        return
+    } finally {
+        foreach ($stale in @($tmp, $backup)) {
+            if (Test-Path -LiteralPath $stale) {
+                try { Remove-Item -LiteralPath $stale -Force -ErrorAction Stop }
+                catch { Write-Log WARN "gentle-ai" "quiet_tools_temp_left" "Could not remove a temporary file next to settings.json" 0 "path=$stale" }
+            }
+        }
+    }
+    Write-Log INFO "gentle-ai" "pi_mcp_adapter_pruned" "Removed the retired pi-mcp-adapter from pi settings (Pi >=0.99.0 ships built-in MCP)" 0 "settings=$settings;package=npm:pi-mcp-adapter;removed=$(($packages.Count - $kept.Count))"
 }
 
 function Mod-GentleAi {
@@ -2930,7 +2974,8 @@ function Mod-GentleAi {
     Write-Log INFO "gentle-ai" "configurator_done" "gentle-ai install completed"
 
     # Guarantee pi reads gentle-ai in its MCP list (/mcp): install the first-class
-    # gentle-pi harness + pi-mcp-adapter, then verify the exact target file.
+    # gentle-pi harness, prune the retired pi-mcp-adapter (built-in MCP since
+    # Pi 0.99.0), then verify the exact target file.
     if (Test-Cmd pi) {
         Install-PiPackageOwned -Phase "gentle-ai" -Spec "npm:gentle-pi"
         # Ensure the project marker exists even for -Only gentle-ai before the
@@ -2940,15 +2985,14 @@ function Mod-GentleAi {
         # managed Pi root, so its package-local RDD review binary exists even if a
         # later module fails before the final convergence pass runs.
         Approve-NpmInstallScripts -Dir $PiNpmDir -Phase "gentle-ai"
-        Install-PiPackageOwned -Phase "gentle-ai" -Spec "npm:pi-mcp-adapter"
+        Remove-RetiredPiMcpAdapter
         $piSettings = Join-Path $PiAgentDir "settings.json"
         try {
             Assert-PiPackageRegistered -Phase "gentle-ai" -Spec "npm:gentle-pi"
-            Assert-PiPackageRegistered -Phase "gentle-ai" -Spec "npm:pi-mcp-adapter"
-            Write-Log INFO "gentle-ai" "pi_enabled" "gentle-pi + pi-mcp-adapter registered in pi (verify: /mcp, /gentle-ai:status)"
+            Write-Log INFO "gentle-ai" "pi_enabled" "gentle-pi registered in pi (verify: /mcp, /gentle-ai:status)"
         } catch {
-            Write-Log ERROR "gentle-ai" "pi_enable_failed" "gentle-pi and/or pi-mcp-adapter not present in pi settings after install ($piSettings)" 1
-            throw "gentle-pi and/or pi-mcp-adapter not present in pi settings after install"
+            Write-Log ERROR "gentle-ai" "pi_enable_failed" "gentle-pi not present in pi settings after install ($piSettings)" 1
+            throw "gentle-pi not present in pi settings after install"
         }
     }
 
@@ -4022,11 +4066,10 @@ function Invoke-QualityGates {
             $piSettings = Join-Path $PiAgentDir "settings.json"
             try {
                 Assert-PiPackageRegistered -Phase "quality" -Spec "npm:gentle-pi"
-                Assert-PiPackageRegistered -Phase "quality" -Spec "npm:pi-mcp-adapter"
             } catch {
-                throw "gentle-pi and/or pi-mcp-adapter not registered in pi settings ($piSettings)"
+                throw "gentle-pi not registered in pi settings ($piSettings)"
             }
-            Write-Log INFO "quality" "gentle_ai_gate_passed" "gentle-ai verified (CLI present; gentle-pi + pi-mcp-adapter registered in pi)"
+            Write-Log INFO "quality" "gentle_ai_gate_passed" "gentle-ai verified (CLI present; gentle-pi registered in pi)"
         } else {
             # No pi on PATH: pi MCP wiring is genuinely not applicable, so do not
             # claim it was registered.

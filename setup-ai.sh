@@ -3435,7 +3435,42 @@ resolve_gentle_ai_cli() {
 # configurator is a CORE step: it always runs (interactively with a TTY, or
 # non-interactively over the detected agents in CI/pipes) and a failure fails
 # the module. For pi we additionally guarantee + verify the first-class
-# gentle-pi harness and pi-mcp-adapter. Idempotent: safe to re-run.
+# gentle-pi harness. Retired pi-mcp-adapter is pruned (Pi >=0.99.0 ships
+# built-in MCP; upstream gentle-ai retires it the same way). Idempotent.
+prune_retired_pi_mcp_adapter() {
+    # Upstream parity: Pi >=0.99.0 ships built-in MCP, so an installed
+    # pi-mcp-adapter only shadows it. Remove string/object package entries
+    # from settings.json; malformed JSON fails closed (caller warns). Prints
+    # the removed count; 0 when nothing changed.
+    local settings="${PI_AGENT_DIR}/settings.json"
+    [[ -f "${settings}" ]] || { printf '0\n'; return 0; }
+    python3 - "${settings}" <<'PYEOF'
+import json, sys, pathlib
+p = pathlib.Path(sys.argv[1])
+try:
+    data = json.loads(p.read_text())
+except Exception:
+    sys.exit(1)
+pkgs = data.get("packages")
+if not isinstance(pkgs, list):
+    print(0); sys.exit(0)
+def ident(e):
+    if isinstance(e, str): return e
+    if isinstance(e, dict): return str(e.get("source", ""))
+    return ""
+kept = [e for e in pkgs if not (ident(e) == "npm:pi-mcp-adapter" or ident(e).startswith("npm:pi-mcp-adapter@"))]
+removed = len(pkgs) - len(kept)
+if removed == 0:
+    print(0); sys.exit(0)
+data["packages"] = kept
+tmp = p.with_name(p.name + ".setup-ai.tmp")
+tmp.write_text(json.dumps(data, indent=2) + "\n")
+json.loads(tmp.read_text())  # validate before replace
+tmp.replace(p)
+print(removed)
+PYEOF
+}
+
 mod_gentle_ai() {
     section "gentle-ai"
 
@@ -3646,8 +3681,8 @@ mod_gentle_ai() {
     log_event "INFO" "gentle-ai" "configurator_done" "gentle-ai install completed" 0
 
     # Guarantee pi reads gentle-ai in its MCP list (/mcp): install the first-class
-    # gentle-pi harness and the pi-mcp-adapter bridge, then verify the exact
-    # target (pi's own settings file), not a walked resolution.
+    # gentle-pi harness, prune the retired pi-mcp-adapter (built-in MCP since
+    # Pi 0.99.0), then verify the exact target (pi's own settings file).
     if command -v pi >/dev/null 2>&1; then
         install_pi_package_owned "gentle-ai" npm:gentle-pi
         # Ensure the project marker exists even for --only gentle-ai before the
@@ -3657,15 +3692,27 @@ mod_gentle_ai() {
         # managed Pi root, so its package-local RDD review binary exists even if a
         # later module fails before the final convergence pass runs.
         approve_npm_install_scripts "${PI_NPM_DIR}" "gentle-ai"
-        install_pi_package_owned "gentle-ai" npm:pi-mcp-adapter
+        if (( DRY_RUN == 1 )); then
+            dry_run_note "gentle-ai" "prune retired pi-mcp-adapter from ${PI_AGENT_DIR}/settings.json"
+        else
+        local adapter_removed=""
+        if adapter_removed="$(prune_retired_pi_mcp_adapter)"; then
+            if [[ -n "${adapter_removed}" && "${adapter_removed}" != "0" ]]; then
+                log_event "INFO" "gentle-ai" "pi_mcp_adapter_pruned" \
+                    "Removed the retired pi-mcp-adapter from pi settings (Pi >=0.99.0 ships built-in MCP)" 0 "settings=${PI_AGENT_DIR}/settings.json;removed=${adapter_removed}"
+            fi
+        else
+            log_event "WARN" "gentle-ai" "pi_mcp_adapter_prune_skipped" \
+                "Could not prune the retired pi-mcp-adapter from pi settings; left unchanged" 0 "settings=${PI_AGENT_DIR}/settings.json"
+        fi
+        fi
         local pi_settings="${PI_AGENT_DIR}/settings.json"
-        if assert_pi_package_registered "gentle-ai" "npm:gentle-pi" \
-            && assert_pi_package_registered "gentle-ai" "npm:pi-mcp-adapter"; then
+        if assert_pi_package_registered "gentle-ai" "npm:gentle-pi"; then
             log_event "INFO" "gentle-ai" "pi_enabled" \
-                "gentle-pi + pi-mcp-adapter registered in pi (verify: /mcp, /gentle-ai:status)" 0
+                "gentle-pi registered in pi (verify: /mcp, /gentle-ai:status)" 0
         else
             log_event "ERROR" "gentle-ai" "pi_enable_failed" \
-                "gentle-pi and/or pi-mcp-adapter not present in pi settings after install" 1 "expected=${pi_settings}"
+                "gentle-pi not present in pi settings after install" 1 "expected=${pi_settings}"
             return 1
         fi
     fi
@@ -4937,14 +4984,13 @@ quality_gates() {
         fi
         if command -v pi >/dev/null 2>&1; then
             local gentle_settings="${PI_AGENT_DIR}/settings.json"
-            if ! assert_pi_package_registered "quality" "npm:gentle-pi" \
-                || ! assert_pi_package_registered "quality" "npm:pi-mcp-adapter"; then
+            if ! assert_pi_package_registered "quality" "npm:gentle-pi"; then
                 log_event "ERROR" "quality" "gentle_pi_missing" \
-                    "gentle-pi and/or pi-mcp-adapter not registered in pi settings" 1 "expected=${gentle_settings}"
+                    "gentle-pi not registered in pi settings" 1 "expected=${gentle_settings}"
                 exit 1
             fi
             log_event "INFO" "quality" "gentle_ai_gate_passed" \
-                "gentle-ai verified (CLI present; gentle-pi + pi-mcp-adapter registered in pi)" 0
+                "gentle-ai verified (CLI present; gentle-pi registered in pi)" 0
         else
             # No pi on PATH: pi MCP wiring is genuinely not applicable, so do not
             # claim it was registered.
