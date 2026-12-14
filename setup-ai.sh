@@ -5026,6 +5026,58 @@ configure_shell_env() {
 # Quality gates (run only for modules that were selected)
 # ==============================================================================
 
+assert_engram_mcp_convergence() {
+    # LC-05: under Pi >=0.99.0 built-in MCP the retired pi-mcp-adapter must
+    # be absent; gentle-engram registered exactly once; existing mcp.json
+    # readable with servers preserved. Result meta goes to the variable
+    # named by $1 (never stdout: capture_cmd logs there and its step
+    # counters would be lost in a command-substitution subshell).
+    local out_var="$1"
+    local pi_version=""
+    capture_cmd pi_version "quality" --optional pi --version || pi_version=""
+    pi_version="${pi_version%%$'\n'*}"
+    local meta=""
+    meta="$(python3 - "${PI_AGENT_DIR}/settings.json" "${PI_AGENT_DIR}/mcp.json" "${pi_version}" <<'PYEOF'
+import json, sys, pathlib, re
+settings = pathlib.Path(sys.argv[1]); mcp_path = pathlib.Path(sys.argv[2]); pi_version = sys.argv[3]
+try:
+    data = json.loads(settings.read_text())
+except Exception as e:
+    print(f"gate: could not parse pi settings ({settings}): {e}", file=sys.stderr); sys.exit(1)
+def source(e):
+    return e if isinstance(e, str) else (str(e.get("source", "")) if isinstance(e, dict) else "")
+def ident(s):
+    if s.startswith("npm:"):
+        rest = s[4:]; body = rest[1:] if rest.startswith("@") else rest
+        if "@" in body: rest = rest[:len(rest)-len(body)+body.rindex("@")]
+        return "npm:" + rest
+    if s.startswith("git:") and "@" in s[4:]: return s.rsplit("@",1)[0]
+    return s
+pkgs = data.get("packages") if isinstance(data, dict) else None
+sources = [source(e) for e in pkgs] if isinstance(pkgs, list) else []
+sources = [s for s in sources if s]
+engram = sum(1 for s in sources if ident(s) == "npm:gentle-engram")
+if engram != 1:
+    print(f"gate: gentle-engram must be registered exactly once (found {engram}): {settings}", file=sys.stderr); sys.exit(1)
+m = re.search(r"(\d+)\.(\d+)\.(\d+)", pi_version)
+native = bool(m) and (int(m.group(1)) > 0 or int(m.group(2)) >= 99)
+adapter = sum(1 for s in sources if ident(s) == "npm:pi-mcp-adapter")
+if native and adapter > 0:
+    print(f"gate: retired pi-mcp-adapter still registered but pi {pi_version} ships built-in MCP: {settings}", file=sys.stderr); sys.exit(1)
+servers = ""
+if mcp_path.is_file():
+    try:
+        mcp = json.loads(mcp_path.read_text())
+    except Exception as e:
+        print(f"gate: pi mcp.json is malformed ({mcp_path}): {e}", file=sys.stderr); sys.exit(1)
+    srv = mcp.get("mcpServers") if isinstance(mcp, dict) else None
+    servers = ",".join(sorted(srv.keys())) if isinstance(srv, dict) else ""
+print(f"engram={engram};adapter={adapter};native={1 if native else 0};servers={servers}")
+PYEOF
+    )" || return 1
+    printf -v "${out_var}" '%s' "${meta}"
+}
+
 quality_gates() {
     if (( DRY_RUN == 1 )); then
         log_event "INFO" "quality" "dry_run_skipped" "Quality gates verify an installed state; a dry run installs nothing" 0
@@ -5107,6 +5159,14 @@ quality_gates() {
                     "gentle-pi not registered in pi settings" 1 "expected=${gentle_settings}"
                 exit 1
             fi
+            local convergence_meta=""
+            if ! assert_engram_mcp_convergence convergence_meta; then
+                log_event "ERROR" "quality" "engram_mcp_gate_failed" \
+                    "Engram/MCP convergence check failed" 1 "settings=${gentle_settings}"
+                exit 1
+            fi
+            log_event "INFO" "quality" "engram_mcp_convergence" \
+                "Engram/MCP convergence verified" 0 "${convergence_meta}"
             log_event "INFO" "quality" "gentle_ai_gate_passed" \
                 "gentle-ai verified (CLI present; gentle-pi registered in pi)" 0
         else

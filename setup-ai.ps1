@@ -4149,6 +4149,59 @@ function Resolve-Selection {
     return $ModuleOrder | Where-Object { $requested -contains $_ }
 }
 
+function Assert-EngramMcpConvergence {
+    # LC-05: under Pi >=0.99.0 built-in MCP the retired pi-mcp-adapter must
+    # be absent (it shadows native MCP); gentle-engram (native memory) must
+    # be registered exactly once; an existing mcp.json must stay readable
+    # with its servers preserved. Server names only — never secrets.
+    $settings = Join-Path $PiAgentDir "settings.json"
+    try {
+        $parsed = ConvertFrom-Json -InputObject ([System.IO.File]::ReadAllText($settings))
+    } catch {
+        throw "gate: could not parse pi settings for Engram/MCP convergence ($settings): $($_.Exception.Message)"
+    }
+    $packages = if ($null -ne $parsed -and $null -ne $parsed.PSObject.Properties['packages']) { @($parsed.packages) } else { @() }
+    $sources = @($packages | ForEach-Object {
+        if ($null -eq $_) { '' } elseif ($_ -is [string]) { [string]$_ } elseif ($null -ne $_.PSObject.Properties['source']) { [string]$_.source } else { '' }
+    } | Where-Object { $_ })
+    $engramCount = @($sources | Where-Object { (Get-PiPackageIdentity -Spec $_ -BaseDir $PiAgentDir) -ceq 'npm:gentle-engram' }).Count
+    if ($engramCount -ne 1) {
+        throw "gate: gentle-engram must be registered exactly once in pi settings (found $engramCount): $settings"
+    }
+    Write-Log INFO "quality" "engram_unique" "gentle-engram registered exactly once in pi settings" 0 "count=1"
+    $piVersion = ''
+    try {
+        $versionLines = @(& pi --version 2>&1)
+        if ($versionLines.Count -gt 0) { $piVersion = [string]$versionLines[0] }
+    } catch { $piVersion = '' }
+    $nativeMcp = $false
+    if ($piVersion -match '(\d+)\.(\d+)\.(\d+)') {
+        $nativeMcp = ([int]$Matches[1] -gt 0) -or ([int]$Matches[2] -ge 99)
+    }
+    $adapterCount = @($sources | Where-Object { (Get-PiPackageIdentity -Spec $_ -BaseDir $PiAgentDir) -ceq 'npm:pi-mcp-adapter' }).Count
+    if ($nativeMcp) {
+        if ($adapterCount -gt 0) {
+            throw "gate: retired pi-mcp-adapter is still registered but pi $piVersion ships built-in MCP (the adapter shadows it); remove it from $settings"
+        }
+        Write-Log INFO "quality" "native_mcp_verified" "pi-mcp-adapter absent under built-in MCP" 0 "pi_version=$piVersion;adapter_count=0"
+    } else {
+        Write-Log WARN "quality" "native_mcp_unverified" "Pi version '$piVersion' not proven >=0.99.0; retired-adapter absence not enforced (legacy compatibility)" 0 "adapter_count=$adapterCount"
+    }
+    $mcpPath = Join-Path $PiAgentDir "mcp.json"
+    if (Test-Path -LiteralPath $mcpPath -PathType Leaf) {
+        try {
+            $mcp = ConvertFrom-Json -InputObject ([System.IO.File]::ReadAllText($mcpPath))
+        } catch {
+            throw "gate: pi mcp.json is malformed ($mcpPath): $($_.Exception.Message)"
+        }
+        $serverNames = @()
+        if ($null -ne $mcp -and $null -ne $mcp.PSObject.Properties['mcpServers'] -and $null -ne $mcp.mcpServers) {
+            $serverNames = @($mcp.mcpServers.PSObject.Properties.Name)
+        }
+        Write-Log INFO "quality" "mcp_config_preserved" "pi mcp.json readable; servers preserved" 0 "servers=$($serverNames -join ',')"
+    }
+}
+
 function Invoke-QualityGates {
     param([string[]]$Selected)
     $script:CurrentModule = 'quality'
@@ -4213,6 +4266,7 @@ function Invoke-QualityGates {
             } catch {
                 throw "gentle-pi not registered in pi settings ($piSettings)"
             }
+            Assert-EngramMcpConvergence
             Write-Log INFO "quality" "gentle_ai_gate_passed" "gentle-ai verified (CLI present; gentle-pi registered in pi)"
         } else {
             # No pi on PATH: pi MCP wiring is genuinely not applicable, so do not
