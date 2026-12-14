@@ -101,6 +101,11 @@ bash tests/sec07-token-restore.sh
 step 'Dotenv workflows link'
 bash tests/dotenv-workflows-link.sh
 
+step 'Lifecycle regressions (dotenv boundary, gentle-ai resolution)'
+bash tests/dotenv-platform-boundary.sh
+bash tests/gentle-ai-cli-resolution.sh
+bash tests/gentle-ai-cli-resolution-pwsh.sh
+
 step 'CLIProxyAPI configuration and Compose (bash)'
 bash tests/cliproxyapi-compose.sh
 
