@@ -36,8 +36,14 @@ jobs:
     # Native Windows and macOS evidence for the base packages and the
     # PowerShell/Bash entrypoints. GitHub-hosted runners are free here
     # because the repository is public.
+    # A macos-latest job can be cancelled before its first step runs, with no log
+    # at all; that is a runner-allocation failure, not a test result, but it is
+    # still not evidence. Serializing the two jobs removes the allocation
+    # contention behind it. A job that is cancelled anyway fails the run, and
+    # publish.yml requires this job to conclude success before publishing.
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         os:
           - windows-latest
