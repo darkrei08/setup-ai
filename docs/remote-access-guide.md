@@ -136,17 +136,17 @@ firewall, or sshd state is changed by build/doctor/test; `provision
 | `go vet ./...`, `go test ./...`, `-race` (doctor/cli) | PASS |
 | Cross-build linux/windows/darwin amd64 | PASS |
 | `remote doctor vm136` (live) | VERIFIED (pwsh 7.6.10, 3/3 keys match) |
-| `remote doctor --all` office nodes | HOST_KEY_MATCH → NOT_RUN (auth never attempted) |
+| `remote doctor office` (live, user `admin`) | VERIFIED (3/3 pins match; `test` + `exec whoami` exit 0) |
 | `remote exec vm136 -- pwsh -NoProfile -Command ...` | exit 0, `7.6.10` |
 | `remote trust inspect office-ced-desktop` | MATCH (3 offered = 3 pinned) |
 | TUI pty capture (dashboard/hosts/doctor VERIFIED) | PASS |
-| Office AUTH root cause | NOT RUN remotely by design; local checks H1–H3 specified above |
+| Office AUTH root cause | RESOLVED: username `admin`, operator-installed key already in the correct file; local H1–H3 checks not needed |
 | `provision --apply` | NOT RUN (disabled in v1) |
 | Released `remote-v0.1.0` (annotated tag on `main`, PR #268 promotion) | PUBLISHED; consumer-verified: manifest SHA-256 match, `gh attestation verify` PASS, version stamp `0.1.0+<full sha>`, config-check smoke (workflow run 49107262158) |
 | Native `go test ./...` on Windows/macOS/Linux CI runners | PASS (portable Go fakes, REL-02; e.g. run 49106324354) |
 | setup-ai installer `remote` module (sh/ps1/mjs parity) | MERGED to `dev` (PR #269); sh path exercised end-to-end vs the real release; ps1 download path parse/dry-run verified, full Windows run pending a Windows host |
 | Final REL-08 review (released binary) | PASS for version/config/exit-codes/authz boundaries/`provision --apply` refusal; live VM136 doctor NOT re-run (no enrollment inventory on the review host; dev-phase VERIFIED runs stand as recorded) |
-| Live LXC-on-Proxmox run | NOT RUN (no `pct` path from the certifying host) |
+| Live LXC-on-Proxmox run | PASS: `setup-ai-remote` v0.1.0 (sha256 verified) runs in LXC 130 Debian 13; `doctor vm136` VERIFIED from inside the LXC |
 
 
 ## JSON contract for Pi / Herdr workflows (REM-09)

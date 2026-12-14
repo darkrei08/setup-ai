@@ -89,6 +89,23 @@ func TestLoadRejectsAuthWithoutPins(t *testing.T) {
 	}
 }
 
+func TestComparePinsPadding(t *testing.T) {
+	padded := &Host{HostKeys: []HostKeyPin{{Type: "ssh-ed25519", SHA256: goodFP}}}
+	code, _ := ComparePins(padded, []string{"ssh-ed25519 SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"})
+	if code != "HOST_KEY_MATCH" {
+		t.Fatalf("padded pin vs unpadded offered = %s, want HOST_KEY_MATCH", code)
+	}
+	plain := &Host{HostKeys: []HostKeyPin{{Type: "ssh-ed25519", SHA256: strings.TrimRight(goodFP, "=")}}}
+	code, _ = ComparePins(plain, []string{"ssh-ed25519 " + goodFP})
+	if code != "HOST_KEY_MATCH" {
+		t.Fatalf("unpadded pin vs padded offered = %s, want HOST_KEY_MATCH", code)
+	}
+	code, _ = ComparePins(padded, []string{"ssh-ed25519 SHA256:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB="})
+	if code != "HOST_KEY_CHANGED" {
+		t.Fatalf("different fingerprint = %s, want HOST_KEY_CHANGED", code)
+	}
+}
+
 func TestLoadRejectsRevokedAuthorized(t *testing.T) {
 	for _, st := range []string{"revoked", "retired"} {
 		writeInv(t, `{"hosts":[{"alias":"x1","hostname":"127.0.0.1","user":"setupai","os":"windows","shell":"bash","trust_zone":"lab","state":"`+st+`","allow_auth":true,"identity_file":"/tmp/k","host_keys":[{"type":"ssh-ed25519","sha256":"`+goodFP+`"}]}]}`)

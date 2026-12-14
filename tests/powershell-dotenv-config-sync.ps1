@@ -5,7 +5,7 @@ $parseErrors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseInput((Get-Content -Raw -LiteralPath $setup), [ref]$tokens, [ref]$parseErrors)
 if ($parseErrors.Count -ne 0) { throw "setup-ai.ps1 has parse errors: $($parseErrors -join '; ')" }
 
-$functionNames = @('Mod-Dotenv')
+$functionNames = @('Mod-Dotenv', 'Merge-DotenvSettings', 'Merge-DotenvSettingsEntry', 'Get-DotenvSettingsEntrySource', 'Get-PiPackageIdentity')
 $functions = @($ast.FindAll({ param($node)
     $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -in $functionNames
 }, $true))
@@ -54,7 +54,8 @@ function git {
     New-Item -ItemType Directory -Force -Path (Join-Path $target '.git') | Out-Null
     New-Item -ItemType Directory -Force -Path (Join-Path $agentRoot 'pi-tool-display') | Out-Null
     New-Item -ItemType Directory -Force -Path (Join-Path $agentRoot 'other-ext') | Out-Null
-    Set-Content -LiteralPath (Join-Path (Join-Path $target 'pi') 'agent/settings.json') -Value '{"repo":true}' -NoNewline
+    $fakeSettings = if ($script:FakeSettingsJson) { $script:FakeSettingsJson } else { '{"repo":true}' }
+    Set-Content -LiteralPath (Join-Path (Join-Path $target 'pi') 'agent/settings.json') -Value $fakeSettings -NoNewline
     Set-Content -LiteralPath (Join-Path (Join-Path $target 'pi') 'agent/pi-packages.txt') -Value 'npm:some-package@1.0.0' -NoNewline
     Set-Content -LiteralPath (Join-Path (Join-Path $agentRoot 'pi-tool-display') 'config.json') -Value '{"edit":false}' -NoNewline
     Set-Content -LiteralPath (Join-Path (Join-Path $agentRoot 'other-ext') 'config.json') -Value '{"other":true}' -NoNewline
@@ -197,4 +198,49 @@ Assert-True $threw 'dangling linked target must fail the module'
 Assert-True (@($script:LogEvents | Where-Object { $_.Event -eq 'target_is_link' }).Count -ge 1) 'dangling linked target must log target_is_link'
 Assert-True (-not (Test-Path -LiteralPath $missingExternal -PathType Leaf)) 'must not write through a dangling link'
 
+# Log replay (#277): runtime registrations survive dotenv settings merge.
+# Target already has gentle-pi + a pinned-object PEW entry + a user package +
+# a custom key; repo source has gentle-pi, floating PEW object, dotenv-pkg.
+$mergeFixture = New-Fixture
+Set-FixtureVariables $mergeFixture
+$script:FakeGitMode = 'clone'
+$script:FakeSettingsJson = '{"repo":true,"packages":["npm:gentle-pi",{"source":"npm:pi-extensible-workflows","extensions":["!dist/subagents/index.js"]},"npm:dotenv-pkg"]}'
+$mergeTarget = Join-Path $mergeFixture.PiAgentDir 'settings.json'
+Set-Content -LiteralPath $mergeTarget -Value '{"myKey":1,"packages":["npm:gentle-pi",{"source":"npm:pi-extensible-workflows@6.4.0","extensions":["!dist/subagents/index.js"]},"npm:user-extra-pkg"]}' -NoNewline
+Mod-Dotenv
+$merged = Get-Content -Raw -LiteralPath $mergeTarget | ConvertFrom-Json
+Assert-True ($merged.myKey -eq 1) 'merge must preserve target-only top-level keys'
+$mergedSources = @($merged.packages | ForEach-Object { if ($_ -is [string]) { $_ } else { $_.source } })
+Assert-True ($mergedSources -contains 'npm:gentle-pi') 'merge must keep gentle-pi'
+Assert-True ($mergedSources -contains 'npm:user-extra-pkg') 'merge must preserve runtime-registered user package'
+Assert-True ($mergedSources -contains 'npm:dotenv-pkg') 'merge must add repo packages'
+Assert-True ($mergedSources -contains 'npm:pi-extensible-workflows') 'merge must keep floating PEW source identity'
+$pewEntry = @($merged.packages | Where-Object { $_ -isnot [string] -and $_.source -eq 'npm:pi-extensible-workflows' })[0]
+Assert-True ($null -ne $pewEntry -and @($pewEntry.extensions).Count -ge 1) 'merge must preserve PEW object selectors'
+Assert-True (@($script:LogEvents | Where-Object { $_.Event -eq 'merged' -and $_.Meta -like 'path=settings.json*' }).Count -eq 1) 'merge must log merged event for settings.json'
+Assert-True (@(Get-ChildItem -LiteralPath $mergeFixture.PiAgentDir -Filter 'settings.json.bak.testrun1').Count -eq 1) 'merge must keep the run backup'
+# Second run: merged state is a no-op (no rewrite, no new backup).
+Set-FixtureVariables $mergeFixture
+$script:FakeSettingsJson = $null
+$script:FakeGitMode = 'clone'
+$mergedHashBefore = Get-RelHash $mergeTarget
+Mod-Dotenv
+Assert-True ((Get-RelHash $mergeTarget) -eq $mergedHashBefore) 'second merge run must be a no-op'
+Assert-True (@(Get-ChildItem -LiteralPath $mergeFixture.PiAgentDir -Filter 'settings.json.bak.*').Count -eq 1) 'second merge run must not add backups'
+$script:FakeSettingsJson = $null
+
+# Malformed live settings: fail closed, live file byte-identical.
+$badFixture = New-Fixture
+Set-FixtureVariables $badFixture
+$script:FakeGitMode = 'clone'
+$badTarget = Join-Path $badFixture.PiAgentDir 'settings.json'
+Set-Content -LiteralPath $badTarget -Value '{broken' -NoNewline
+$badBefore = Get-RelHash $badTarget
+$threw = $false
+try { Mod-Dotenv } catch { $threw = $true }
+Assert-True $threw 'malformed live settings.json must fail the module'
+Assert-True (@($script:LogEvents | Where-Object { $_.Event -eq 'settings_merge_failed' }).Count -ge 1) 'malformed merge must log settings_merge_failed'
+Assert-True ((Get-RelHash $badTarget) -eq $badBefore) 'malformed live settings.json must stay byte-identical'
+
 Write-Host 'ok: Mod-Dotenv clones/reuses pi-dotenv, syncs config with backup, idempotent already_in_sync, ha.json untouched (#235)'
+Write-Host 'ok: settings.json merge preserves runtime registrations, no-op on second run, malformed target fails closed (#277)'

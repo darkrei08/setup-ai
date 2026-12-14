@@ -2,7 +2,7 @@
 <#
 ==============================================================================
  AI Dev Suite - Engineering Excellence Edition (Windows)
- Version: 4.3.0
+ Version: 4.3.1
 
  Windows-native installer, sibling of setup-ai.sh. Uses each tool's official
  Windows method: winget for language runtimes, vendor installers where documented,
@@ -62,11 +62,13 @@ try {
     Write-Warning "Could not set UTF-8 console encoding: $($_.Exception.Message)"
 }
 
-$ScriptVersion = "4.3.0"
+$ScriptVersion = "4.3.1"
 $ScriptPath = $PSCommandPath
 $ScriptDir = Split-Path -Parent $ScriptPath
 $DryRunRoot = $null
-$LogDir = Join-Path $ScriptDir "logs"
+# Persistent operator-owned log dir (survives npx cache eviction).
+# Override: SETUP_AI_LOG_DIR. Default: %LOCALAPPDATA%\setup-ai\logs.
+$LogDir = if ($env:SETUP_AI_LOG_DIR) { $env:SETUP_AI_LOG_DIR } elseif ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "setup-ai\logs" } else { Join-Path $ScriptDir "logs" }
 if ($DryRun -and -not $Uninstall) {
     $DryRunRoot = Join-Path ([IO.Path]::GetTempPath()) ("setup-ai-dry-run-" + [guid]::NewGuid().ToString("N"))
     $LogDir = Join-Path $DryRunRoot "logs"
@@ -1737,6 +1739,68 @@ function Mod-Go {
     }
 }
 
+function Get-DotenvSettingsEntrySource {
+    param($Entry)
+    if ($null -eq $Entry) { return '' }
+    if ($Entry -is [string]) { return [string]$Entry }
+    if ($null -ne $Entry.PSObject.Properties['source']) { return [string]$Entry.source }
+    return ''
+}
+
+function Merge-DotenvSettingsEntry {
+    param($SourceEntry, $TargetEntry)
+    $srcIsObj = $null -ne $SourceEntry -and $SourceEntry -isnot [string]
+    $dstIsObj = $null -ne $TargetEntry -and $TargetEntry -isnot [string]
+    if ($srcIsObj -and $dstIsObj) {
+        foreach ($prop in $TargetEntry.PSObject.Properties) {
+            if ($null -eq $SourceEntry.PSObject.Properties[$prop.Name]) {
+                $SourceEntry | Add-Member -NotePropertyName $prop.Name -NotePropertyValue $prop.Value
+            }
+        }
+        return $SourceEntry
+    }
+    if ($dstIsObj) { return $TargetEntry }
+    return $SourceEntry
+}
+
+function Merge-DotenvSettings {
+    # Ownership-aware merge for the shared settings.json: dotenv owns config
+    # keys, but packages registered at runtime (gentle-ai module, pi itself,
+    # the operator) must survive the sync. Top-level keys: source wins;
+    # target-only keys preserved. Packages: union by canonical identity;
+    # shared identities keep target-only selectors (e.g. extensions filters).
+    param([string]$SourcePath, [string]$TargetPath)
+    $src = ConvertFrom-Json -InputObject ([System.IO.File]::ReadAllText($SourcePath))
+    $dst = ConvertFrom-Json -InputObject ([System.IO.File]::ReadAllText($TargetPath))
+    $targetCanonical = $dst | ConvertTo-Json -Depth 100 -Compress
+    $merged = $dst
+    foreach ($prop in $src.PSObject.Properties) {
+        if ($prop.Name -eq 'packages') { continue }
+        if ($null -ne $merged.PSObject.Properties[$prop.Name]) { $merged.$($prop.Name) = $prop.Value }
+        else { $merged | Add-Member -NotePropertyName $prop.Name -NotePropertyValue $prop.Value }
+    }
+    $preserved = 0
+    if ($null -ne $src.PSObject.Properties['packages'] -and $src.packages -is [array]) {
+        $dstPkgs = @()
+        if ($null -ne $dst.PSObject.Properties['packages'] -and $null -ne $dst.packages) { $dstPkgs = @($dst.packages) }
+        $byId = [ordered]@{}
+        foreach ($entry in @($src.packages)) {
+            $id = Get-PiPackageIdentity -Spec (Get-DotenvSettingsEntrySource $entry) -BaseDir $PiAgentDir
+            $byId[$id] = $entry
+        }
+        foreach ($entry in $dstPkgs) {
+            $id = Get-PiPackageIdentity -Spec (Get-DotenvSettingsEntrySource $entry) -BaseDir $PiAgentDir
+            if ($byId.Contains($id)) { $byId[$id] = Merge-DotenvSettingsEntry -SourceEntry $byId[$id] -TargetEntry $entry }
+            else { $byId[$id] = $entry; $preserved++ }
+        }
+        if ($null -ne $merged.PSObject.Properties['packages']) { $merged.packages = @($byId.Values) }
+        else { $merged | Add-Member -NotePropertyName 'packages' -NotePropertyValue @($byId.Values) }
+    }
+    $text = $merged | ConvertTo-Json -Depth 100
+    $changed = (($merged | ConvertTo-Json -Depth 100 -Compress) -cne $targetCanonical)
+    return [pscustomobject]@{ Changed = $changed; Text = $text; Preserved = $preserved }
+}
+
 function Mod-Dotenv {
     $phase = "dotenv"
     $repo = if ($env:DOTENV_REPO) { $env:DOTENV_REPO.Trim() } else { "https://github.com/darkrei08/pi-dotenv.git" }
@@ -1828,6 +1892,38 @@ function Mod-Dotenv {
         $targetHash = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash
         if ($sourceHash -eq $targetHash) {
             Write-Log INFO $phase "already_in_sync" "Dotenv config file already in sync" 0 "path=$relative"
+            continue
+        }
+        if ($relative -eq 'settings.json') {
+            try {
+                $merge = Merge-DotenvSettings -SourcePath $source -TargetPath $target
+            } catch {
+                Write-Log ERROR $phase "settings_merge_failed" "Could not merge dotenv settings.json; live file left unchanged: $($_.Exception.Message)" 1 "path=$relative"
+                throw "Dotenv settings merge failed: $relative"
+            }
+            if (-not $merge.Changed) {
+                Write-Log INFO $phase "already_in_sync" "Dotenv config file already in sync" 0 "path=$relative"
+                continue
+            }
+            $backup = "$target.bak.$RunId"
+            Copy-Item -LiteralPath $target -Destination $backup
+            Write-Log INFO $phase "backed_up" "Backed up overwritten dotenv config file" 0 "path=$relative;backup=$backup"
+            $tmp = "$target.setup-ai.tmp"
+            $replaceBackup = "$target.setup-ai.bak"
+            try {
+                [System.IO.File]::WriteAllText($tmp, $merge.Text)
+                $null = [System.IO.File]::ReadAllText($tmp) | ConvertFrom-Json
+                [System.IO.File]::Replace($tmp, $target, $replaceBackup)
+            } catch {
+                Write-Log ERROR $phase "settings_merge_failed" "Could not write merged settings.json: $($_.Exception.Message)" 1 "path=$relative"
+                throw "Dotenv settings merge failed: $relative"
+            } finally {
+                foreach ($stale in @($tmp, $replaceBackup)) {
+                    if (Test-Path -LiteralPath $stale) { Remove-Item -LiteralPath $stale -Force -ErrorAction SilentlyContinue }
+                }
+            }
+            Write-Log INFO $phase "merged" "Merged dotenv settings.json preserving runtime registrations" 0 "path=$relative;preserved=$($merge.Preserved)"
+            $changed = $true
             continue
         }
         $backup = "$target.bak.$RunId"
@@ -2112,6 +2208,99 @@ function Link-DotenvWorkflowExtensions {
     }
 }
 
+function Sync-PiWorkflowRegistrationPolicy {
+    # Policy-aware readback of the PEW registration in settings.json. A
+    # canonical-identity check alone cannot prove the floating channel: a
+    # stale pinned entry satisfies it forever. Installer-owned entries
+    # pinned at the just-resolved version migrate to the selected policy
+    # form; user pins at other versions are preserved untouched.
+    param([string]$ResolvedVersion, [bool]$Pinned)
+    $settings = Join-Path $PiAgentDir "settings.json"
+    $floating = "npm:pi-extensible-workflows"
+    $pinnedSpec = "npm:pi-extensible-workflows@$ResolvedVersion"
+    $desired = if ($Pinned) { $pinnedSpec } else { $floating }
+    $result = [pscustomobject]@{ Changed = $false; Spec = $desired; Entries = 0; Satisfied = $false }
+    if (-not (Test-Path -LiteralPath $settings -PathType Leaf)) {
+        Write-Log WARN "pi-workflows" "policy_settings_missing" "pi settings.json not found; cannot verify PEW registration policy" 0 "settings=$settings"
+        return $result
+    }
+    try {
+        $parsed = ConvertFrom-Json -InputObject ([System.IO.File]::ReadAllText($settings))
+    } catch {
+        Write-Log ERROR "pi-workflows" "policy_settings_invalid" "Could not parse $settings while verifying PEW registration policy: $($_.Exception.Message)" 1 "settings=$settings"
+        throw "PEW registration policy check failed: settings.json is malformed ($settings)"
+    }
+    if ($null -eq $parsed -or $null -eq $parsed.PSObject.Properties['packages'] -or $parsed.packages -isnot [array]) {
+        Write-Log WARN "pi-workflows" "policy_no_packages" "pi settings.json has no packages array; cannot verify PEW registration policy" 0 "settings=$settings"
+        return $result
+    }
+    $entrySource = {
+        param($Entry)
+        if ($null -eq $Entry) { return '' }
+        if ($Entry -is [string]) { return [string]$Entry }
+        if ($null -ne $Entry.PSObject.Properties['source']) { return [string]$Entry.source }
+        return ''
+    }
+    $original = @($parsed.packages)
+    $pewSources = @($original | ForEach-Object { & $entrySource $_ } | Where-Object {
+        $_ -and ((Get-PiPackageIdentity -Spec $_ -BaseDir $PiAgentDir) -ceq 'npm:pi-extensible-workflows')
+    })
+    $result.Entries = $pewSources.Count
+    $hasFloating = @($pewSources | Where-Object { $_ -ceq $floating }).Count -gt 0
+    $hasPinnedResolved = @($pewSources | Where-Object { $_ -ceq $pinnedSpec }).Count -gt 0
+    $result.Satisfied = if ($Pinned) { $hasPinnedResolved } else { $hasFloating }
+    $newPackages = @()
+    $converted = $false
+    foreach ($entry in $original) {
+        $source = & $entrySource $entry
+        $identity = if ($source) { Get-PiPackageIdentity -Spec $source -BaseDir $PiAgentDir } else { '' }
+        $isPew = $identity -ceq 'npm:pi-extensible-workflows'
+        if ($isPew -and ($source -ceq $pinnedSpec) -and -not $Pinned) {
+            if (-not $result.Satisfied -and -not $converted) {
+                if ($entry -is [string]) { $newPackages += $floating } else { $copy = $entry; $copy.source = $floating; $newPackages += $copy }
+                $converted = $true
+            }
+            continue
+        }
+        if ($isPew -and ($source -ceq $floating) -and $Pinned) {
+            if (-not $result.Satisfied -and -not $converted) {
+                if ($entry -is [string]) { $newPackages += $pinnedSpec } else { $copy = $entry; $copy.source = $pinnedSpec; $newPackages += $copy }
+                $converted = $true
+            }
+            continue
+        }
+        $newPackages += $entry
+    }
+    $changed = $converted -or ($newPackages.Count -ne $original.Count)
+    if ($changed) {
+        $parsed.packages = $newPackages
+        $text = $parsed | ConvertTo-Json -Depth 100
+        $tmp = "$settings.setup-ai.tmp"
+        $backup = "$settings.setup-ai.bak"
+        try {
+            [System.IO.File]::WriteAllText($tmp, $text)
+            $null = [System.IO.File]::ReadAllText($tmp) | ConvertFrom-Json
+            [System.IO.File]::Replace($tmp, $settings, $backup)
+        } catch {
+            Write-Log ERROR "pi-workflows" "policy_write_failed" "Could not update PEW registration policy in ${settings}: $($_.Exception.Message)" 1 "settings=$settings"
+            throw "PEW registration policy update failed ($settings)"
+        } finally {
+            foreach ($stale in @($tmp, $backup)) {
+                if (Test-Path -LiteralPath $stale) { Remove-Item -LiteralPath $stale -Force -ErrorAction SilentlyContinue }
+            }
+        }
+        Write-Log INFO "pi-workflows" "policy_migrated" "PEW registration migrated to $desired (resolved=$ResolvedVersion entries=$($pewSources.Count))" 0 "settings=$settings;spec=$desired"
+        $result.Changed = $true
+        $result.Satisfied = $true
+    }
+    if (-not $result.Satisfied) {
+        Write-Log WARN "pi-workflows" "policy_unsatisfied" "PEW registration does not satisfy policy $desired; preserved as-is (user pin or no installer-owned entry)" 0 "settings=$settings;resolved=$ResolvedVersion"
+    } else {
+        Write-Log INFO "pi-workflows" "policy_verified" "PEW registration policy verified: spec=$desired resolved=$ResolvedVersion entries=$($pewSources.Count)" 0 "settings=$settings"
+    }
+    return $result
+}
+
 function Mod-PiWorkflows {
     Write-Log INFO "pi-workflows" "start" "pi-extensible-workflows"
     if (-not (Test-Cmd pi)) { throw "pi not found; pi-workflows cannot be installed" }
@@ -2141,9 +2330,15 @@ function Mod-PiWorkflows {
     }
     if (-not $ver) { throw "Could not resolve pi-extensible-workflows version" }
     Write-Log INFO "pi-workflows" "version" "Version $ver"
+    # Pi registration floats on the stable channel by default so `pi update`
+    # can move it; only an explicit PI_WORKFLOW_VERSION env pin persists the
+    # exact spec. $ver still pins the plain npm roots below (--save-exact)
+    # for transaction reproducibility and readback verification.
+    $piWorkflowSpec = if ($env:PI_WORKFLOW_VERSION) { "npm:pi-extensible-workflows@$ver" } else { "npm:pi-extensible-workflows" }
     # Prove what Pi recorded instead of trusting the command: the quality gate below only
     # inspects the separate extensions-root copy.
-    Install-PiPackageOwned -Phase "pi-workflows" -Spec "npm:pi-extensible-workflows@$ver"
+    Install-PiPackageOwned -Phase "pi-workflows" -Spec $piWorkflowSpec
+    $null = Sync-PiWorkflowRegistrationPolicy -ResolvedVersion $ver -Pinned ([bool]$env:PI_WORKFLOW_VERSION)
     New-Item -ItemType Directory -Force -Path $PiExtDir | Out-Null
     # SEC-06: lifecycle scripts are enabled per-command below, never persisted in .npmrc.
     Push-Location $PiExtDir
@@ -2739,12 +2934,56 @@ function Test-PiStartup {
 # configurator is a CORE step: it always runs (interactively with a console, or
 # non-interactively over the detected agents in CI/pipes) and a failure fails
 # the module. For pi we additionally guarantee + verify the first-class
-# gentle-pi harness and pi-mcp-adapter. Idempotent: safe to re-run.
+# gentle-pi harness. Retired pi-mcp-adapter is pruned (Pi >=0.99.0 ships
+# built-in MCP; upstream gentle-ai retires it the same way). Idempotent.
 function Test-GentleAiProfilePath {
     # The configurator hands paths to Git bash, which reads a quote as syntax and a
     # space as a separator, then fails to find install.sh with exit 127.
     if (-not $env:USERPROFILE) { return $true }
     return -not ($env:USERPROFILE -match '[''"\s]')
+}
+
+function Remove-RetiredPiMcpAdapter {
+    # Upstream parity: gentle-ai retires pi-mcp-adapter because Pi >=0.99.0
+    # ships built-in MCP support and an installed adapter shadows it. Prune
+    # string and object package forms from settings.json; malformed JSON is
+    # reported and left unchanged. Unrelated keys and MCP servers preserved.
+    $settings = Join-Path $PiAgentDir "settings.json"
+    if (-not (Test-Path -LiteralPath $settings -PathType Leaf)) { return }
+    try {
+        $parsed = ConvertFrom-Json -InputObject ([System.IO.File]::ReadAllText($settings))
+    } catch {
+        Write-Log WARN "gentle-ai" "pi_mcp_adapter_prune_skipped" "Could not parse $settings while pruning the retired pi-mcp-adapter; left unchanged" 0 "settings=$settings"
+        return
+    }
+    if ($null -eq $parsed -or $null -eq $parsed.PSObject.Properties['packages'] -or $null -eq $parsed.packages) { return }
+    $packages = @($parsed.packages)
+    $kept = @($packages | Where-Object {
+        if ($null -eq $_) { return $false }
+        $source = if ($_ -is [string]) { [string]$_ } elseif ($null -ne $_.PSObject.Properties['source']) { [string]$_.source } else { '' }
+        $source -cnotmatch '^npm:pi-mcp-adapter(@.*)?$'
+    })
+    if ($kept.Count -eq $packages.Count) { return }
+    $parsed.packages = $kept
+    $updated = $parsed | ConvertTo-Json -Depth 100
+    $tmp = "$settings.setup-ai.tmp"
+    $backup = "$settings.setup-ai.bak"
+    try {
+        [System.IO.File]::WriteAllText($tmp, $updated)
+        $null = [System.IO.File]::ReadAllText($tmp) | ConvertFrom-Json
+        [System.IO.File]::Replace($tmp, $settings, $backup)
+    } catch {
+        Write-Log WARN "gentle-ai" "pi_mcp_adapter_prune_failed" "Could not prune the retired pi-mcp-adapter from ${settings}: $($_.Exception.Message)" 0 "settings=$settings;package=npm:pi-mcp-adapter"
+        return
+    } finally {
+        foreach ($stale in @($tmp, $backup)) {
+            if (Test-Path -LiteralPath $stale) {
+                try { Remove-Item -LiteralPath $stale -Force -ErrorAction Stop }
+                catch { Write-Log WARN "gentle-ai" "quiet_tools_temp_left" "Could not remove a temporary file next to settings.json" 0 "path=$stale" }
+            }
+        }
+    }
+    Write-Log INFO "gentle-ai" "pi_mcp_adapter_pruned" "Removed the retired pi-mcp-adapter from pi settings (Pi >=0.99.0 ships built-in MCP)" 0 "settings=$settings;package=npm:pi-mcp-adapter;removed=$(($packages.Count - $kept.Count))"
 }
 
 function Mod-GentleAi {
@@ -2761,10 +3000,42 @@ function Mod-GentleAi {
     # itself; a legacy standalone gga is NOT enough, so install whenever the
     # gentle-ai CLI is missing even if an old gga is on PATH.
     Resolve-GentleAiCli
-    if (-not (Test-Cmd gentle-ai)) {
+    $gentleAiCliStale = $false
+    if (Test-Cmd gentle-ai) {
+        $script:GentleAiCliVersion = ''
+        Invoke-Step -Phase "gentle-ai" -Optional -Verify -Action {
+            $cliLines = @(& gentle-ai --version 2>&1)
+            $script:GentleAiCliVersion = if ($cliLines.Count -gt 0) { [string]$cliLines[0] } else { '' }
+        }
+        $cliVersionLine = [string]$script:GentleAiCliVersion
+        # Minimum-compatible policy: installed CLI must be >= the pinned ref
+        # version (full semver, not just major). Newer same-major is accepted.
+        $refParts = @(0, 0, 0)
+        if ($GentleAiRef -match '^v(\d+)\.(\d+)\.(\d+)') { $refParts = @([int]$Matches[1], [int]$Matches[2], [int]$Matches[3]) }
+        $cliParts = @(0, 0, 0)
+        if ($cliVersionLine -match '(\d+)\.(\d+)\.(\d+)') { $cliParts = @([int]$Matches[1], [int]$Matches[2], [int]$Matches[3]) }
+        $cliBelowRef = ($cliParts[0] -lt $refParts[0]) -or (($cliParts[0] -eq $refParts[0]) -and (($cliParts[1] -lt $refParts[1]) -or (($cliParts[1] -eq $refParts[1]) -and ($cliParts[2] -lt $refParts[2]))))
+        if ($refParts[0] -gt 0 -and ($cliParts[0] -eq 0 -or $cliBelowRef)) {
+            $gentleAiCliStale = $true
+            Write-Log WARN "gentle-ai" "cli_below_policy" "gentle-ai CLI '$cliVersionLine' is below the pinned version $GentleAiRef or unprobeable; refreshing via the pinned installer before the configurator runs" 0 "path=$((Get-Command gentle-ai).Source)"
+        }
+    }
+    if (-not (Test-Cmd gentle-ai) -or $gentleAiCliStale) {
         # Vendor's official Windows method installs to GOBIN or GOPATH\bin.
         Install-GentleAiPinned
         Update-SessionPath
+        if ($gentleAiCliStale) {
+            # A stale binary elsewhere on PATH must not shadow the refresh:
+            # prefer the installer's own bin directories for this session.
+            $candidateDirs = @($env:GOBIN) + @($env:GOPATH -split [IO.Path]::PathSeparator | Where-Object { $_ } | ForEach-Object { Join-Path $_ "bin" })
+            if ($env:USERPROFILE) { $candidateDirs += Join-Path $env:USERPROFILE "go\bin" }
+            foreach ($directory in $candidateDirs) {
+                if ($directory -and (Test-Path -LiteralPath (Join-Path $directory "gentle-ai.exe") -PathType Leaf)) {
+                    $env:Path = "$directory;$env:Path"
+                    break
+                }
+            }
+        }
     }
 
     Resolve-GentleAiCli
@@ -2772,7 +3043,24 @@ function Mod-GentleAi {
         Write-Log ERROR "gentle-ai" "install_missing" "gentle-ai CLI not found on PATH after remote installer" 1
         throw "gentle-ai CLI not found on PATH after remote installer"
     }
+    Write-Log INFO "gentle-ai" "cli_resolved" "gentle-ai CLI resolved at $((Get-Command gentle-ai).Source)" 0 ""
     Invoke-Step -Phase "gentle-ai" -Verify -Action { & gentle-ai --version }
+    # Fail closed if a stale binary still shadows the refresh: the resolved
+    # CLI must meet the pinned ref major before the configurator runs.
+    $script:GentleAiCliVersion = ''
+    Invoke-Step -Phase "gentle-ai" -Optional -Verify -Action {
+        $cliLines = @(& gentle-ai --version 2>&1)
+        $script:GentleAiCliVersion = if ($cliLines.Count -gt 0) { [string]$cliLines[0] } else { '' }
+    }
+    $finalParts = @(0, 0, 0)
+    if ([string]$script:GentleAiCliVersion -match '(\d+)\.(\d+)\.(\d+)') { $finalParts = @([int]$Matches[1], [int]$Matches[2], [int]$Matches[3]) }
+    $refPartsNow = @(0, 0, 0)
+    if ($GentleAiRef -match '^v(\d+)\.(\d+)\.(\d+)') { $refPartsNow = @([int]$Matches[1], [int]$Matches[2], [int]$Matches[3]) }
+    $finalBelowRef = ($finalParts[0] -lt $refPartsNow[0]) -or (($finalParts[0] -eq $refPartsNow[0]) -and (($finalParts[1] -lt $refPartsNow[1]) -or (($finalParts[1] -eq $refPartsNow[1]) -and ($finalParts[2] -lt $refPartsNow[2]))))
+    if ($refPartsNow[0] -gt 0 -and ($finalParts[0] -eq 0 -or $finalBelowRef)) {
+        Write-Log ERROR "gentle-ai" "cli_below_policy_after_refresh" "gentle-ai CLI '$($script:GentleAiCliVersion)' is still below the pinned version $GentleAiRef after refresh; refusing to run the configurator on a stale CLI" 1 "path=$((Get-Command gentle-ai).Source)"
+        throw "gentle-ai CLI still below the pinned version after refresh ($($script:GentleAiCliVersion))"
+    }
 
     # The configurator downloads the engram binary through the GitHub API. Unauthenticated
     # that is the same 60-requests-per-hour-per-IP quota that already broke this ecosystem
@@ -2930,7 +3218,8 @@ function Mod-GentleAi {
     Write-Log INFO "gentle-ai" "configurator_done" "gentle-ai install completed"
 
     # Guarantee pi reads gentle-ai in its MCP list (/mcp): install the first-class
-    # gentle-pi harness + pi-mcp-adapter, then verify the exact target file.
+    # gentle-pi harness, prune the retired pi-mcp-adapter (built-in MCP since
+    # Pi 0.99.0), then verify the exact target file.
     if (Test-Cmd pi) {
         Install-PiPackageOwned -Phase "gentle-ai" -Spec "npm:gentle-pi"
         # Ensure the project marker exists even for -Only gentle-ai before the
@@ -2940,15 +3229,14 @@ function Mod-GentleAi {
         # managed Pi root, so its package-local RDD review binary exists even if a
         # later module fails before the final convergence pass runs.
         Approve-NpmInstallScripts -Dir $PiNpmDir -Phase "gentle-ai"
-        Install-PiPackageOwned -Phase "gentle-ai" -Spec "npm:pi-mcp-adapter"
+        Remove-RetiredPiMcpAdapter
         $piSettings = Join-Path $PiAgentDir "settings.json"
         try {
             Assert-PiPackageRegistered -Phase "gentle-ai" -Spec "npm:gentle-pi"
-            Assert-PiPackageRegistered -Phase "gentle-ai" -Spec "npm:pi-mcp-adapter"
-            Write-Log INFO "gentle-ai" "pi_enabled" "gentle-pi + pi-mcp-adapter registered in pi (verify: /mcp, /gentle-ai:status)"
+            Write-Log INFO "gentle-ai" "pi_enabled" "gentle-pi registered in pi (verify: /mcp, /gentle-ai:status)"
         } catch {
-            Write-Log ERROR "gentle-ai" "pi_enable_failed" "gentle-pi and/or pi-mcp-adapter not present in pi settings after install ($piSettings)" 1
-            throw "gentle-pi and/or pi-mcp-adapter not present in pi settings after install"
+            Write-Log ERROR "gentle-ai" "pi_enable_failed" "gentle-pi not present in pi settings after install ($piSettings)" 1
+            throw "gentle-pi not present in pi settings after install"
         }
     }
 
@@ -3961,6 +4249,59 @@ function Resolve-Selection {
     return $ModuleOrder | Where-Object { $requested -contains $_ }
 }
 
+function Assert-EngramMcpConvergence {
+    # LC-05: under Pi >=0.99.0 built-in MCP the retired pi-mcp-adapter must
+    # be absent (it shadows native MCP); gentle-engram (native memory) must
+    # be registered exactly once; an existing mcp.json must stay readable
+    # with its servers preserved. Server names only — never secrets.
+    $settings = Join-Path $PiAgentDir "settings.json"
+    try {
+        $parsed = ConvertFrom-Json -InputObject ([System.IO.File]::ReadAllText($settings))
+    } catch {
+        throw "gate: could not parse pi settings for Engram/MCP convergence ($settings): $($_.Exception.Message)"
+    }
+    $packages = if ($null -ne $parsed -and $null -ne $parsed.PSObject.Properties['packages']) { @($parsed.packages) } else { @() }
+    $sources = @($packages | ForEach-Object {
+        if ($null -eq $_) { '' } elseif ($_ -is [string]) { [string]$_ } elseif ($null -ne $_.PSObject.Properties['source']) { [string]$_.source } else { '' }
+    } | Where-Object { $_ })
+    $engramCount = @($sources | Where-Object { (Get-PiPackageIdentity -Spec $_ -BaseDir $PiAgentDir) -ceq 'npm:gentle-engram' }).Count
+    if ($engramCount -ne 1) {
+        throw "gate: gentle-engram must be registered exactly once in pi settings (found $engramCount): $settings"
+    }
+    Write-Log INFO "quality" "engram_unique" "gentle-engram registered exactly once in pi settings" 0 "count=1"
+    $piVersion = ''
+    try {
+        $versionLines = @(& pi --version 2>&1)
+        if ($versionLines.Count -gt 0) { $piVersion = [string]$versionLines[0] }
+    } catch { $piVersion = '' }
+    $nativeMcp = $false
+    if ($piVersion -match '(\d+)\.(\d+)\.(\d+)') {
+        $nativeMcp = ([int]$Matches[1] -gt 0) -or ([int]$Matches[2] -ge 99)
+    }
+    $adapterCount = @($sources | Where-Object { (Get-PiPackageIdentity -Spec $_ -BaseDir $PiAgentDir) -ceq 'npm:pi-mcp-adapter' }).Count
+    if ($nativeMcp) {
+        if ($adapterCount -gt 0) {
+            throw "gate: retired pi-mcp-adapter is still registered but pi $piVersion ships built-in MCP (the adapter shadows it); remove it from $settings"
+        }
+        Write-Log INFO "quality" "native_mcp_verified" "pi-mcp-adapter absent under built-in MCP" 0 "pi_version=$piVersion;adapter_count=0"
+    } else {
+        Write-Log WARN "quality" "native_mcp_unverified" "Pi version '$piVersion' not proven >=0.99.0; retired-adapter absence not enforced (legacy compatibility)" 0 "adapter_count=$adapterCount"
+    }
+    $mcpPath = Join-Path $PiAgentDir "mcp.json"
+    if (Test-Path -LiteralPath $mcpPath -PathType Leaf) {
+        try {
+            $mcp = ConvertFrom-Json -InputObject ([System.IO.File]::ReadAllText($mcpPath))
+        } catch {
+            throw "gate: pi mcp.json is malformed ($mcpPath): $($_.Exception.Message)"
+        }
+        $serverNames = @()
+        if ($null -ne $mcp -and $null -ne $mcp.PSObject.Properties['mcpServers'] -and $null -ne $mcp.mcpServers) {
+            $serverNames = @($mcp.mcpServers.PSObject.Properties.Name)
+        }
+        Write-Log INFO "quality" "mcp_config_preserved" "pi mcp.json readable; servers preserved" 0 "servers=$($serverNames -join ',')"
+    }
+}
+
 function Invoke-QualityGates {
     param([string[]]$Selected)
     $script:CurrentModule = 'quality'
@@ -4022,11 +4363,11 @@ function Invoke-QualityGates {
             $piSettings = Join-Path $PiAgentDir "settings.json"
             try {
                 Assert-PiPackageRegistered -Phase "quality" -Spec "npm:gentle-pi"
-                Assert-PiPackageRegistered -Phase "quality" -Spec "npm:pi-mcp-adapter"
             } catch {
-                throw "gentle-pi and/or pi-mcp-adapter not registered in pi settings ($piSettings)"
+                throw "gentle-pi not registered in pi settings ($piSettings)"
             }
-            Write-Log INFO "quality" "gentle_ai_gate_passed" "gentle-ai verified (CLI present; gentle-pi + pi-mcp-adapter registered in pi)"
+            Assert-EngramMcpConvergence
+            Write-Log INFO "quality" "gentle_ai_gate_passed" "gentle-ai verified (CLI present; gentle-pi registered in pi)"
         } else {
             # No pi on PATH: pi MCP wiring is genuinely not applicable, so do not
             # claim it was registered.
