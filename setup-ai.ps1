@@ -66,7 +66,9 @@ $ScriptVersion = "4.3.0"
 $ScriptPath = $PSCommandPath
 $ScriptDir = Split-Path -Parent $ScriptPath
 $DryRunRoot = $null
-$LogDir = Join-Path $ScriptDir "logs"
+# Persistent operator-owned log dir (survives npx cache eviction).
+# Override: SETUP_AI_LOG_DIR. Default: %LOCALAPPDATA%\setup-ai\logs.
+$LogDir = if ($env:SETUP_AI_LOG_DIR) { $env:SETUP_AI_LOG_DIR } elseif ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "setup-ai\logs" } else { Join-Path $ScriptDir "logs" }
 if ($DryRun -and -not $Uninstall) {
     $DryRunRoot = Join-Path ([IO.Path]::GetTempPath()) ("setup-ai-dry-run-" + [guid]::NewGuid().ToString("N"))
     $LogDir = Join-Path $DryRunRoot "logs"
