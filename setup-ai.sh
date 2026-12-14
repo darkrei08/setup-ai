@@ -2215,6 +2215,72 @@ mod_go() {
 }
 
 # --- dotenv (Linux only) ----------------------------------------------------
+reconcile_dotenv_settings() {
+    # Ownership-aware post-sync merge (parity with setup-ai.ps1 Mod-Dotenv):
+    # setup_env.sh rsyncs the repo settings.json over the live file; restore
+    # runtime registrations (packages) and target-only keys from the pre-sync
+    # snapshot so gentle-ai/pi registrations survive the sync. Malformed
+    # snapshot: keep synced settings. Malformed live file: fail the module.
+    local live="$1" snapshot="$2"
+    python3 - "${live}" "${snapshot}" <<'PYEOF'
+import json, sys, pathlib
+live_p, snap_p = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+try:
+    live = json.loads(live_p.read_text())
+except Exception as e:
+    print(f"reconcile: live settings unparseable: {e}", file=sys.stderr); sys.exit(1)
+try:
+    snap = json.loads(snap_p.read_text())
+except Exception:
+    print("reconcile: pre-sync snapshot unparseable; keeping synced settings", file=sys.stderr); sys.exit(0)
+merged = dict(live)
+for k, v in snap.items():
+    if k != "packages" and k not in merged:
+        merged[k] = v
+def ident(e):
+    s = e if isinstance(e, str) else (str(e.get("source", "")) if isinstance(e, dict) else "")
+    if s.startswith("npm:"):
+        rest = s[4:]
+        body = rest[1:] if rest.startswith("@") else rest
+        if "@" in body:
+            rest = rest[: len(rest) - len(body) + body.rindex("@")]
+        return "npm:" + rest
+    if s.startswith("git:") and "@" in s[4:]:
+        return s.rsplit("@", 1)[0]
+    return s
+def merge_entry(src, dst):
+    if isinstance(src, dict) and isinstance(dst, dict):
+        out = dict(src)
+        for k, v in dst.items():
+            if k not in out: out[k] = v
+        return out
+    if isinstance(dst, dict):
+        return dst
+    return src
+if isinstance(live.get("packages"), list) or isinstance(snap.get("packages"), list):
+    by_id = {}
+    order = []
+    for e in live.get("packages") or []:
+        i = ident(e)
+        if i not in by_id: order.append(i)
+        by_id[i] = e
+    for e in snap.get("packages") or []:
+        i = ident(e)
+        if i in by_id:
+            by_id[i] = merge_entry(by_id[i], e)
+        else:
+            by_id[i] = e; order.append(i)
+    merged["packages"] = [by_id[i] for i in order]
+if json.dumps(merged, sort_keys=True) == json.dumps(live, sort_keys=True):
+    sys.exit(0)
+tmp = live_p.with_name(live_p.name + ".setup-ai.tmp")
+tmp.write_text(json.dumps(merged, indent=2) + "\n")
+json.loads(tmp.read_text())
+tmp.replace(live_p)
+print("reconcile: merged pre-sync registrations preserved")
+PYEOF
+}
+
 mod_dotenv() {
     section "dotenv"
     if [[ "${OS_FAMILY}" != "linux" ]]; then
@@ -2417,7 +2483,22 @@ PYPATCH
         # setup-ai owns the shared skill stack through mod_skills. Do not let
         # dotenv run its separate manifest: it contains skills that setup-ai
         # does not own and fails closed when those canonical entries are absent.
+        local dotenv_settings_snapshot=""
+        if [[ -n "${PI_AGENT_DIR:-}" && -f "${PI_AGENT_DIR}/settings.json" ]]; then
+            dotenv_settings_snapshot="$(mktemp "${TMP_DIR}/dotenv-settings-snapshot.XXXXXX")"
+            cp -- "${PI_AGENT_DIR}/settings.json" "${dotenv_settings_snapshot}"
+        fi
         run_cmd "dotenv" env SETUP_AI_SKIP_SKILLS=1 bash "${DOTENV_DIR}/setup_env.sh"
+        if [[ -n "${dotenv_settings_snapshot}" ]]; then
+            if ! reconcile_dotenv_settings "${PI_AGENT_DIR}/settings.json" "${dotenv_settings_snapshot}"; then
+                log_event "ERROR" "dotenv" "settings_reconcile_failed" \
+                    "Post-sync settings reconciliation failed; snapshot kept at ${dotenv_settings_snapshot}" 1 "expected=${PI_AGENT_DIR}/settings.json"
+                return 1
+            fi
+            rm -f -- "${dotenv_settings_snapshot}"
+            log_event "INFO" "dotenv" "settings_reconciled" \
+                "Post-sync settings reconciliation preserves pre-sync registrations" 0 "settings=${PI_AGENT_DIR}/settings.json"
+        fi
     else
         log_event "ERROR" "dotenv" "setup_script_missing" \
             "dotenv/setup_env.sh missing or not executable" 1 \

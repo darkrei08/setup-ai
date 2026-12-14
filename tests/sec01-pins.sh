@@ -184,6 +184,7 @@ eval "$(extract_function verify_installer_sha256)"
 eval "$(extract_function verify_gentle_ai_installer)"  # SEC-02: wrapper delegates to the generic helper, extract it too
 eval "$(extract_function mod_skillopt_sleep)"
 eval "$(extract_function mod_dotenv)"
+eval "$(extract_function reconcile_dotenv_settings)"
 
 # --- gentle-ai installer checksum helper (fixture file) ---------------------
 # shellcheck disable=SC2034 # consumed by the extracted helper via its globals
