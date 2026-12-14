@@ -1737,6 +1737,68 @@ function Mod-Go {
     }
 }
 
+function Get-DotenvSettingsEntrySource {
+    param($Entry)
+    if ($null -eq $Entry) { return '' }
+    if ($Entry -is [string]) { return [string]$Entry }
+    if ($null -ne $Entry.PSObject.Properties['source']) { return [string]$Entry.source }
+    return ''
+}
+
+function Merge-DotenvSettingsEntry {
+    param($SourceEntry, $TargetEntry)
+    $srcIsObj = $null -ne $SourceEntry -and $SourceEntry -isnot [string]
+    $dstIsObj = $null -ne $TargetEntry -and $TargetEntry -isnot [string]
+    if ($srcIsObj -and $dstIsObj) {
+        foreach ($prop in $TargetEntry.PSObject.Properties) {
+            if ($null -eq $SourceEntry.PSObject.Properties[$prop.Name]) {
+                $SourceEntry | Add-Member -NotePropertyName $prop.Name -NotePropertyValue $prop.Value
+            }
+        }
+        return $SourceEntry
+    }
+    if ($dstIsObj) { return $TargetEntry }
+    return $SourceEntry
+}
+
+function Merge-DotenvSettings {
+    # Ownership-aware merge for the shared settings.json: dotenv owns config
+    # keys, but packages registered at runtime (gentle-ai module, pi itself,
+    # the operator) must survive the sync. Top-level keys: source wins;
+    # target-only keys preserved. Packages: union by canonical identity;
+    # shared identities keep target-only selectors (e.g. extensions filters).
+    param([string]$SourcePath, [string]$TargetPath)
+    $src = ConvertFrom-Json -InputObject ([System.IO.File]::ReadAllText($SourcePath))
+    $dst = ConvertFrom-Json -InputObject ([System.IO.File]::ReadAllText($TargetPath))
+    $targetCanonical = $dst | ConvertTo-Json -Depth 100 -Compress
+    $merged = $dst
+    foreach ($prop in $src.PSObject.Properties) {
+        if ($prop.Name -eq 'packages') { continue }
+        if ($null -ne $merged.PSObject.Properties[$prop.Name]) { $merged.$($prop.Name) = $prop.Value }
+        else { $merged | Add-Member -NotePropertyName $prop.Name -NotePropertyValue $prop.Value }
+    }
+    $preserved = 0
+    if ($null -ne $src.PSObject.Properties['packages'] -and $src.packages -is [array]) {
+        $dstPkgs = @()
+        if ($null -ne $dst.PSObject.Properties['packages'] -and $null -ne $dst.packages) { $dstPkgs = @($dst.packages) }
+        $byId = [ordered]@{}
+        foreach ($entry in @($src.packages)) {
+            $id = Get-PiPackageIdentity -Spec (Get-DotenvSettingsEntrySource $entry) -BaseDir $PiAgentDir
+            $byId[$id] = $entry
+        }
+        foreach ($entry in $dstPkgs) {
+            $id = Get-PiPackageIdentity -Spec (Get-DotenvSettingsEntrySource $entry) -BaseDir $PiAgentDir
+            if ($byId.Contains($id)) { $byId[$id] = Merge-DotenvSettingsEntry -SourceEntry $byId[$id] -TargetEntry $entry }
+            else { $byId[$id] = $entry; $preserved++ }
+        }
+        if ($null -ne $merged.PSObject.Properties['packages']) { $merged.packages = @($byId.Values) }
+        else { $merged | Add-Member -NotePropertyName 'packages' -NotePropertyValue @($byId.Values) }
+    }
+    $text = $merged | ConvertTo-Json -Depth 100
+    $changed = (($merged | ConvertTo-Json -Depth 100 -Compress) -cne $targetCanonical)
+    return [pscustomobject]@{ Changed = $changed; Text = $text; Preserved = $preserved }
+}
+
 function Mod-Dotenv {
     $phase = "dotenv"
     $repo = if ($env:DOTENV_REPO) { $env:DOTENV_REPO.Trim() } else { "https://github.com/darkrei08/pi-dotenv.git" }
@@ -1828,6 +1890,38 @@ function Mod-Dotenv {
         $targetHash = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash
         if ($sourceHash -eq $targetHash) {
             Write-Log INFO $phase "already_in_sync" "Dotenv config file already in sync" 0 "path=$relative"
+            continue
+        }
+        if ($relative -eq 'settings.json') {
+            try {
+                $merge = Merge-DotenvSettings -SourcePath $source -TargetPath $target
+            } catch {
+                Write-Log ERROR $phase "settings_merge_failed" "Could not merge dotenv settings.json; live file left unchanged: $($_.Exception.Message)" 1 "path=$relative"
+                throw "Dotenv settings merge failed: $relative"
+            }
+            if (-not $merge.Changed) {
+                Write-Log INFO $phase "already_in_sync" "Dotenv config file already in sync" 0 "path=$relative"
+                continue
+            }
+            $backup = "$target.bak.$RunId"
+            Copy-Item -LiteralPath $target -Destination $backup
+            Write-Log INFO $phase "backed_up" "Backed up overwritten dotenv config file" 0 "path=$relative;backup=$backup"
+            $tmp = "$target.setup-ai.tmp"
+            $replaceBackup = "$target.setup-ai.bak"
+            try {
+                [System.IO.File]::WriteAllText($tmp, $merge.Text)
+                $null = [System.IO.File]::ReadAllText($tmp) | ConvertFrom-Json
+                [System.IO.File]::Replace($tmp, $target, $replaceBackup)
+            } catch {
+                Write-Log ERROR $phase "settings_merge_failed" "Could not write merged settings.json: $($_.Exception.Message)" 1 "path=$relative"
+                throw "Dotenv settings merge failed: $relative"
+            } finally {
+                foreach ($stale in @($tmp, $replaceBackup)) {
+                    if (Test-Path -LiteralPath $stale) { Remove-Item -LiteralPath $stale -Force -ErrorAction SilentlyContinue }
+                }
+            }
+            Write-Log INFO $phase "merged" "Merged dotenv settings.json preserving runtime registrations" 0 "path=$relative;preserved=$($merge.Preserved)"
+            $changed = $true
             continue
         }
         $backup = "$target.bak.$RunId"
