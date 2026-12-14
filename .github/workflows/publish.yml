@@ -28,12 +28,14 @@ on:
 
 permissions:
   contents: read
+  actions: read
   id-token: write
 
 jobs:
   publish:
     permissions:
       contents: read
+      actions: read
       id-token: write
     runs-on: ubuntu-latest
     outputs:
@@ -73,6 +75,44 @@ jobs:
           git merge-base --is-ancestor "$(git rev-parse 'HEAD^{commit}')" origin/main
           version="$(node -p "require('./package.json').version")"
           test "v${version}" = "$RELEASE_TAG"
+
+      - name: Require the candidate commit's CI to be fully green
+        # A green release gate on the runner proves the fast checks. It does not
+        # prove that the separate main CI already ran the container matrix for
+        # THIS commit, and the publish job used to fire while that job was red or
+        # unfinished. Reuse the recorded CI run instead of re-running the matrix
+        # here: a cancelled, skipped or failed job is not evidence.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          sha="$(git rev-parse 'HEAD^{commit}')"
+          runs="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?head_sha=${sha}&per_page=50")"
+          # Only the push-to-main run proves the release matrix: a pull-request run
+          # for the same commit skips the containers job, so selecting it would
+          # falsely report the matrix as green.
+          run_id="$(printf '%s' "$runs" | jq -r '[.workflow_runs[] | select(.head_sha == "'"$sha"'" and .status == "completed" and .event == "push" and .head_branch == "main")] | sort_by(.created_at) | last | .id // empty')"
+          if [[ -z "$run_id" ]]; then
+            echo "::error::no completed push-to-main ci run for $sha; wait for CI on main and dispatch this workflow again"
+            exit 1
+          fi
+          conclusion="$(printf '%s' "$runs" | jq -r --arg id "$run_id" '.workflow_runs[] | select((.id|tostring) == $id) | .conclusion')"
+          if [[ "$conclusion" != "success" ]]; then
+            echo "::error::ci run ${run_id} for ${sha} concluded '${conclusion}', not success; refusing to publish"
+            exit 1
+          fi
+          jobs="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/jobs?per_page=100")"
+          failed=""
+          for job in gate "platform (windows-latest)" "platform (macos-latest)" containers; do
+            observed="$(printf '%s' "$jobs" | jq -r --arg n "$job" '[.jobs[] | select(.name == $n) | .conclusion] | if length == 0 then "missing" else (map(tostring) | join(",")) end')"
+            if [[ "$observed" != "success" ]]; then failed="${failed} ${job}=${observed}"; fi
+          done
+          if [[ -n "$failed" ]]; then
+            echo "::error::ci run ${run_id} for ${sha} (conclusion=${conclusion}) is not fully green:${failed}"
+            echo "::error::a cancelled, skipped or failed job is not evidence; fix CI for this commit before publishing"
+            exit 1
+          fi
+          echo "ci run ${run_id} is green for ${sha}: gate, windows, macos and the container matrix"
 
       - name: Release gate
         run: bash tests/release-gate.sh
