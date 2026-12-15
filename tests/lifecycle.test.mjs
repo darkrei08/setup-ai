@@ -458,4 +458,56 @@ assert.equal(packageIdentity("git:github.com/x/y"), "git:github.com/x/y");
   assert.ok(!findingIds(d.body).includes("pew-owned-stale-pin"));
 }
 
+// --- secret-bearing sources and hostile probe output never reach output ----
+{
+  const TOKEN = "SENTINELTOKEN123";
+  const source = `git:https://${TOKEN}@github.com/owner/repo.git`;
+  const identity = `git:https://${TOKEN}`.toLowerCase();
+  // Dotted userinfo truncates to an identity that still carries the
+  // credential; a dotless legitimate host must survive redaction intact.
+  const dottedSource = "git:https://alice.name:correcthorsebattery@github.com/owner/two.git";
+  const dottedIdentity = "git:https://alice.name:correcthorsebattery";
+  const localSource = "git:https://localhost/repo.git";
+  const fx = fixture({
+    settings: { packages: [source, dottedSource, localSource, "npm:gentle-engram"] },
+    receipts: [
+      { json: { schemaVersion: 1, identity, source } },
+      { json: { schemaVersion: 1, identity: dottedIdentity, source: dottedSource } },
+      { json: { schemaVersion: 1, identity: "git:https://localhost/repo", source: localSource } },
+    ],
+    gentleVersion: "v5.3.0",
+    piFakeVersion: `\u001b[31m${TOKEN} v9.9.9`,
+  });
+  for (const args of [["ownership", "--json"], ["ownership"], ["status", "--json"], ["doctor", "--json"]]) {
+    const r = run(fx, args);
+    const all = `${r.stdout}\n${r.stderr}`.toLowerCase();
+    assert.ok(!all.includes(TOKEN.toLowerCase()), `${args.join(" ")} leaked a credential sentinel`);
+    assert.ok(!all.includes("correcthorsebattery"), `${args.join(" ")} leaked a dotted-userinfo credential`);
+    assert.ok(!all.includes("alice.name"), `${args.join(" ")} leaked a dotted userinfo`);
+    assert.ok(!`${r.stdout}`.includes("\u001b"), `${args.join(" ")} leaked a terminal escape`);
+  }
+  assert.ok(run(fx, ["ownership", "--json"]).stdout.includes("localhost"), "legitimate dotless host stays readable");
+  // Distinct credential-bearing sources must not collapse into one
+  // redacted identity and false-report as duplicates.
+  const sentinelDoctor = json(fx, ["doctor", "--json"]);
+  assert.ok(!findingIds(sentinelDoctor.body).includes("duplicate-package-registration"), "distinct credential sources are not grouped by their redacted identity");
+}
+
+// --- selective collection: commands skip evidence they do not emit ---------
+{
+  const fx = fixture({ settings: { packages: ["npm:gentle-engram"] }, gentleVersion: "v5.3.0" });
+  let calls = 0;
+  const probeVersion = (exe) => { calls++; return exe.includes("gentle-ai") ? { output: "gentle-ai v9.9.9", version: parseVersion("v9.9.9"), ok: true } : null; };
+  const lean = collectLifecycle({ env: { ...process.env, ...fx.env }, home: fx.env.HOME, probeVersion, probes: false, receipts: false, lastRun: false });
+  assert.equal(calls, 0, "selective collect must not spawn version probes");
+  assert.equal(lean.receipts.length, 0, "receipts section skipped");
+  assert.equal(lean.lastRun, null, "last-run section skipped");
+  assert.deepEqual(lean.reports, [], "reports section skipped");
+  assert.ok(!lean.components.some((c) => c.id === "pi"), "probe-backed pi component skipped");
+  assert.ok(!lean.components.some((c) => c.id === "gentle-ai"), "probe-backed gentle-ai component skipped");
+  const full = collectLifecycle({ env: { ...process.env, ...fx.env }, home: fx.env.HOME, probeVersion });
+  assert.ok(calls > 0, "default collect still probes");
+  assert.ok(full.components.some((c) => c.id === "gentle-ai"), "default collect keeps probe-backed components");
+}
+
 console.log("ok: lifecycle read-only commands (status/doctor/versions/ownership/report/plan), disabled mutations, menu screen (#282)");

@@ -16,6 +16,16 @@ export const SCHEMA_VERSION = 1;
 export const LIFECYCLE_COMMANDS = ["status", "doctor", "versions", "ownership", "report", "plan"];
 export const MUTATING_COMMANDS = ["sync", "repair", "rollback"];
 
+// Output hygiene: lifecycle results are machine-readable and may be handed
+// to delegated agents, so emitted strings must never carry URL userinfo
+// (credential-bearing sources) or terminal control sequences (hostile or
+// broken `--version` output). Internal matching always uses raw values;
+// redaction happens only at emission (components, findings, receipts).
+export function redactText(value) {
+  if (typeof value !== "string") return value;
+  return value.replace(/[\u0000-\u001f\u007f]/g, "").replace(/([a-z][a-z0-9+.-]*:\/\/)[^/\s@]+@/gi, "$1***@");
+}
+
 const SEMVER_RE = /(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?/;
 
 export function defaultLogDir(env = process.env, platform = process.platform, home = homedir()) {
@@ -135,7 +145,7 @@ function probeVersion(executable, args = ["--version"], timeout = 4000, spawnEnv
     // The process ran: resolution is proven (mirroring command -v), but a
     // non-zero exit means its printed version is not trusted.
     if (!first) return { output: "", version: null, ok: false };
-    return { output: first.trim(), version: parseVersion(first), ok: r.status === 0 };
+    return { output: redactText(first.trim()), version: parseVersion(first), ok: r.status === 0 };
   } catch {
     return null;
   }
@@ -422,6 +432,10 @@ const comp = (fields) => ({
   owner: "setup-ai", desired: null, resolved: null, installed: null,
   registered: null, runtime: null, executable: null, evidence: null,
   conflict: null, state: "NOT_RUN", ...fields,
+  installed: redactText(fields.installed ?? null),
+  registered: redactText(fields.registered ?? null),
+  executable: redactText(fields.executable ?? null),
+  evidence: redactText(fields.evidence ?? null),
 });
 
 export function collectLifecycle(opts = {}) {
@@ -440,13 +454,19 @@ export function collectLifecycle(opts = {}) {
     ? { ...rawEnv, PATH: rawEnv.PATH.split(":").filter((e) => !e.startsWith("/mnt/")).join(":") }
     : rawEnv;
   const probe = opts.probeVersion ?? ((exe, args = ["--version"]) => probeVersion(exe, args, 4000, env));
+  // Selective collection: commands that do not emit probe-backed, receipt,
+  // or last-run sections must not pay for spawning version probes up front.
+  // Defaults preserve the full snapshot (menu screen, existing callers).
+  const wantProbes = opts.probes !== false;
+  const wantReceipts = opts.receipts !== false;
+  const wantLastRun = opts.lastRun !== false;
   const logDir = defaultLogDir(env, platform, home);
   const stateDir = defaultStateDir(env, platform, home);
   const agentDir = piAgentDir(env, home);
   const settings = readSettings(agentDir);
   let receipts = [];
   let receiptsUnreadable = false;
-  try { receipts = readReceipts(stateDir, agentDir); } catch { receiptsUnreadable = true; }
+  if (wantReceipts) { try { receipts = readReceipts(stateDir, agentDir); } catch { receiptsUnreadable = true; } }
   const liveSources = new Set(settings.packages.map(entrySource).filter(Boolean));
   const liveSourceList = settings.packages.map(entrySource).filter(Boolean);
   // Ownership requires exactly one live registration for the identity: with
@@ -465,14 +485,14 @@ export function collectLifecycle(opts = {}) {
   const ownedIdentities = new Set(
     enrichedReceipts.filter((r) => r.live).map((r) => r.identity.toLowerCase()).filter(Boolean),
   );
-  const { lastRun, reports, moduleOutcomes } = readLastRun(logDir);
+  const { lastRun, reports, moduleOutcomes } = wantLastRun ? readLastRun(logDir) : { lastRun: null, reports: [], moduleOutcomes: {} };
   let logsUnreadable = false;
-  try { readdirSync(logDir); } catch (e) { logsUnreadable = e?.code !== "ENOENT"; } // absent dir = no runs yet, not an error
+  if (wantLastRun) { try { readdirSync(logDir); } catch (e) { logsUnreadable = e?.code !== "ENOENT"; } } // absent dir = no runs yet, not an error
   const findings = [];
   const components = [];
 
   const finding = (id, component, severity, message, remediation) =>
-    findings.push({ id, component, severity, message, remediation });
+    findings.push({ id, component: redactText(component), severity, message: redactText(message), remediation: redactText(remediation) });
 
   if (receiptsUnreadable) {
     finding("receipts-unreadable", "ownership", "error", `ownership receipts directory could not be read: ${join(stateDir, "ownership", "pi-packages")}`, "fix directory permissions; unreadable evidence is never treated as no receipts");
@@ -483,6 +503,10 @@ export function collectLifecycle(opts = {}) {
     finding("logs-unreadable", "report", "error", `newest log file could not be read: ${lastRun.file}`, "fix file permissions; an unreadable newest log is never silently skipped for an older run");
   }
 
+  let piResolved = false;
+  let piVersion = null;
+  const pewIdentity = "npm:pi-extensible-workflows";
+  if (wantProbes) {
   // --- pi itself -----------------------------------------------------------
   // The Bash installer prepends ~/.pi/bin before resolving pi, so it wins
   // over the caller's PATH whenever it exists and is executable.
@@ -502,15 +526,15 @@ export function collectLifecycle(opts = {}) {
   }
   if (!piProbeRaw && !piExecutable) { piProbeRaw = probe("pi"); if (piProbeRaw) piExecutable = "pi (PATH)"; }
   const piProbe = piProbeRaw && piProbeRaw.ok !== false ? piProbeRaw : null;
-  const piResolved = piProbeRaw !== null; // binary resolved, even if its probe failed
-  const piVersion = piProbe?.version ?? null;
+  piResolved = piProbeRaw !== null; // binary resolved, even if its probe failed
+  piVersion = piProbe?.version ?? null;
   const piBelowNative = piVersion ? compareVersions(piVersion, parseVersion("0.99.0")) < 0 : false;
   components.push(comp({
     id: "pi", label: "Pi coding agent", owner: "pi",
     desired: ">=0.99.0 (native MCP)",
     installed: piVersion?.text ?? null,
     executable: piExecutable,
-    evidence: piProbe ? `pi --version: ${piProbe.output}` : (settings.status === "ok" ? agentDir : null),
+    evidence: piProbe ? `pi --version: ${piProbe.version?.text ?? "unparseable"}` : (settings.status === "ok" ? agentDir : null),
     state: piVersion ? (piBelowNative ? "drift" : "ok") : settings.status === "ok" ? "drift" : "missing",
   }));
   if (piBelowNative) {
@@ -559,7 +583,6 @@ export function collectLifecycle(opts = {}) {
   }
 
   // --- registrations in pi settings ----------------------------------------
-  const pewIdentity = "npm:pi-extensible-workflows";
   const pewSpecs = registeredSpecs(settings, pewIdentity);
   const pinnedVer = env.PI_WORKFLOW_VERSION?.trim() || null;
   const dotenvDir = env.DOTENV_DIR || join(home, "git", "personale", "pi.dev", "pi-dotenv");
@@ -678,6 +701,7 @@ export function collectLifecycle(opts = {}) {
       `installed roots disagree: ${pewInstalledRoots.map((r) => `${r.label}=${r.version}`).join(", ")}`,
       "re-run the pi-workflows module so every root resolves the same version");
   }
+  } // wantProbes
 
   const gentlePiSpecs = registeredSpecs(settings, "npm:gentle-pi");
   // Registration alone is not an install: the installers also verify the
@@ -776,13 +800,18 @@ export function collectLifecycle(opts = {}) {
     const handled = new Set([pewIdentity, "npm:gentle-pi", "npm:gentle-engram", "npm:pi-mcp-adapter"]);
     const byIdentity = new Map();
     for (const s of settings.packages.map(entrySource).filter(Boolean)) {
+      // Group by the raw identity: redacted identities would collapse
+      // distinct credential-bearing sources into a false duplicate.
       const id = packageIdentity(s, agentDir);
       byIdentity.set(id, [...(byIdentity.get(id) ?? []), s]);
     }
     for (const [identity, specs] of byIdentity) {
       if (specs.length > 1 && !handled.has(identity)) {
-        finding("duplicate-package-registration", identity, "warn",
-          `${identity} registered ${specs.length} times (${specs.join(", ")})`,
+        // Display identity derives from the redacted spec: the raw identity
+        // truncates a credential URL at its userinfo @ and would leak it.
+        const displayId = packageIdentity(redactText(specs[0]), agentDir) ?? identity;
+        finding("duplicate-package-registration", displayId, "warn",
+          `${displayId} registered ${specs.length} times (${specs.join(", ")})`,
           "keep exactly one registration per package");
       }
     }
@@ -828,7 +857,20 @@ export function collectLifecycle(opts = {}) {
     generatedAt: new Date().toISOString(),
     logDir, stateDir, piAgentDir: agentDir,
     settings: { status: settings.status, path: settings.path, packages: settings.packages.length },
-    components, modules, findings, receipts: enrichedReceipts,
+    components, modules, findings,
+    // Receipt identities truncate a credential URL at its userinfo @, so
+    // the @-anchored redaction cannot see them. Scrub the recorded
+    // identity's authority segment in place when (and only when) its
+    // source carried userinfo: scheme/path stay visible so an invalid
+    // receipt's mismatch remains exposed, the credential does not.
+    receipts: enrichedReceipts.map((r) => {
+      const source = redactText(r.source);
+      let identity = redactText(r.identity);
+      if (source && source !== r.source && typeof identity === "string") {
+        identity = identity.replace(/^(.*:\/\/)[^/\s@]+/, "$1***");
+      }
+      return { ...r, identity, source };
+    }),
     lastRun, reports,
   };
 }
