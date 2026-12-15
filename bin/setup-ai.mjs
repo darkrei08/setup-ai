@@ -19,6 +19,9 @@
 //   npx @darkrei08/setup-ai --dry-run       # report the install plan without writing
 //   npx @darkrei08/setup-ai --uninstall [--yes] [--only ...] [--purge]
 //   npx @darkrei08/setup-ai --list | --help
+// Lifecycle (read-only, additive; --json for machine-readable output):
+//   setup-ai status|doctor|versions|ownership|report|plan [--json]
+//   sync|repair|rollback are reserved and currently disabled with a reason.
 // ============================================================================
 
 import { spawn } from "node:child_process";
@@ -26,6 +29,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import process from "node:process";
 import { chosenNames, createRenderer, initState, reduce, splitKeys, view } from "./menu.mjs";
+import { LIFECYCLE_COMMANDS, MUTATING_COMMANDS, collectLifecycle, lifecycleLines } from "./lifecycle.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PKG_ROOT = join(__dirname, "..");
@@ -165,7 +169,13 @@ function interactiveMenu() {
     stdin.setEncoding("utf8");
 
     const render = createRenderer(process.stdout);
-    const draw = (state) => render(view(state, menuModules, process.stdout.columns));
+    let menuConfig;
+    try {
+      menuConfig = { lifecycleLines: lifecycleLines(lifecycleSnapshot()) };
+    } catch (err) {
+      menuConfig = { lifecycleLines: [`lifecycle snapshot unavailable: ${err?.message || err}`] };
+    }
+    const draw = (state) => render(view(state, menuModules, process.stdout.columns, menuConfig));
     let state = initState(menuModules);
     draw(state);
 
@@ -189,7 +199,7 @@ function interactiveMenu() {
     let escTimer = null;
     const applyKeys = (keys) => {
       for (const key of keys) {
-        state = reduce(state, key, menuModules);
+        state = reduce(state, key, menuModules, menuConfig);
         if (state.done) break;
       }
       if (state.done === "quit") {
@@ -229,7 +239,118 @@ function defaultSelection() {
   return menuModules.filter((m) => m.core).map((m) => m.name);
 }
 
+// ---- lifecycle commands (read-only; see docs/lifecycle-commands.md) -------
+function lifecycleSnapshot() {
+  return collectLifecycle({ pkgRoot: PKG_ROOT, modules: MODULES });
+}
+
+function lifecyclePayload(cmd, snap, planRows) {
+  const base = { schema: snap.schema, command: cmd, generatedAt: snap.generatedAt };
+  if (cmd === "plan") return { ...base, verified: false, note: "selection plan only; run with --dry-run for the installer-verified plan", modules: planRows.map((m) => ({ name: m.name, core: m.core, category: m.category, action: "selected" })) };
+  if (cmd === "status" || cmd === "versions") return { ...base, components: snap.components, modules: snap.modules, lastRun: snap.lastRun };
+  if (cmd === "doctor") return { ...base, findings: snap.findings, components: snap.components };
+  if (cmd === "ownership") return { ...base, receipts: snap.receipts, settings: snap.settings };
+  if (cmd === "report") return { ...base, logDir: snap.logDir, lastRun: snap.lastRun, reports: snap.reports };
+  return base;
+}
+
+function textLifecycle(cmd, snap, planRows) {
+  const out = [];
+  if (cmd === "status") {
+    out.push(`settings: ${snap.settings.status} (${snap.settings.path})`);
+    out.push(`last run: ${snap.lastRun ? `${snap.lastRun.outcome ?? "unknown"} — ${snap.lastRun.file}` : "NOT RUN"}`);
+    for (const c of snap.components) {
+      const detail = [c.installed && `installed ${c.installed}`, c.registered && `registered ${c.registered}`, c.executable && c.executable].filter(Boolean).join(" · ");
+      out.push(`  ${c.state.padEnd(8)} ${c.id.padEnd(26)} ${c.owner.padEnd(8)} ${detail}${c.conflict ? ` [${c.conflict}]` : ""}`);
+    }
+    out.push("modules:");
+    for (const m of snap.modules) out.push(`  ${m.state.padEnd(8)} ${m.id}`);
+  } else if (cmd === "versions") {
+    for (const c of snap.components) {
+      out.push(`${c.id}: desired=${c.desired ?? "-"} resolved=${c.resolved ?? "-"} installed=${c.installed ?? "-"} registered=${c.registered ?? "-"} runtime=${c.runtime ?? "NOT RUN"}`);
+    }
+  } else if (cmd === "doctor") {
+    if (!snap.findings.length) out.push("doctor: no findings");
+    for (const f of snap.findings) out.push(`  ${f.severity.padEnd(5)} ${f.component} ${f.id}: ${f.message}\n        fix: ${f.remediation}`);
+  } else if (cmd === "ownership") {
+    out.push(`receipts: ${join(snap.stateDir, "ownership", "pi-packages")}`);
+    if (!snap.receipts.length) out.push("  (none — no installer-owned Pi package registrations recorded)");
+    for (const r of snap.receipts) out.push(`  ${r.identity ?? "?"} <- ${r.source ?? "?"}${r.invalid ? " [INVALID RECEIPT]" : r.live ? "" : " [ORPHANED — source not currently registered]"}`);
+    out.push("registrations without a receipt are treated as user-owned and preserved");
+  } else if (cmd === "report") {
+    out.push(`log dir: ${snap.logDir}`);
+    out.push(`last run: ${snap.lastRun ? `${snap.lastRun.outcome ?? "unknown"} — ${snap.lastRun.file}` : "NOT RUN (no run_summary found)"}`);
+    out.push(`classification: ${snap.lastRun?.outcome === "failed" ? "failed" : snap.lastRun ? (snap.lastRun.outcome ?? "-") : "NOT RUN"}`);
+    for (const r of snap.reports) out.push(`  ${r.file} (${r.size ?? "?"} bytes)`);
+    if (!snap.reports.length) out.push("  (no engineering reports)");
+  } else if (cmd === "plan") {
+    out.push("plan (selection only, unverified — use --dry-run for the installer-verified plan):");
+    for (const m of planRows) out.push(`  selected ${m.name} [${m.core ? "core" : "optional"}] ${m.desc}`);
+  }
+  return out.join("\n");
+}
+
+function runLifecycle(cmd) {
+  const asJson = has("--json");
+  if (MUTATING_COMMANDS.includes(cmd)) {
+    const reason = `${cmd} is not yet enabled: its ownership/rollback contract is not proven for this operation. Use --dry-run to preview and --uninstall for removal.`;
+    if (asJson) console.log(JSON.stringify({ schema: 1, command: cmd, state: "disabled", reason }, null, 2));
+    else { console.log(`setup-ai launcher · ${process.platform}`); console.error(reason); }
+    process.exitCode = 2;
+    return;
+  }
+  const snap = lifecycleSnapshot();
+  let planRows = null;
+  if (cmd === "plan") {
+    const only = getVal("--only");
+    const wanted = only ? only.split(",").map((x) => x.trim()).filter(Boolean) : null;
+    // Bare install targets the core set, so a bare plan must too.
+    planRows = wanted ? MODULES.filter((m) => wanted.includes(m.name)) : MODULES.filter((m) => m.core);
+  }
+  if (asJson) console.log(JSON.stringify(lifecyclePayload(cmd, snap, planRows), null, 2));
+  else {
+    console.log(`setup-ai launcher · ${process.platform}`);
+    console.log(textLifecycle(cmd, snap, planRows));
+  }
+  if (cmd === "doctor" && snap.findings.some((f) => f.severity === "error")) process.exitCode = 1;
+}
+
 async function main() {
+  // Lifecycle subcommands come first: with --json their stdout must be pure
+  // JSON, so they must not print the usual first line.
+  const sub = argv[0];
+  // Error paths keep the always-first-line contract (banner on stdout,
+  // diagnostics on stderr); only successful --json output stays pure JSON.
+  const banner = () => console.log(`setup-ai launcher · ${process.platform}`);
+  if (LIFECYCLE_COMMANDS.includes(sub) || MUTATING_COMMANDS.includes(sub)) {
+    const bad = argv.slice(1).filter((a, i) => a !== "--json" && a !== "--only" && !a.startsWith("--only=") && argv[i] !== "--only");
+    if (bad.length) { banner(); console.error(`Unknown argument(s) for '${sub}': ${bad.join(", ")}.`); process.exitCode = 2; return; }
+    if (argv.filter((a) => a === "--only" || a.startsWith("--only=")).length > 1) { banner(); console.error("--only may be given at most once."); process.exitCode = 2; return; }
+    const onlyGiven = argv.includes("--only") || argv.some((a) => a.startsWith("--only="));
+    if (onlyGiven && sub !== "plan") { banner(); console.error(`--only is only valid with the plan command (got '${sub}').`); process.exitCode = 2; return; }
+    if (sub === "plan" && onlyGiven) {
+      const onlyVal = getVal("--only");
+      const names = onlyVal ? onlyVal.split(",").map((x) => x.trim()).filter(Boolean) : [];
+      if (!names.length) { banner(); console.error("--only requires a non-empty comma-separated module list."); process.exitCode = 2; return; }
+      const known = new Set(MODULES.map((m) => m.name));
+      const unknownNames = names.filter((n) => !known.has(n));
+      if (unknownNames.length) { banner(); console.error(`Unknown module(s) in --only: ${unknownNames.join(", ")}.`); process.exitCode = 2; return; }
+    }
+    return runLifecycle(sub);
+  }
+  if (sub && !sub.startsWith("-")) {
+    banner();
+    console.error(`Unknown command '${sub}'. Lifecycle commands: ${LIFECYCLE_COMMANDS.join(", ")}; install flags: --help, --list, --only, --all, --dry-run, --uninstall.`);
+    process.exitCode = 2;
+    return;
+  }
+  if (has("--json")) {
+    banner();
+    console.error("--json requires a lifecycle command (status|doctor|versions|ownership|report|plan).");
+    process.exitCode = 2;
+    return;
+  }
+
   // Always emit a first line so the user sees the launcher started, even if
   // something downstream fails (this is what "npx returns to prompt silently"
   // needed).

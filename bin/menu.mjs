@@ -7,6 +7,7 @@ export const PRESETS = [
   { id: "custom", label: "Custom", desc: "Pick modules by category" },
   { id: "minimal", label: "Minimal", desc: "base, node, pi" },
   { id: "gentle-ai", label: "Gentle AI", desc: "Foundation + Gentle AI workflows" },
+  { id: "lifecycle", label: "Lifecycle", desc: "Status, versions, doctor (read-only)" },
 ];
 const MINIMAL = ["base", "node", "pi"];
 const GENTLE_AI = ["base", "node", "pi", "pi-workflows", "gentle-ai"];
@@ -61,12 +62,14 @@ export function normalizeKey(raw) {
   if (raw === "\r" || raw === "\n") return "enter";
   if (raw === "\x1b" || raw === "\x7f" || raw === "\b") return "back";
   if (raw === "a") return "all";
+  if (raw === "l") return "lifecycle";
   if (raw === "q" || raw === "\x03") return "quit";
   return null;
 }
 
 const rowCount = (s, modules, config) =>
-  s.screen === "preset" ? cfgOf(config).presets.length
+  s.screen === "lifecycle" ? Math.max(0, (cfgOf(config).lifecycleLines ?? []).length)
+    : s.screen === "preset" ? cfgOf(config).presets.length
     : s.screen === "categories" ? categoriesOf(modules, config).length + 1
       : s.screen === "modules" ? inCategory(modules, s.category).length + 2
         : s.screen === "extras" ? inCategory(modules, "Extras").length + 2
@@ -85,10 +88,16 @@ export function reduce(state, rawKey, modules, config) {
     if (n) s.cursor = (s.cursor + (key === "up" ? -1 : 1) + n) % n;
     return s;
   }
+  if (s.screen === "lifecycle") {
+    if (key === "back") return go("preset");
+    return s;
+  }
   if (s.screen === "preset") {
     if (key === "back") return { ...s, done: "quit" };
+    if (key === "lifecycle") return go("lifecycle");
     if (key !== "enter") return s;
     const id = cfg.presets[s.cursor].id;
+    if (id === "lifecycle") return go("lifecycle");
     s.custom = id === "custom";
     if (s.custom) return go("categories");
     s.selected = new Set(presetSelection(id, modules, cfg));
@@ -218,9 +227,15 @@ export function view(state, modules, cols, config) {
   if (state.screen === "preset") {
     lines.push(`  ${H("Step 1/3: choose a preset")}`, `  ${M("Arrows/j-k move   Enter select   q quit")}`, "");
     cfg.presets.forEach((p, i) => {
-      const count = p.id === "custom" ? "" : `${presetSelection(p.id, modules, cfg).length} modules`;
+      const count = (p.id === "custom" || p.id === "lifecycle") ? "" : `${presetSelection(p.id, modules, cfg).length} modules`;
       lines.push(`${pointer(i === state.cursor)} ${p.label.padEnd(12)} ${count.padEnd(11)} ${p.desc}`);
     });
+  } else if (state.screen === "lifecycle") {
+    const all = cfg.lifecycleLines ?? ["lifecycle snapshot unavailable"];
+    const page = 16;
+    const offset = Math.min(state.cursor ?? 0, Math.max(0, all.length - page));
+    lines.push(`  ${H("Lifecycle (read-only)")}`, `  ${M("Arrows/j-k scroll   Esc back   q quit")}`, "");
+    for (const l of all.slice(offset, offset + page)) lines.push(`  ${l}`);
   } else if (state.screen === "categories") {
     lines.push(`  ${H("Step 2/3: pick a category")} (${B(count)})`, `  ${M("Arrows/j-k move   Enter open   Esc back   q quit")}`, "");
     categoriesOf(modules, cfg).forEach((c, i) => {

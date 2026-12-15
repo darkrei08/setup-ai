@@ -1,0 +1,20 @@
+╔══════════════════════════════════════════════════════════════════════╗
+║                          AI Dev Suite setup                          ║
+╚══════════════════════════════════════════════════════════════════════╝
+  Lifecycle (read-only)
+  Arrows/j-k scroll   Esc back   q quit
+  logs: /tmp/lc-fixture/logs
+  settings: ok (/tmp/lc-fixture/agent/settings.json)
+  last run: failed — /tmp/lc-fixture/logs/setup_20261215T000000Z.jsonl
+  components:
+    ok       pi — installed 1.10.0 · pi (PATH)
+    conflict gentle-ai — installed 5.2.0 · gentle-ai (PATH) [stale-cli]
+    conflict pi-extensible-workflows — installed pi npm root=6.4.0, pi extensions root=6.2.2 · regi
+    conflict gentle-pi — registered npm:gentle-pi, npm:gentle-pi [duplicate-registration]
+    conflict pi-mcp-adapter — registered npm:pi-mcp-adapter [retired-present]
+    conflict engram-mcp — registered engram, engram-copy [duplicate-registration]
+  findings: 6
+    error gentle-ai-stale: effective gentle-ai is 5.2.0, below the pinned 5.3.0
+    error pew-duplicate-registration: 2 PEW registrations: npm:pi-extensible-workflows@6.4.0, npm:p
+    warn  pew-version-drift: installed roots disagree: pi npm root=6.4.0, pi extensions root=6.2.2
+Aborted.

@@ -2,7 +2,7 @@
 <#
 ==============================================================================
  AI Dev Suite - Engineering Excellence Edition (Windows)
- Version: 4.3.1
+ Version: 4.4.0
 
  Windows-native installer, sibling of setup-ai.sh. Uses each tool's official
  Windows method: winget for language runtimes, vendor installers where documented,
@@ -62,7 +62,7 @@ try {
     Write-Warning "Could not set UTF-8 console encoding: $($_.Exception.Message)"
 }
 
-$ScriptVersion = "4.3.1"
+$ScriptVersion = "4.4.0"
 $ScriptPath = $PSCommandPath
 $ScriptDir = Split-Path -Parent $ScriptPath
 $DryRunRoot = $null
@@ -187,7 +187,7 @@ $Npm12InstallScriptPackages = @('gentle-pi','node-pty','pi-tool-display')
 # Module 'extras' entries are selectable one by one (-Extras id[,id...]); their agents
 # must be universal (shared ~/.agents/skills root) because they are staged before the
 # canonical copy. Every install runs:
-#   npx $SkillsCliSpec add <source> --skill <skill> --global --agent <agent> --copy --yes
+#   npx $SkillsCliSpec add <source> --skill <skill> --global --agent <agent>... --copy --yes (one invocation per source)
 $SkillRegistry = @(
     @{ Id = 'herdr';      Module = 'skills'; Source = 'herdrdev/herdr';                      Skills = @('herdr');                                                                                      Agents = @('*') }
     @{ Id = 'mattpocock'; Module = 'skills'; Source = 'mattpocock/skills';                   Skills = @('triage','grill-me','grilling','wayfinder','domain-modeling','prototype','research');          Agents = @('*') }
@@ -2109,26 +2109,28 @@ function Mod-Ee {
     Write-Log INFO "engineering-excellence" "start" "Engineering Excellence"
     if (-not (Test-Cmd npx)) { throw "npx not found; engineering-excellence cannot be installed (install the node module first)" }
     $agents = Get-TargetSkillAgents
-    foreach ($a in $agents) {
-        Push-Location -LiteralPath $HOME
-        try {
-            Invoke-Step -Phase "engineering-excellence" -Action {
-                npx --yes $SkillsCliSpec add $EE_Slug --skill $EE_Skill --global --agent $a --copy --yes
-            }
-        } finally { Pop-Location }
-    }
+    Push-Location -LiteralPath $HOME
+    try {
+        Invoke-Step -Phase "engineering-excellence" -Action {
+            $npxArgs = New-SkillInstallArguments -Source $EE_Slug -Skills $EE_Skill -Agent $agents
+            npx @npxArgs
+        }
+    } finally { Pop-Location }
     Assert-SkillInstalledForAgents -Phase "engineering-excellence" -Skill $EE_Skill -Agents $agents
 }
 
 # Installs the shared skill stack via `npx skills add`; the upstream dotenv
 # setup also installs its own copy on Linux, and both paths are idempotent.
 function New-SkillInstallArguments {
-    param([string]$Source, [string[]]$Skills, [string]$Agent)
+    param([string]$Source, [string[]]$Skills, [string[]]$Agent)
     # PowerShell joins an array into ONE argument for a native command, and the CLI
     # then reads "triage grill-me ..." as a single skill name and matches nothing.
     # Splat the result so each skill name stays its own argument.
     $skillList = @($Skills | ForEach-Object { $_ -split '\s+' } | Where-Object { $_ })
-    return @('--yes', $SkillsCliSpec, 'add', $Source, '--skill') + $skillList + @('--global', '--agent', $Agent, '--copy', '--yes')
+    # Repeated --agent flags target every agent in ONE invocation (upstream
+    # supported), so each source is fetched once instead of once per agent.
+    $agentArgs = @($Agent | ForEach-Object { '--agent', $_ })
+    return @('--yes', $SkillsCliSpec, 'add', $Source, '--skill') + $skillList + @('--global') + $agentArgs + @('--copy', '--yes')
 }
 
 function Mod-Skills {
@@ -2140,15 +2142,13 @@ function Mod-Skills {
         $skills = $entry.Skills
         # '*' means every detected agent; anything else is the entry's own list.
         $entryAgents = if ($entry.Agents -contains '*') { $agents } else { $entry.Agents }
-        foreach ($a in $entryAgents) {
-            Push-Location -LiteralPath $HOME
-            try {
-                Invoke-Step -Phase "skills" -Action {
-                    $npxArgs = New-SkillInstallArguments -Source $src -Skills $skills -Agent $a
-                    npx @npxArgs
-                }
-            } finally { Pop-Location }
-        }
+        Push-Location -LiteralPath $HOME
+        try {
+            Invoke-Step -Phase "skills" -Action {
+                $npxArgs = New-SkillInstallArguments -Source $src -Skills $skills -Agent $entryAgents
+                npx @npxArgs
+            }
+        } finally { Pop-Location }
     }
     foreach ($skill in $UpstreamSkillNames) {
         Assert-SkillInstalledForAgents -Phase "skills" -Skill $skill -Agents $agents

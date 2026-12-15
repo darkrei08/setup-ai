@@ -198,8 +198,10 @@ The herdr terminal multiplexer, through its official installer.
 
 Skills come from one declarative registry (`SKILL_REGISTRY` in `setup-ai.sh`,
 `$SkillRegistry` in `setup-ai.ps1`; entries `id|module|source|skills|agents`). Each
-install runs `npx skills@latest add <source> --skill <skill> --global --agent <agent>
---copy --yes` (extras agents default to `pi`). `--extras taste,humanizer,heroui`
+install runs `npx skills@latest add <source> --skill <skill> --global --agent <agent> --copy --yes`,
+once per entry and agent (extras entries target `pi` only, so one call per entry).
+The `ee`/`skills` modules batch all of their agents into one invocation per
+source with repeated `--agent` flags. `--extras taste,humanizer,heroui`
 (`-Extras` on Windows) installs only the chosen entries; `--only extras` installs
 everything below. The menu lists each entry under Extras.
 

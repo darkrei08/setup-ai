@@ -86,6 +86,7 @@ run for the exact candidate commit reports `gate`, both `platform` jobs and
 | `rotator-task-receipts.ps1` | 1 gate, 3 matrix |
 | `sec01`..`sec14` pin suites | 1 gate |
 | `skills-registry.sh` | 3 matrix |
+| `skills-batching.sh` | 1 gate |
 | `uninstall-path-in-home.sh` | 1 gate |
 | `version-parity.sh` | 1 gate, 2 platform, 3 matrix |
 | `container-c1-repro.sh` | manual: its header carries the exact `docker run` line |

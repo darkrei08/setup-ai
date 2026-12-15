@@ -54,3 +54,36 @@ Removal of any root requires a runtime experiment proving the remaining
 consumers still resolve, register, and execute workflows — tracked on
 #280 with PEW #21/#22 coordination. Reducing footprint (one measured
 6.4.0 tree is ~tens of MB) is not worth an unproven resolution change.
+
+## Measured runtime matrix (2026-12-15, herdr host)
+
+Method: each physical copy's entry module was loaded in Node with a
+recording fake-pi (no provider call), counting registration calls.
+`setup-ai doctor` now reports root version drift between runs.
+
+| Root | Version | Import result | Registrations recorded |
+|---|---|---|---|
+| Pi managed npm root | 6.4.0 | fails standalone: peer `@earendil-works/pi-coding-agent` is host-provided at Pi load time | n/a (host loader supplies the peer) |
+| Pi extensions root (pnpm store 6.4.0) | 6.4.0 | loads | 25 calls: 6 `on`, 8 `events.on`, 6 tools, 2 commands, 3 entry renderers |
+| pi-dotenv local root | **6.2.2** | loads | 25 calls: 6 `on`, 8 `events.on`, 6 tools, 1 command, 1 shortcut, 3 entry renderers |
+
+Findings from the probe:
+
+- **Version drift changes the registration surface**: 6.2.2 registers a
+  shortcut and one command; 6.4.0 registers two commands and no shortcut.
+  Drift is therefore observable behavior, not just a number.
+- **No global singleton pollution**: loading copies added no new
+  `globalThis` properties.
+- On this host the default agent dir has exactly one PEW registration
+  (`npm:pi-extensible-workflows`, floating) and no loose
+  `pi-ext-workflows` barrel entry under `extensions/`, so the managed
+  copy is the only instance in a default session. The dotenv-local copy
+  serves sessions whose agent dir is the dotenv checkout.
+
+**Still NOT RUN**: an isolated real-Pi session with both consumers
+enabled in one agent dir, counting duplicate handler invocations. A
+credential-free isolated agent dir cannot start `pi list`/sessions: Pi
+requires a configured provider (it validates credentials at startup),
+and copying `auth.json` into a fixture was deliberately not done. That
+experiment needs an authorized provider credential in the disposable
+agent dir; until then #280 stays open with this matrix as evidence.

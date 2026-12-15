@@ -1,6 +1,11 @@
 # Lifecycle commands — design (LC-07, map #275)
 
-Status: design accepted direction; read-only phase first. No new state
+Status: read-only commands implemented in `bin/lifecycle.mjs` + launcher
+(`status`, `doctor`, `versions`, `ownership`, `report`, `plan`, all with
+`--json`); `sync`/`repair`/`rollback` are reserved and refuse with a precise
+reason until their ownership/rollback contracts are proven. Regression
+suite: `tests/lifecycle.test.mjs` (runs in `npm test`, hence in the release
+gate). No new state
 framework: lifecycle reads the **existing** ownership receipts, module
 registry, settings readbacks, and JSONL run logs the installer already
 writes. OS-specific provisioning stays in `setup-ai.sh` / `setup-ai.ps1`;
@@ -14,7 +19,7 @@ platform-independent read models live in the Node launcher
 | `setup-ai status` | read-only | Per-module observed state from receipts + settings readback: installed version, registered spec, owner, last run outcome. |
 | `setup-ai doctor` | read-only | Actionable findings with remediation hints: stale CLI below policy, retired adapter present under native MCP, duplicate registrations, settings conflicts, version drift across roots. Never mutates. |
 | `setup-ai versions` | read-only | Desired vs resolved vs installed vs registered per component. |
-| `setup-ai plan` | read-only | What `install`/`sync` would change (reuses dry-run planning). |
+| `setup-ai plan` | read-only | The selected module set (unverified selection; `--dry-run` gives the installer-verified plan). |
 | `setup-ai report` | read-only | Latest persistent engineering report path + run summary classification. |
 | `setup-ai ownership` | read-only | Receipt inventory: what setup-ai owns, what it must never overwrite. |
 | `setup-ai sync` | mutate | Reconcile config only (dotenv merge + registration policy), no reinstalls. Later phase. |
