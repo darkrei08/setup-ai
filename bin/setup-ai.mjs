@@ -240,8 +240,14 @@ function defaultSelection() {
 }
 
 // ---- lifecycle commands (read-only; see docs/lifecycle-commands.md) -------
-function lifecycleSnapshot() {
-  return collectLifecycle({ pkgRoot: PKG_ROOT, modules: MODULES });
+function lifecycleSnapshot(cmd) {
+  // Selective collection: ownership emits receipts+settings only, report
+  // emits log evidence only; neither pays for version probes. status,
+  // versions, doctor and the menu screen take the full snapshot.
+  const sections = cmd === "ownership" ? { probes: false, lastRun: false }
+    : cmd === "report" ? { probes: false, receipts: false }
+    : {};
+  return collectLifecycle({ pkgRoot: PKG_ROOT, modules: MODULES, ...sections });
 }
 
 function lifecyclePayload(cmd, snap, planRows) {
@@ -299,7 +305,11 @@ function runLifecycle(cmd) {
     process.exitCode = 2;
     return;
   }
-  const snap = lifecycleSnapshot();
+  // plan emits the module selection only; collecting a probe-backed
+  // snapshot for it would spawn version probes whose results are unused.
+  const snap = cmd === "plan"
+    ? { schema: 1, generatedAt: new Date().toISOString() }
+    : lifecycleSnapshot(cmd);
   let planRows = null;
   if (cmd === "plan") {
     const only = getVal("--only");
