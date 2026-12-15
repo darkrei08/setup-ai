@@ -5,6 +5,21 @@ All notable changes to `@darkrei08/setup-ai` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.4.0] - 2026-12-15
+
+### Added
+
+- Read-only lifecycle commands in the Node launcher: `status`, `doctor`, `versions`, `ownership`, `report`, `plan` (all with `--json`, schema v1), backed by `bin/lifecycle.mjs` over the existing receipts, settings readback and persistent logs. Doctor reports duplicate registrations, installer-owned stale pins, retired `pi-mcp-adapter` under native MCP, duplicate Engram entries, a below-policy effective `gentle-ai` (incl. vendor shadowing), PEW root version drift, and malformed settings — and exits non-zero on errors. `sync`/`repair`/`rollback` are reserved and refuse with a precise reason until their ownership/rollback contracts are proven. The interactive menu gains a read-only Lifecycle screen (key `l`) fed by the same snapshot (#282).
+
+### Fixed
+
+- Skills installation batches one CLI invocation per source with repeated `--agent` flags (upstream supported) instead of one invocation per agent: 6 sources instead of ~36 for six detected agents. Verified per-agent afterwards, unchanged (#281).
+- Release gate: the container matrix attributes failures per gate (image digest, failing gate, exit code, duration, tail), never shares stdin with its gates, and fails rows on image-pull errors; suites that existed with no runner are assigned one (`docs/test-runners.md`). The publish workflow now refuses to publish unless the exact candidate commit's push-to-main CI is fully green.
+
+### Certification
+
+- v4.3.1 certified against the corrected harness with zero product defects found; evidence in `docs/release-v4.3.1-certification.md`.
+
 ## [4.3.1] - 2026-12-14
 
 ### Fixed

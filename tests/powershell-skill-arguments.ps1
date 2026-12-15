@@ -42,4 +42,15 @@ if (($fromString -notcontains 'triage') -or ($fromString -notcontains 'grill-me'
     throw "A space-separated skill string was not split: $($fromString -join ' ')"
 }
 
+# Multiple agents ride one invocation as repeated --agent flags (upstream supported):
+# one fetch per source instead of one per agent.
+$multi = @(New-SkillInstallArguments -Source 'mattpocock/skills' -Skills $skills -Agent @('pi', 'claude-code', 'codex'))
+$joined = $multi -join ' '
+if ($joined -notmatch '--agent pi --agent claude-code --agent codex --copy') {
+    throw "Multi-agent arguments look wrong: $joined"
+}
+if (@($multi | Where-Object { $_ -eq '--agent' }).Count -ne 3) {
+    throw "Expected three --agent flags: $joined"
+}
+
 'Skill argument checks passed.'
