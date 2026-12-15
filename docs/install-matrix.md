@@ -21,6 +21,6 @@ result.
 | LEA | vendored `wz-ai-context-formats.cjs` | copy; verify `node -e 'require(<path>).encodeLEA(...)'` -> exit 0 | same | same |
 | graphify | `graphify` / `graphify-mcp` | Provision official `uv` into the user-local bin directory when absent; run `uv tool install "graphifyy[mcp]"`; verify `graphify --version` | same | same |
 | LLMLingua | isolated Python module | Provision official `uv` into the user-local bin directory when absent; run `uv venv --python 3.12`; install `llmlingua==0.2.2 torch==2.6.0+cpu` from the CPU index; verify the CPU import | same | same |
-| Engineering Excellence | skill | `npx skills@latest add darkrei08/Engineering-Excellence --agent <agent>` | same | same |
+| Engineering Excellence | skill | `npx skills@latest add darkrei08/Engineering-Excellence --agent <agent> ...` (batched, one invocation) | same | same |
 
 Back to the [README](../README.md) · Related: [modules](./modules.md).

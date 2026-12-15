@@ -118,6 +118,9 @@ bash tests/llmlingua-venv.sh
 step 'Gentle AI configurator retry behavior'
 bash tests/configurator-retry-check.sh
 
+step 'Skills CLI batching (one invocation per source)'
+bash tests/skills-batching.sh
+
 step 'CLIProxyAPI configuration and Compose (bash)'
 bash tests/cliproxyapi-compose.sh
 

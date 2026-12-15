@@ -198,7 +198,7 @@ ENGINEERING_EXCELLENCE_SKILL="engineering-excellence"
 # its agent "*" means every detected agent. module "extras" entries are selectable one
 # by one (--extras <id>[,<id>...]); their agents must be universal (shared
 # ~/.agents/skills root) because they are staged before the canonical copy.
-# Every install runs: npx ${SKILLS_CLI_SPEC} add <source> --skill <skill> --global --agent <agent> --copy --yes
+# Every install runs: npx ${SKILLS_CLI_SPEC} add <source> --skill <skill> --global --agent <agent> [--agent <agent>...] --copy --yes  # one invocation per source, repeated --agent
 SKILL_REGISTRY=(
     "herdr|skills|herdrdev/herdr|herdr|*"
     "mattpocock|skills|mattpocock/skills|triage,grill-me,grilling,wayfinder,domain-modeling,prototype,research|*"
@@ -2558,30 +2558,27 @@ mod_ee() {
     # Keys are the `skills` CLI agent names (claude-code, gemini-cli, ...), which
     # differ from the config-dir basename; values are the dir we detect them by.
     local agent
-    local installed_any=0
-    local -a target_agents=()
+    local -a target_agents=() agent_args=()
     for agent in "${SKILL_AGENT_NAMES[@]}"; do
         [[ -d "$(agent_config_dir "${agent}")" ]] || continue
-        (
-            cd -- "${HOME}"
-            run_cmd "engineering-excellence" \
-                npx --yes "${SKILLS_CLI_SPEC}" add "${ENGINEERING_EXCELLENCE_SLUG}" \
-                --skill "${ENGINEERING_EXCELLENCE_SKILL}" --global --agent "${agent}" --copy --yes </dev/null
-        )
         target_agents+=("${agent}")
-        installed_any=1
+        agent_args+=(--agent "${agent}")
     done
 
-    if (( installed_any == 0 )); then
+    # One invocation for every agent: the skills CLI accepts repeated --agent
+    # flags (upstream docs, `skills add` examples), so the source is fetched
+    # once instead of once per agent.
+    if (( ${#target_agents[@]} == 0 )); then
         # No agent detected yet - install at least for pi (created by mod_pi).
-        (
-            cd -- "${HOME}"
-            run_cmd "engineering-excellence" \
-                npx --yes "${SKILLS_CLI_SPEC}" add "${ENGINEERING_EXCELLENCE_SLUG}" \
-                --skill "${ENGINEERING_EXCELLENCE_SKILL}" --global --agent pi --copy --yes </dev/null
-        )
         target_agents=(pi)
+        agent_args=(--agent pi)
     fi
+    (
+        cd -- "${HOME}"
+        run_cmd "engineering-excellence" \
+            npx --yes "${SKILLS_CLI_SPEC}" add "${ENGINEERING_EXCELLENCE_SLUG}" \
+            --skill "${ENGINEERING_EXCELLENCE_SKILL}" --global "${agent_args[@]}" --copy --yes </dev/null
+    )
 
     verify_skill_for_agents "engineering-excellence" "${ENGINEERING_EXCELLENCE_SKILL}" "${target_agents[@]}"
     log_event "INFO" "engineering-excellence" "skills_verified" \
@@ -2618,14 +2615,18 @@ mod_skills() {
         else
             IFS=',' read -r -a entry_agents <<< "${agent_csv}"
         fi
+        # One invocation for every agent (repeated --agent flags, upstream
+        # supported): one fetch per source instead of one per agent.
+        local -a agent_args=()
         for agent in "${entry_agents[@]}"; do
-            (
-                cd -- "${HOME}"
-                run_cmd "skills" \
-                    npx --yes "${SKILLS_CLI_SPEC}" add "${source}" \
-                    --skill "${skill_list[@]}" --global --agent "${agent}" --copy --yes </dev/null
-            )
+            agent_args+=(--agent "${agent}")
         done
+        (
+            cd -- "${HOME}"
+            run_cmd "skills" \
+                npx --yes "${SKILLS_CLI_SPEC}" add "${source}" \
+                --skill "${skill_list[@]}" --global "${agent_args[@]}" --copy --yes </dev/null
+        )
     done
 
     local sk
