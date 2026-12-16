@@ -166,6 +166,11 @@ Required toolchain (versions are the ones verified on the old host):
 | shellcheck | any current | release gate |
 | git | any current | everything |
 
+There is no `package-lock.json` and no runtime dependency, so nothing has to be
+installed: `npm test` runs straight on a fresh clone. Do not run `npm ci` (it fails
+without a lockfile) and there is no reason to run `npm install`, which would only
+write a lockfile the repository deliberately does not carry.
+
 Optional but present on the old host: `docker` (container matrix, not running
 during the round), `uv`, `bun`, `go`, `rg`, `fzf`, `jq`, `python3`.
 
@@ -175,7 +180,6 @@ Bootstrap, test and verification commands:
 git clone https://github.com/darkrei08/setup-ai.git
 cd setup-ai
 git switch dev
-npm ci --no-audit --no-fund     # no runtime dependencies; lockfile only
 npm test                        # launcher, menu, context-tools, registry-state
 bash tests/release-gate.sh      # the full local gate, same one CI runs
 node bin/setup-ai.mjs --list    # launcher smoke test
@@ -219,7 +223,6 @@ git clone https://github.com/darkrei08/setup-ai.git && cd setup-ai
 git fetch origin 'refs/heads/prestaged/*:refs/remotes/origin/prestaged/*'
 git switch dev
 git pull --ff-only
-npm ci --no-audit --no-fund
 bash tests/release-gate.sh
 gga install                      # restore the review gate in this clone
 npx @darkrei08/setup-ai --all --verbose --yes   # rebuild the toolchain
