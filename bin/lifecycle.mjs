@@ -875,6 +875,80 @@ export function collectLifecycle(opts = {}) {
   };
 }
 
+// Deterministic reconciliation preview: observed module state -> proposed
+// operation. Historical (last-run-*) and absent evidence never upgrade to a
+// live action; conflict blocks until its Doctor finding is resolved by
+// hand. Pure: same snapshot in, same actions out, nothing applied.
+export function planActions(snapshotModules = [], components = [], settings = null, receipts = [], pinnedVer = null) {
+  const liveReceiptIdentities = new Set(receipts.filter((r) => r.live).map((r) => r.identity));
+  const byId = {};
+  const compById = new Map(components.map((c) => [c.id, c]));
+  // Same module->component readback mapping collectLifecycle uses.
+  const componentByModule = { pi: "pi", "gentle-ai": "gentle-ai", "pi-workflows": "pi-extensible-workflows" };
+  for (const m of snapshotModules) {
+    const observedState = m.state ?? "NOT_RUN";
+    const comp = compById.get(componentByModule[m.id] ?? m.id) ?? null;
+    // A retired adapter is pruned by the gentle-ai module itself, so it
+    // never blocks the refresh remedy; other sibling conflicts do.
+    const gentleAiBlockedByOthers = m.id === "gentle-ai" && (settings?.status === "invalid"
+      || ["gentle-pi", "engram-mcp"].some((id) => compById.get(id)?.state === "conflict")
+      || (compById.get("pi-mcp-adapter")?.state === "conflict" && compById.get("pi-mcp-adapter")?.conflict !== "retired-present"));
+    const gentlePiAbsent = compById.get("gentle-pi") && !compById.get("gentle-pi").installed;
+    const pewRegistered = typeof comp?.registered === "string" ? comp.registered.split(", ") : [];
+    const pewPinnedSpec = pewRegistered.find((s) => s.startsWith("npm:pi-extensible-workflows@")) ?? null;
+    const pewOwnedStalePin = m.id === "pi-workflows" && !pinnedVer && pewPinnedSpec && liveReceiptIdentities.has("npm:pi-extensible-workflows");
+    let operation, risk, verification, rollback;
+    if (observedState === "ok") {
+      operation = "KEEP"; risk = "none"; verification = "observed component readback"; rollback = "n/a";
+    } else if (observedState === "missing") {
+      operation = "INSTALL"; risk = "medium (installs new software)"; verification = "re-run doctor after apply"; rollback = "existing installer uninstall/receipt paths";
+    } else if (observedState === "drift" && m.id === "gentle-ai" && compById.get("gentle-pi") && !compById.get("gentle-pi").installed) {
+      // The CLI is present but the gentle-pi package it must leave behind
+      // is absent from the managed root: Doctor's remedy is installing it.
+      operation = "INSTALL"; risk = "medium (installs new software)"; verification = "re-run doctor after apply"; rollback = "existing installer uninstall/receipt paths";
+    } else if (observedState === "drift" && m.id === "gentle-ai" && typeof comp?.desired === "string" && comp.desired.startsWith("unverified")) {
+      // No parseable version policy: neither need nor target is established.
+      operation = "BLOCKED"; risk = "n/a (blocked)"; verification = "none until a parseable version policy exists"; rollback = "n/a";
+    } else if (observedState === "drift" && comp && !comp.executable && (m.id === "pi" || m.id === "gentle-ai")) {
+      // Drift because settings exist but no CLI executable resolves (e.g.
+      // pi absent): that is an install, not an update. Package components
+      // (pi-workflows) carry no executable by construction: still UPDATE.
+      operation = "INSTALL"; risk = "medium (installs new software)"; verification = "re-run doctor after apply"; rollback = "existing installer uninstall/receipt paths";
+    } else if (observedState === "drift" && m.id === "pi-workflows" && !(typeof comp?.installed === "string" && comp.installed.includes("pi npm root="))) {
+      // No installed copy, or none in the managed root Pi loads from:
+      // drift here needs an install into that root, not an update.
+      operation = "INSTALL"; risk = "medium (installs new software)"; verification = "re-run doctor after apply"; rollback = "existing installer uninstall/receipt paths";
+    } else if (observedState === "drift" && m.id === "pi-workflows" && typeof comp?.registered === "string" && comp.registered.split(", ").some((s) => s.startsWith("npm:pi-extensible-workflows@")) && !liveReceiptIdentities.has("npm:pi-extensible-workflows")) {
+      // An unowned pin is a user decision the installer preserves; a rerun
+      // will not reconcile it, so the preview must not promise an update.
+      operation = "BLOCKED"; risk = "n/a (blocked)"; verification = "none until the pin decision is resolved"; rollback = "n/a";
+    } else if (observedState === "drift") {
+      operation = "UPDATE"; risk = "medium (changes installed versions)"; verification = "re-run doctor after apply"; rollback = "existing installer uninstall/receipt paths";
+    } else if ((observedState === "conflict" || observedState === "failed") && (comp?.conflict === "stale-cli" || comp?.conflict === "shadowed-binary") && !gentleAiBlockedByOthers && gentlePiAbsent) {
+      // The module rerun refreshes the CLI and installs the absent
+      // gentle-pi package: the proposal must name the installation.
+      operation = "INSTALL"; risk = "medium (installs new software and refreshes the installed CLI)"; verification = "re-run doctor after apply"; rollback = "existing installer uninstall/receipt paths";
+    } else if ((observedState === "conflict" || observedState === "failed") && (comp?.conflict === "stale-cli" || comp?.conflict === "shadowed-binary") && !gentleAiBlockedByOthers) {
+      // Doctor's own remedy for a stale/shadowed gentle-ai CLI is re-running
+      // the module, which refreshes it: a proven installer action, not a
+      // block - unless sibling readbacks conflict, which a refresh cannot fix.
+      operation = "UPDATE"; risk = "medium (refreshes the installed CLI)"; verification = "re-run doctor after apply"; rollback = "existing installer uninstall/receipt paths";
+    } else if ((observedState === "conflict" || observedState === "failed") && m.id === "pi-workflows" && pewOwnedStalePin) {
+      operation = "BLOCKED"; risk = "n/a (blocked)"; verification = "none until the pin decision is resolved"; rollback = "n/a";
+    } else if ((observedState === "conflict" || observedState === "failed") && m.id === "pi-workflows") {
+      // Explicit-pin mismatch and root version drift reconcile by rerunning
+      // the pi-workflows module (Doctor's stated remedy).
+      operation = "UPDATE"; risk = "medium (changes installed versions)"; verification = "re-run doctor after apply"; rollback = "existing installer uninstall/receipt paths";
+    } else if (observedState === "conflict" || observedState === "failed") {
+      operation = "BLOCKED"; risk = "n/a (blocked)"; verification = "none until the conflict is resolved"; rollback = "n/a";
+    } else {
+      operation = "NOT_RUN"; risk = "n/a (no live evidence)"; verification = "none until live evidence exists"; rollback = "n/a";
+    }
+    byId[m.id] = { operation, observedState, evidence: redactText(m.evidence ?? null), risk, verification, rollback };
+  }
+  return byId;
+}
+
 export function lifecycleLines(snapshot) {
   const lines = [];
   lines.push(`logs: ${snapshot.logDir}`);
