@@ -29,7 +29,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import process from "node:process";
 import { chosenNames, createRenderer, initState, reduce, splitKeys, view } from "./menu.mjs";
-import { LIFECYCLE_COMMANDS, MUTATING_COMMANDS, collectLifecycle, lifecycleLines } from "./lifecycle.mjs";
+import { LIFECYCLE_COMMANDS, MUTATING_COMMANDS, collectLifecycle, lifecycleLines, planActions } from "./lifecycle.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PKG_ROOT = join(__dirname, "..");
@@ -244,15 +244,17 @@ function lifecycleSnapshot(cmd) {
   // Selective collection: ownership emits receipts+settings only, report
   // emits log evidence only; neither pays for version probes. status,
   // versions, doctor and the menu screen take the full snapshot.
+  // plan takes the full snapshot: its module readbacks depend on receipts
+  // (installer-owned stale-pin detection) as well as probes and last run.
   const sections = cmd === "ownership" ? { probes: false, lastRun: false }
     : cmd === "report" ? { probes: false, receipts: false }
     : {};
   return collectLifecycle({ pkgRoot: PKG_ROOT, modules: MODULES, ...sections });
 }
 
-function lifecyclePayload(cmd, snap, planRows) {
+function lifecyclePayload(cmd, snap, planRows, actions) {
   const base = { schema: snap.schema, command: cmd, generatedAt: snap.generatedAt };
-  if (cmd === "plan") return { ...base, verified: false, note: "selection plan only; run with --dry-run for the installer-verified plan", modules: planRows.map((m) => ({ name: m.name, core: m.core, category: m.category, action: "selected" })) };
+  if (cmd === "plan") return { ...base, verified: false, note: "reconciliation preview from the observed snapshot; nothing applied", modules: planRows.map((m) => ({ name: m.name, core: m.core, category: m.category, action: "selected", ...(actions?.[m.name] ?? { operation: "NOT_RUN", observedState: "NOT_RUN", evidence: null, risk: "n/a (no live evidence)", verification: "none until live evidence exists", rollback: "n/a" }) })) };
   if (cmd === "status" || cmd === "versions") return { ...base, components: snap.components, modules: snap.modules, lastRun: snap.lastRun };
   if (cmd === "doctor") return { ...base, findings: snap.findings, components: snap.components };
   if (cmd === "ownership") return { ...base, receipts: snap.receipts, settings: snap.settings };
@@ -260,7 +262,7 @@ function lifecyclePayload(cmd, snap, planRows) {
   return base;
 }
 
-function textLifecycle(cmd, snap, planRows) {
+function textLifecycle(cmd, snap, planRows, actions) {
   const out = [];
   if (cmd === "status") {
     out.push(`settings: ${snap.settings.status} (${snap.settings.path})`);
@@ -290,8 +292,11 @@ function textLifecycle(cmd, snap, planRows) {
     for (const r of snap.reports) out.push(`  ${r.file} (${r.size ?? "?"} bytes)`);
     if (!snap.reports.length) out.push("  (no engineering reports)");
   } else if (cmd === "plan") {
-    out.push("plan (selection only, unverified — use --dry-run for the installer-verified plan):");
-    for (const m of planRows) out.push(`  selected ${m.name} [${m.core ? "core" : "optional"}] ${m.desc}`);
+    out.push("plan (reconciliation preview from the observed snapshot, unverified — nothing applied):");
+    for (const m of planRows) {
+      const a = actions?.[m.name];
+      out.push(`  selected ${m.name} [${m.core ? "core" : "optional"}] ${m.desc} -> ${a?.operation ?? "NOT_RUN"} (observed ${a?.observedState ?? "NOT_RUN"})`);
+    }
   }
   return out.join("\n");
 }
@@ -305,11 +310,8 @@ function runLifecycle(cmd) {
     process.exitCode = 2;
     return;
   }
-  // plan emits the module selection only; collecting a probe-backed
-  // snapshot for it would spawn version probes whose results are unused.
-  const snap = cmd === "plan"
-    ? { schema: 1, generatedAt: new Date().toISOString() }
-    : lifecycleSnapshot(cmd);
+  const snap = lifecycleSnapshot(cmd);
+  const actions = cmd === "plan" ? planActions(snap.modules ?? [], snap.components ?? [], snap.settings ?? null, snap.receipts ?? [], process.env.PI_WORKFLOW_VERSION?.trim() || null) : null;
   let planRows = null;
   if (cmd === "plan") {
     const only = getVal("--only");
@@ -317,10 +319,10 @@ function runLifecycle(cmd) {
     // Bare install targets the core set, so a bare plan must too.
     planRows = wanted ? MODULES.filter((m) => wanted.includes(m.name)) : MODULES.filter((m) => m.core);
   }
-  if (asJson) console.log(JSON.stringify(lifecyclePayload(cmd, snap, planRows), null, 2));
+  if (asJson) console.log(JSON.stringify(lifecyclePayload(cmd, snap, planRows, actions), null, 2));
   else {
     console.log(`setup-ai launcher · ${process.platform}`);
-    console.log(textLifecycle(cmd, snap, planRows));
+    console.log(textLifecycle(cmd, snap, planRows, actions));
   }
   if (cmd === "doctor" && snap.findings.some((f) => f.severity === "error")) process.exitCode = 1;
 }
