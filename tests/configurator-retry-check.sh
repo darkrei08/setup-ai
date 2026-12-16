@@ -25,7 +25,7 @@ extract_function() {
 
 FUNCTION_FILE="${TEST_DIR}/production-functions.sh"
 export FUNCTION_FILE
-for function_name in json_escape json_log log_event module_succeeded is_selected record_step write_run_summary run_cmd dry_run_note section mod_gentle_ai; do
+for function_name in json_escape json_log log_event module_succeeded is_selected record_step write_run_summary run_cmd dry_run_note section capture_cmd resolve_gentle_ai_cli mod_gentle_ai; do
     extract_function "${function_name}" >> "${FUNCTION_FILE}"
 done
 [[ -s "${FUNCTION_FILE}" ]] || fail "could not extract production functions"
@@ -46,7 +46,7 @@ make_case() {
 #!/usr/bin/env bash
 set -uo pipefail
 if [[ "${1:-}" == "--version" ]]; then
-    printf '%s\n' 'gentle-ai test'
+    printf '%s\n' 'gentle-ai v5.3.0'
     exit 0
 fi
 if [[ "${1:-}" == "install" ]]; then
@@ -104,7 +104,20 @@ set -uo pipefail
 handle_quiet_tools_conflict() { return 0; }
 github_api_token() { return 0; }
 agent_config_dir() { printf '%s\n' "${CASE_DIR}/missing-agent"; }
+gentle_ai_agent_config_dir() { agent_config_dir "$1"; }
 verify_pi_startup() { return 0; }
+# mod_gentle_ai reads the pinned ref and the managed Pi roots before it reaches the
+# configurator; without them it aborts on an unbound variable under set -u and the
+# retry scenarios below never run.
+GENTLE_AI_REF="v5.3.0"
+GENTLE_AI_INSTALL="${CASE_DIR}/installer.sh"
+GENTLE_AI_AGENT_NAMES=(pi)
+PI_NPM_DIR="${CASE_DIR}/pi-npm"
+install_pi_package_owned() { return 0; }
+ensure_npm_remote_sources() { return 0; }
+approve_npm_install_scripts() { return 0; }
+prune_retired_pi_mcp_adapter() { return 0; }
+assert_pi_package_registered() { return 0; }
 source "${CASE_DIR%/*}/production-functions.sh"
 
 STEP_INSTALLED=0 STEP_VERIFIED=0 STEP_SKIPPED=0 STEP_PLANNED=0 STEP_FAILED=0

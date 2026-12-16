@@ -2,7 +2,7 @@
 
 # ==============================================================================
 # AI Dev Suite - Engineering Excellence Edition
-# Version: 4.0.0
+# Version: 4.4.0
 #
 # Cross-platform (macOS + all major Linux distros) installer for an AI coding
 # toolchain. Windows is handled by the sibling setup-ai.ps1; the Node launcher
@@ -30,7 +30,7 @@
 set -Eeuo pipefail
 IFS=$'\n\t'
 
-SCRIPT_VERSION="4.0.0"
+SCRIPT_VERSION="4.4.0"
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/ai-dev-suite.XXXXXXXX")"
@@ -45,7 +45,9 @@ for arg in "$@"; do
         --dry-run) DRY_RUN=1 ;;
     esac
 done
-LOG_DIR="${SCRIPT_DIR}/logs"
+# Persistent operator-owned log dir (survives npx cache eviction).
+# Override: SETUP_AI_LOG_DIR. Default: XDG state (or ~/.local/state).
+LOG_DIR="${SETUP_AI_LOG_DIR:-${XDG_STATE_HOME:-${HOME}/.local/state}/setup-ai/logs}"
 if (( DRY_RUN == 1 )); then
     LOG_DIR="${TMP_DIR}/logs"
     export npm_config_cache="${TMP_DIR}/npm-cache"
@@ -74,35 +76,135 @@ VERBOSE="${VERBOSE:-0}"
 NONINTERACTIVE="${NONINTERACTIVE:-0}"
 PI_WORKFLOW_VERSION="${PI_WORKFLOW_VERSION:-}"
 AIMEM_REF="${AIMEM_REF:-v0.1.0}"
+# SEC-04 pins: the installers below are SHA-256-verified before execution.
+# Overriding a ref still requires overriding the matching hash.
+AIMEM_INSTALL_SHA256="${AIMEM_INSTALL_SHA256:-79516123c73cf4347cd9022408481ef2e9884b893206fa2dc77ade760cbdcfb4}"
+NVM_INSTALL_SHA256="${NVM_INSTALL_SHA256:-2d8359a64a3cb07c02389ad88ceecd43f2fa469c06104f92f98df5b6f315275f}"
 AIMEM_VERSION="${AIMEM_VERSION:-0.1.0}"
 AIMEM_PREFIX="${AIMEM_PREFIX:-${HOME}/.local}"
 SKILLOPT_REPO="${SKILLOPT_REPO:-https://github.com/darkrei08/SkillOpt.git}"
-SKILLOPT_REF="${SKILLOPT_REF:-main}"
+# SEC-01: pinned to today's HEAD (364 commits past v0.2.0); an env override restores tracking a mutable ref.
+SKILLOPT_REF="${SKILLOPT_REF:-b91a5f02c6206299747f93476f80461092aa5abc}"
 SKILLOPT_HOME="${SKILLOPT_HOME:-${HOME}/.skillopt}"
 SKILLOPT_VENV="${SKILLOPT_VENV:-${SKILLOPT_HOME}/venv}"
+TOON_VERSION="${TOON_VERSION:-2.3.0}"
+TOON_PACKAGE="${TOON_PACKAGE:-@toon-format/cli}"
+LEA_PREFIX="${LEA_PREFIX:-${HOME}/.local/share/setup-ai/lea}"
+LLMLINGUA_VERSION="${LLMLINGUA_VERSION:-0.2.2}"
+LLMLINGUA_TORCH_VERSION="${LLMLINGUA_TORCH_VERSION:-2.6.0+cpu}"
+LLMLINGUA_PYTHON_VERSION="${LLMLINGUA_PYTHON_VERSION:-3.12}"
+LLMLINGUA_CPU_INDEX_URL="${LLMLINGUA_CPU_INDEX_URL:-https://download.pytorch.org/whl/cpu}"
+LLMLINGUA_PYPI_INDEX_URL="${LLMLINGUA_PYPI_INDEX_URL:-https://pypi.org/simple}"
+LLMLINGUA_PREFIX="${LLMLINGUA_PREFIX:-${HOME}/.local/share/setup-ai/llmlingua}"
 
-DOTENV_REPO="${DOTENV_REPO:-https://github.com/darkrei08/dotenv.git}"
+DOTENV_REPO="${DOTENV_REPO:-https://github.com/darkrei08/pi-dotenv.git}"
+# SEC-01 pins: the tag names the release, the commit is the fail-closed check (tags can move).
+DOTENV_REF="${DOTENV_REF:-v0.4.62}"
+DOTENV_COMMIT="${DOTENV_COMMIT:-b8992cffa12fb9411c4e98c4b01ec5a30fbc1242}"
 
 # Gentle AI ecosystem configurator installer (macOS/Linux). `gentle-ai install`
 # is the interactive per-agent/per-IDE selector that also wires each agent's MCP
-# servers, so the tools show up under /mcp.
-GENTLE_AI_INSTALL="${GENTLE_AI_INSTALL:-https://raw.githubusercontent.com/Gentleman-Programming/gentle-ai/main/scripts/install.sh}"
+# servers, so the tools show up under /mcp. SEC-01: fetch the pinned release
+# script and verify its SHA-256 before executing it; overriding
+# GENTLE_AI_INSTALL to a custom URL requires overriding the hash too.
+GENTLE_AI_REF="${GENTLE_AI_REF:-v5.3.0}"
+GENTLE_AI_INSTALL_SHA256="${GENTLE_AI_INSTALL_SHA256:-1a9c34b0c2db536ee203186332ed0ef1b6c275411b53feee4818db0d9c054bf8}"
+GENTLE_AI_INSTALL="${GENTLE_AI_INSTALL:-https://raw.githubusercontent.com/Gentleman-Programming/gentle-ai/${GENTLE_AI_REF}/scripts/install.sh}"
+
+# SEC-02 pins: every vendor installer below is fetched pinned (versioned URL
+# where the vendor publishes one, content pin where it does not) and its
+# SHA-256 is verified before execution. Overriding a *_VERSION/*_REF or an
+# *_INSTALL URL still requires overriding the matching *_INSTALL_SHA256.
+# uv: pinned GitHub release URL + in-repo SHA-256 (upstream asset digest matches).
+UV_VERSION="${UV_VERSION:-0.13.14}"
+UV_INSTALL_SHA256="${UV_INSTALL_SHA256:-ff643032562f2ad4a85b0553e8c00193521b244b8dfbabaa8b10d4a02b8969b7}"
+UV_INSTALL="${UV_INSTALL:-https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-installer.sh}"
+# bun: no versioned script URL upstream, so content-pin the moving script and
+# pin the binary with the BUN_VERSION argument passed to it.
+BUN_VERSION="${BUN_VERSION:-bun-v1.4.5}"
+BUN_INSTALL_SHA256="${BUN_INSTALL_SHA256:-04882bf41679d49d9af108657a1e5515bf04fdf2940d12c0d0b1e5d79dc53be8}"
+# pi: no versioned script URL / no version env upstream, so content-pin only;
+# the pinned script still resolves the binary version (today 1.9.1) via latest.
+PI_INSTALL_SHA256="${PI_INSTALL_SHA256:-002b54681059b7e0b0d6581d96bfe6502128ba84835d7fc3bfa2a8b63088a137}"
+# herdr: pinned raw GitHub URL at the tag. The script still reads the moving
+# herdr.dev/latest.json manifest for the binary (the manifest remains moving;
+# full binary pin is a follow-up, not SEC-02).
+HERDR_REF="${HERDR_REF:-v0.9.5}"
+HERDR_INSTALL_SHA256="${HERDR_INSTALL_SHA256:-bf83668c944cff30b3365eee5a4fe15ff61a4b749ab0c73b98e7a203f70893dd}"
+HERDR_INSTALL="${HERDR_INSTALL:-https://raw.githubusercontent.com/herdrdev/herdr/${HERDR_REF}/distribution/install.sh}"
+# claude-code (sh only; ps1 is npm-only): content-pin the moving bootstrap.
+CLAUDE_CODE_INSTALL_SHA256="${CLAUDE_CODE_INSTALL_SHA256:-2c5506d110560bf618bbe88f678f2c2a0047c86a9c6585fc84976120b1de0b44}"
+# codex: pinned GitHub release asset URL + CODEX_RELEASE pin for the binary.
+CODEX_VERSION="${CODEX_VERSION:-0.177.1}"
+CODEX_INSTALL_SHA256="${CODEX_INSTALL_SHA256:-a1b306ce2341477eb7d1394055936020e2e1e2889ef02381b2265b57b37b991d}"
+CODEX_INSTALL="${CODEX_INSTALL:-https://github.com/openai/codex/releases/download/rust-v${CODEX_VERSION}/install.sh}"
+# antigravity: no versioned script URL found, so content-pin the moving script.
+ANTIGRAVITY_INSTALL_SHA256="${ANTIGRAVITY_INSTALL_SHA256:-62966c07365423bd4dc209355060744058fb30d60f5323e2d360e39de64e5042}"
+# opencode (sh only; ps1 is npm-only): pinned raw-at-tag URL + --version pin.
+OPENCODE_VERSION="${OPENCODE_VERSION:-1.19.6}"
+# Brew pins (#207/#210/#211/#212): macOS brew installs fetch the formula FILE
+# at a pinned revision and SHA-256-verify it before `brew install <file>`,
+# then fail closed unless the installed --version matches the pin.
+# Evidence 2026-12-11: homebrew/core herdr formula stable 0.9.5 (bottled);
+# homebrew/cask codex version 0.177.1; anomalyco tap opencode.rb version
+# 1.19.6 generated by GoReleaser. No versioned formula (herdr@x) exists in
+# core; a plain `brew install <name>` tracks tap HEAD, hence the file pin.
+# gentle-ai has no brew pin: macOS uses the pinned script path (#207).
+HERDR_BREW_FORMULA_URL="${HERDR_BREW_FORMULA_URL:-https://raw.githubusercontent.com/Homebrew/homebrew-core/f82afb35296a056cdbebaeacd8d623bca58e97b5/Formula/h/herdr.rb}"
+HERDR_BREW_FORMULA_SHA256="${HERDR_BREW_FORMULA_SHA256:-2eb7ead3ca300a5b09f2a686ee2ccc02cdfc196379cd302b04188b822913a20c}"
+CODEX_BREW_CASK_URL="${CODEX_BREW_CASK_URL:-https://raw.githubusercontent.com/Homebrew/homebrew-cask/80b5c59c319c60d7d67347f5f1a91b6e585b9092/Casks/c/codex.rb}"
+CODEX_BREW_CASK_SHA256="${CODEX_BREW_CASK_SHA256:-036aac9110f72b1792e3364823099030e3e91b2b9e8995117b232da1ef228708}"
+OPENCODE_BREW_FORMULA_URL="${OPENCODE_BREW_FORMULA_URL:-https://raw.githubusercontent.com/anomalyco/homebrew-tap/ff1d89b5ef828ac8ed6b1be733a8b66922879bff/opencode.rb}"
+OPENCODE_BREW_FORMULA_SHA256="${OPENCODE_BREW_FORMULA_SHA256:-de083c64cb07e3719f53c3d4b72379b5badd59f744438d3e0a118c294fd92659}"
+OPENCODE_INSTALL_SHA256="${OPENCODE_INSTALL_SHA256:-a2dd59522b9a091b6cdb2e4870c0f2135f7da09807cd5a7e04222d4316925b72}"
+OPENCODE_INSTALL="${OPENCODE_INSTALL:-https://raw.githubusercontent.com/anomalyco/opencode/v${OPENCODE_VERSION}/install}"
+
+# SEC-05 pins: npm/npx installs run at exact versions, never at the latest dist-tag. The
+# opencode npm fallback was already pinned in SEC-02; these cover the rest.
+# Deliberately NOT env-overridable (unlike the SEC-02 refs): an env override could
+# restore a dist-tag and defeat the pin. Bump in-repo, byte-identical sh/ps1.
+NPM_VERSION="12.2.3"
+SKILLS_CLI_VERSION="1.10.1"
+SKILLS_CLI_SPEC="skills@${SKILLS_CLI_VERSION}"
+CLAUDE_CODE_NPM_VERSION="2.1.341"
+IMPECCABLE_VERSION="4.13.8"
+HYPERFRAMES_VERSION="0.10.35"
+TYPESCRIPT_EXPRESS_STARTER_VERSION="11.2.0"
+OPEN_CODE_REVIEW_VERSION="1.14.11"
+
+# SEC-03 pins: elevated latest artifacts (Neovim tarball to /opt, Cockpit
+# .deb/.rpm installed via sudo) run at exact versions with SHA-256 verified
+# before any elevated step. Deliberately NOT env-overridable (same reason as
+# SEC-05: an override must never restore a moving ref/tag). Asset digests are
+# the GitHub API `digest` values of the pinned releases; bump in-repo,
+# byte-identical sh/ps1. Neovim is sh-only (ps1 lazyvim uses winget).
+NVIM_REF="v0.13.0"
+NVIM_TARBALL_SHA256="c5729f72f4e1928b5a986237f6b9e0751471724734389c3d6110dab857a805a0"
+NVIM_TARBALL_URL="https://github.com/neovim/neovim/releases/download/${NVIM_REF}/nvim-linux-x86_64.tar.gz"
+COCKPIT_REF="v1.5.10"
+COCKPIT_DEB_SHA256="4323fabf02c5aef48e2e0be1f1f2531bf66b36594560fe2ba43ba38873e325cc"
+COCKPIT_RPM_SHA256="ce65c663004c53453b55bace72c62268166690855fe6fae1c99ad6db53a605d1"
+COCKPIT_APPIMAGE_SHA256="4b1190cf1bce1aa4317c472e1415e398fc4380cabc44b3174a65283bcc915240"
+# ps1-only pin (the .msi path); declared here for byte-identical parity.
+# shellcheck disable=SC2034
+COCKPIT_MSI_SHA256="48ca3d7a7397861829555fe7c0142803f052b2c7cd5e540358a2f6705e7c9e0b"
 
 ENGINEERING_EXCELLENCE_SLUG="${ENGINEERING_EXCELLENCE_SLUG:-darkrei08/Engineering-Excellence}"
 ENGINEERING_EXCELLENCE_SKILL="engineering-excellence"
 
 # Declarative `npx skills add` registry, mirrored in setup-ai.ps1 ($SkillRegistry).
 # Entry: "<id>|<module>|<source>|<skill>[,<skill>...]|<agent>[,<agent>...]".
-# module "skills" is the upstream stack mirrored from darkrei08/dotenv setup_env.sh;
+# module "skills" is the upstream stack mirrored from darkrei08/pi-dotenv setup_env.sh;
 # its agent "*" means every detected agent. module "extras" entries are selectable one
 # by one (--extras <id>[,<id>...]); their agents must be universal (shared
 # ~/.agents/skills root) because they are staged before the canonical copy.
-# Every install runs: npx skills@latest add <source> --skill <skill> --global --agent <agent> --copy --yes
+# Every install runs: npx ${SKILLS_CLI_SPEC} add <source> --skill <skill> --global --agent <agent> [--agent <agent>...] --copy --yes  # one invocation per source, repeated --agent
 SKILL_REGISTRY=(
     "herdr|skills|herdrdev/herdr|herdr|*"
     "mattpocock|skills|mattpocock/skills|triage,grill-me,grilling,wayfinder,domain-modeling,prototype,research|*"
     "pedronauck|skills|https://github.com/pedronauck/skills|typescript-advanced|*"
     "humanlayer|skills|humanlayer/skills|show-me|*"
+    "archify|skills|tt-a1i/archify|archify,archify-pr|*"
     "taste|extras|Leonxlnx/taste-skill|design-taste-frontend|pi"
     "humanizer|extras|blader/humanizer|humanizer|pi"
     "heroui|extras|heroui-inc/heroui|heroui-react|pi"
@@ -131,7 +233,7 @@ CLI_ANYTHING_REF="34f519533bc175d2fe287ab8316b0dd99bb9cc43"
 # Where setup-ai clones/reads the dotenv checkout. Overridable so a machine that
 # keeps its repos outside $HOME (e.g. on a data volume) can point at the existing
 # checkout instead of cloning a duplicate. `git clone` is skipped when it exists.
-DOTENV_DIR="${DOTENV_DIR:-${HOME}/git/personale/dotenv}"
+DOTENV_DIR="${DOTENV_DIR:-${HOME}/git/personale/pi.dev/pi-dotenv}"
 DOTENV_EXT_DIR="${DOTENV_DIR}/pi/agent/extensions/pi-ext-workflows"
 
 COCKPIT_REPO="jlcodes99/cockpit-tools"
@@ -324,6 +426,7 @@ SELECTED_DISPLAY=""
 CURRENT_MODULE=""
 RUN_ACTIVE=0
 MODULES_OK=""
+MODULES_FAILED=""
 DRY_RUN_PARTIAL=""
 # Post-install steps a module cannot perform for the user (an interactive login, a
 # token). They are printed with the closing summary so they are not buried in the log.
@@ -348,6 +451,10 @@ SUMMARY_WRITTEN=0
 # `set -u` on the bash 3.2 that macOS ships. Module names never contain spaces.
 module_succeeded() {
     [[ " ${MODULES_OK} " == *" $1 "* ]]
+}
+
+module_failed() {
+    [[ " ${MODULES_FAILED} " == *" $1 "* ]]
 }
 
 # One machine-readable outcome per executed step, so the summary is counted from the
@@ -381,8 +488,8 @@ record_step() {
 write_run_summary() {
     local rc="${1:-0}"
     if (( DRY_RUN == 1 )) && [[ -f "${TMP_DIR}/planned_steps" ]]; then
-        local planned_steps=0 planned_entry
-        while IFS= read -r planned_entry; do
+        local planned_steps=0
+        while IFS= read -r _; do
             planned_steps=$(( planned_steps + 1 ))
         done < "${TMP_DIR}/planned_steps"
         STEP_PLANNED="${planned_steps}"
@@ -440,7 +547,7 @@ write_run_summary() {
     for m in "${module_names[@]}"; do
         if module_succeeded "${m}"; then
             status="success"; m_success=$(( m_success + 1 ))
-        elif [[ "${outcome}" != "success" && "${m}" == "${CURRENT_MODULE}" ]]; then
+        elif module_failed "${m}" || [[ "${outcome}" != "success" && "${m}" == "${CURRENT_MODULE}" ]]; then
             status="failed"; m_failed=$(( m_failed + 1 ))
         else
             status="skipped"; m_skipped=$(( m_skipped + 1 ))
@@ -655,6 +762,22 @@ dry_run_note() {
     printf '  \033[1;35m[dry-run] would do: %s\033[0m\n' "${2:-}"
 }
 
+ensure_uv() {
+    command -v uv >/dev/null 2>&1 && return 0
+    if (( DRY_RUN == 1 )); then
+        dry_run_note "uv" "install uv into ${HOME}/.local/bin and add it to PATH"
+        return 0
+    fi
+    require_command curl
+    local installer="${TMP_DIR}/uv-install.sh"
+    run_cmd "uv" curl -fsSL --retry 2 --retry-all-errors --retry-delay 2 \
+        --connect-timeout 10 --max-time 120 "${UV_INSTALL}" -o "${installer}"
+    verify_installer_sha256 "uv" "${installer}" "${UV_INSTALL_SHA256}"
+    run_cmd "uv" env UV_INSTALL_DIR="${HOME}/.local/bin" UV_NO_MODIFY_PATH=1 sh "${installer}"
+    export PATH="${HOME}/.local/bin:${HOME}/.cargo/bin:${PATH}"
+    require_command uv
+}
+
 # Run a command whose failure the run ignores: the status is deliberately dropped (this
 # helper has no fallback to choose), so run_cmd keeps the single implementation.
 run_optional() {
@@ -806,10 +929,11 @@ EOF
 # via --all or an explicit --only.
 # gentle-ai comes after the agent CLIs it configures: its installer fails with
 # "install OpenCode Gentle Logo plugin: OpenCode runtime version unavailable or
-# unsupported" when a runtime it targets is still absent.
+# unsupported" when a runtime it targets is still absent. It comes before dotenv,
+# whose setup links the package-owned gentle-ai skill registered by gentle-pi.
 # ==============================================================================
 
-MODULE_ORDER=(base node bun pi dotenv ai-memory skillopt-sleep lazyvim pi-packages go ee skills pi-workflows herdr claude-code codex antigravity opencode gentle-ai cockpit cliproxyapi extras)
+MODULE_ORDER=(base node bun toon lea graphify llmlingua pi ai-memory skillopt-sleep go ee skills herdr claude-code codex antigravity opencode gentle-ai dotenv lazyvim pi-packages pi-workflows cockpit cliproxyapi remote extras)
 # The launcher passes this ordered selection through --only for the Gentle AI preset.
 GENTLE_AI_PRESET=(base node pi pi-workflows gentle-ai)
 
@@ -817,16 +941,20 @@ module_desc() {
     case "$1" in
         base) printf '%s\n' "System packages (build tools, git, gh, python, neovim, jq, imagemagick, go, clipboard)" ;;
         lazyvim) printf '%s\n' "Neovim x86_64 tarball and LazyVim starter (headless sync)" ;;
-        node) printf '%s\n' "Node.js v22 + npm@latest (nvm on Unix, winget on Windows)" ;;
+        node) printf '%s\n' "Node.js 22+ + pinned npm (nvm on Unix, winget on Windows)" ;;
         bun) printf '%s\n' "Bun runtime" ;;
+        toon) printf '%s\n' "TOON CLI converter (installed; verify: toon --version)" ;;
+        lea) printf '%s\n' "LEA context encoder (installed vendored module; verify: node -e encodeLEA)" ;;
+        graphify) printf '%s\n' "graphify code knowledge graph and MCP server (uv tool install graphifyy[mcp]; verify: graphify --version)" ;;
+        llmlingua) printf '%s\n' "LLMLingua CPU library only (installed uv venv; verify: Python import)" ;;
         pi) printf '%s\n' "pi.dev coding agent CLI" ;;
         pi-packages) printf '%s\n' "Extra Pi packages from a declarative manifest (pi-packages.txt)" ;;
         go) printf '%s\n' "Go toolchain" ;;
-        dotenv) printf '%s\n' "darkrei08/dotenv dotfiles (Linux only: clones + runs setup_env.sh)" ;;
+        dotenv) printf '%s\n' "darkrei08/pi-dotenv config (clones + syncs pi/agent config; Linux also runs setup_env.sh)" ;;
         ai-memory) printf '%s\n' "ai-memory-kit aimem CLI and templates" ;;
         skillopt-sleep) printf '%s\n' "SkillOpt-Sleep runtime for recurring-task mining and gated skill evolution (optional)" ;;
         ee) printf '%s\n' "Engineering Excellence skill (npx skills add, all detected agents)" ;;
-        skills) printf '%s\n' "Upstream agent skills (herdr, grilling, research, typescript-advanced, show-me, ...) via npx skills add" ;;
+        skills) printf '%s\n' "Upstream agent skills (herdr, grilling, research, typescript-advanced, show-me, archify, ...) via npx skills add" ;;
         pi-workflows) printf '%s\n' "pi-extensible-workflows (published release + npm 12 remote sources for pi installs)" ;;
         herdr) printf '%s\n' "herdr terminal multiplexer" ;;
         claude-code) printf '%s\n' "Anthropic Claude Code CLI" ;;
@@ -835,14 +963,15 @@ module_desc() {
         antigravity) printf '%s\n' "Google Antigravity CLI (agy)" ;;
         opencode) printf '%s\n' "opencode agent CLI (opencode-ai)" ;;
         cockpit) printf '%s\n' "cockpit-tools desktop GUI app (optional, CC BY-NC-SA)" ;;
-        cliproxyapi) printf '%s\n' "CLIProxyAPI and CPA Usage Keeper Docker Compose stack (optional, opt-in)" ;;
+        cliproxyapi) printf '%s\n' "CLIProxyAPI + CPA Usage Keeper: local Docker Compose stack (default), or a remote client (CLIPROXYAPI_MODE=remote), or disabled (optional, opt-in)" ;;
+        remote) printf '%s\n' "setup-ai-remote SSH management CLI (pinned release download, SHA-256 + attestation verified; verify: setup-ai-remote version)" ;;
         extras) printf '%s\n' "Optional shared Taste, Humanizer, HeroUI, Emil design, MJML email, and Impeccable skills" ;;
         *) return 1 ;;
     esac
 }
 
 module_is_optional() {
-    [[ "$1" == "cockpit" || "$1" == "cliproxyapi" || "$1" == "skillopt-sleep" || "$1" == "extras" ]]
+    [[ "$1" == "cockpit" || "$1" == "cliproxyapi" || "$1" == "remote" || "$1" == "skillopt-sleep" || "$1" == "toon" || "$1" == "lea" || "$1" == "graphify" || "$1" == "llmlingua" || "$1" == "extras" ]]
 }
 
 # ------------------------------------------------------------------------------
@@ -1012,6 +1141,9 @@ ensure_npm_remote_sources() {
     # Append-only: an existing .npmrc belongs to the user and may hold other keys.
     # npm 12 gates URL/tarball AND git sources separately (allow-remote, allow-git), and
     # pi's managed installs must be able to fetch a package that depends on either.
+    # SEC-06: `root`, not `all` — only URL/git specs declared in this root's own
+    # package.json may be fetched later, so a future pi install cannot silently
+    # pull an arbitrary URL/git dependency into the tree.
     #
     # allow-scripts is the policy that has to survive `pi update --extensions`: an
     # approval written into package.json's allowScripts field is lost the next time pi
@@ -1019,7 +1151,7 @@ ensure_npm_remote_sources() {
     # a host whose gentle-pi postinstall had already been approved once). npm reads the
     # policy from .npmrc as well, and pi does not own that file.
     local key
-    for key in 'allow-remote=all' 'allow-git=all' \
+    for key in 'allow-remote=root' 'allow-git=root' \
         "allow-scripts=$(IFS=,; printf '%s' "${NPM12_INSTALL_SCRIPT_PACKAGES[*]}")"; do
         if ! grep -qxF "${key}" "${npmrc}" 2>/dev/null; then
             printf '%s\n' "${key}" >> "${npmrc}"
@@ -1027,7 +1159,7 @@ ensure_npm_remote_sources() {
     done
 
     # Verify the file npm will actually read, not the write we intended.
-    for key in 'allow-remote=all' 'allow-git=all' \
+    for key in 'allow-remote=root' 'allow-git=root' \
         "allow-scripts=$(IFS=,; printf '%s' "${NPM12_INSTALL_SCRIPT_PACKAGES[*]}")"; do
         if ! grep -qxF "${key}" "${npmrc}" 2>/dev/null; then
             log_event "ERROR" "${phase}" "remote_sources_unverified" \
@@ -1215,14 +1347,57 @@ assert_transient_rename_retry() {
         "path=${io_js};context=${context}"
 }
 
-# Derive the last path segment of a Pi package source, so a manifest line can be
-# recognised as the workflow package the pi-workflows module owns. Identity
-# comparisons for the readback check live in the Node/PowerShell helper.
+# Prove every installed workflow copy carries the transient-rename retry
+# AND the selected version. A copy counts only when anchored by its exact
+# package.json path; a root without one holds no installed copy here, so it
+# neither proves nor fails the check. Returns 1 when any installed copy
+# lacks io.js, the marker, or the expected version; a version mismatch is
+# reported with root, expected and actual before returning.
+verify_pi_workflows_retry() {
+    local expected="${1:-}"; shift
+    local root root_pkg root_io actual checked=0 proven=0
+    for root in "$@"; do
+        root_pkg="${root}/node_modules/pi-extensible-workflows/package.json"
+        [[ -f "${root_pkg}" ]] || continue
+        checked=$((checked + 1))
+        actual="$(node -e 'console.log(require(process.argv[1]).version ?? "")' "${root_pkg}" 2>/dev/null || true)"
+        if [[ "${actual}" != "${expected}" ]]; then
+            log_event "ERROR" "pi-workflows" "version_mismatch" \
+                "Installed pi-extensible-workflows version mismatch" 1 \
+                "root=${root};expected=${expected};actual=${actual}"
+            return 1
+        fi
+        root_io="${root}/node_modules/pi-extensible-workflows/dist/src/io.js"
+        if assert_transient_rename_retry "${root_io}" "pi-workflows" "root=${root}"; then
+            proven=$((proven + 1))
+        fi
+    done
+    if (( proven != checked )); then
+        log_event "ERROR" "pi-workflows" "retry_unproven" \
+            "An installed workflow artifact lacks the transient-rename retry" 1 \
+            "checked=${checked};proven=${proven};remedy=reinstall the latest pi-extensible-workflows release"
+        return 1
+    fi
+    return 0
+}
+
+# Derive the id of a Pi package source, so a manifest line can be recognised
+# as the workflow package the pi-workflows module owns. Identity comparisons
+# for the readback check live in the Node/PowerShell helper. An npm spec keeps
+# its scope (the scope is part of the identity: @other/pi-extensible-workflows
+# is not pi-extensible-workflows) and its bare form, so only the npm form of
+# the owned package collides with the owned id. Git and local sources keep
+# their full normalized identity (prefix + source with ref and .git stripped,
+# git lowercased, leading ~ expanded, trailing slashes stripped), matching
+# the identity helper, so an unrelated source that merely shares the
+# basename is never mistaken for the owned package (#188). A bare @scope/name
+# has no npm: prefix, so it stays a local path, as the identity helper treats it.
 pi_package_id() {
-    local spec="$1"
+    local spec="$1" kind="local"
     case "${spec}" in
-        npm:*) spec="${spec#npm:}" ;;
-        git:*) spec="${spec#git:}" ;;
+        npm:*) kind="npm"; spec="${spec#npm:}" ;;
+        git:*) kind="git"; spec="${spec#git:}" ;;
+        github:*) kind="git"; spec="${spec#github:}" ;;
     esac
     spec="${spec%%#*}"
     spec="${spec%.git}"
@@ -1230,7 +1405,24 @@ pi_package_id() {
     if [[ "${spec}" == *@* && "${spec%@*}" == *[!/] ]]; then
         spec="${spec%@*}"
     fi
-    printf '%s' "${spec##*/}"
+    while [[ "${spec}" == */ && "${#spec}" -gt 1 ]]; do
+        spec="${spec%/}"
+    done
+    case "${kind}" in
+        npm) printf '%s' "${spec}" ;;
+        git)
+            spec="$(printf '%s' "${spec}" | tr '[:upper:]' '[:lower:]')"
+            printf 'git:%s' "${spec}"
+            ;;
+        *)
+            # shellcheck disable=SC2088 # literal ~/ prefix, expanded manually below
+            case "${spec}" in
+                "~") spec="${HOME}" ;;
+                "~/"*) spec="${HOME}${spec:1}" ;;
+            esac
+            printf 'local:%s' "${spec}"
+            ;;
+    esac
 }
 
 # Node helper for Pi package identity and ownership receipts (issue #103). Modes:
@@ -1360,16 +1552,29 @@ pi_package_ownership_state() {
     printf 'owned\t%s' "${source}"
 }
 
-# Publish without overwriting. A receipt that already exists is kept, and the caller's
-# ownership check decides whether it vouches for this registration.
+# Publish without overwriting a receipt setup-ai cannot verify. A valid receipt for
+# this identity with a stale source is replaced: the only caller proved this exact
+# registration absent before installing it, so the new source is the one just created.
+# A foreign or corrupt receipt is kept byte-identical, and the caller's ownership
+# check decides whether the result vouches for this registration.
 write_pi_package_receipt() {
-    local spec="$1" source="$2" path json
+    local spec="$1" source="$2" path json existing tmp
     path="$(pi_package_receipt_path "${spec}")" || return 1
     pi_package_receipt_path_safe "${path}" || return 1
-    if [[ -e "${path}" ]]; then return 0; fi
+    json="$(pi_package_node receipt "${spec}" "${source}" "${PI_AGENT_DIR}")" || return 1
+    if [[ -e "${path}" ]]; then
+        if ! existing="$(pi_package_node receipt-source "${path}" "${spec}" "${PI_AGENT_DIR}")" \
+            || [[ "${existing}" == "${source}" ]]; then
+            return 0
+        fi
+        tmp="$(mktemp "$(dirname -- "${path}")/.receipt.XXXXXX")" || return 1
+        printf '%s\n' "${json}" >"${tmp}" || { rm -f -- "${tmp}"; return 1; }
+        pi_package_receipt_path_safe "${path}" || { rm -f -- "${tmp}"; return 1; }
+        mv -- "${tmp}" "${path}" || { rm -f -- "${tmp}"; return 1; }
+        return 0
+    fi
     mkdir -p -- "$(dirname -- "${path}")" || return 1
     pi_package_receipt_path_safe "${path}" || return 1
-    json="$(pi_package_node receipt "${spec}" "${source}" "${PI_AGENT_DIR}")" || return 1
     ( set -o noclobber; printf '%s\n' "${json}" >"${path}" )
 }
 
@@ -1473,7 +1678,7 @@ mod_base() {
 
     if [[ "${OS_FAMILY}" == "macos" ]]; then
         run_cmd "base" brew install \
-            git curl wget jq unzip gnupg python neovim gh go imagemagick
+            git curl wget jq unzip gnupg python neovim gh go imagemagick ripgrep fzf shellcheck
         return
     fi
 
@@ -1481,7 +1686,7 @@ mod_base() {
         apt-get)
             local pkgs=(build-essential rsync sudo curl wget git unzip tar ca-certificates gnupg jq
                        python3 python3-venv python3-pip neovim gh golang-go imagemagick wl-clipboard xclip
-                       x11-apps gedit pulseaudio-utils mesa-utils)
+                       x11-apps gedit pulseaudio-utils mesa-utils ripgrep fzf shellcheck)
             # A debconf question or conffile prompt would stall the run mid-install, so
             # the upgrade runs non-interactive and keeps the installed conffiles.
             run_cmd "base" sudo env DEBIAN_FRONTEND=noninteractive apt-get update
@@ -1494,12 +1699,12 @@ mod_base() {
             ;;
         dnf)
             local pkgs=(gcc gcc-c++ make curl wget git unzip tar ca-certificates gnupg2 jq
-                       python3 python3-pip neovim gh golang ImageMagick wl-clipboard xclip)
+                       python3 python3-pip neovim gh golang ImageMagick wl-clipboard xclip ripgrep fzf ShellCheck)
             run_cmd "base" sudo dnf install -y "${pkgs[@]}"
             ;;
         pacman)
             local pkgs=(base-devel curl wget git unzip tar ca-certificates gnupg jq
-                       python python-pip neovim go imagemagick wl-clipboard xclip)
+                       python python-pip neovim go imagemagick wl-clipboard xclip ripgrep fzf shellcheck)
             # github-cli conflicts with every other package that provides gh (github-cli-git
             # from the AUR, common on CachyOS). --noconfirm answers pacman's removal prompt
             # with "no", so the transaction aborts and takes the whole run with it. Request
@@ -1511,11 +1716,14 @@ mod_base() {
             else
                 pkgs+=(github-cli)
             fi
+            # SEC-14 (accepted risk): -Sy refresh + targeted install, not a full
+            # -Syu. A full system upgrade is deliberately not an installer step;
+            # keeping the Arch system fully upgraded remains the operator's duty.
             run_cmd "base" sudo pacman -Sy --needed --noconfirm "${pkgs[@]}"
             ;;
         zypper)
             local pkgs=(gcc gcc-c++ make curl wget git unzip tar ca-certificates gpg2 jq
-                       python3 python3-pip neovim gh go ImageMagick wl-clipboard xclip)
+                       python3 python3-pip neovim gh go ImageMagick wl-clipboard xclip ripgrep fzf ShellCheck)
             run_cmd "base" sudo zypper --non-interactive refresh
             run_cmd "base" sudo zypper --non-interactive install --no-recommends "${pkgs[@]}"
             ;;
@@ -1541,6 +1749,7 @@ mod_ai_memory() {
     fi
     require_command curl
     run_cmd "ai-memory" curl -fsSL "https://raw.githubusercontent.com/darkrei08/ai-memory-kit/${AIMEM_REF}/install.sh" -o "${installer}"
+    verify_installer_sha256 "ai-memory" "${installer}" "${AIMEM_INSTALL_SHA256}"
     if [[ "${OS_FAMILY}" == "macos" ]]; then
         # shellcheck disable=SC2016 # \$REF is a literal sed pattern token, not a shell expansion
         run_cmd "ai-memory" sed -i '' 's|/tar.gz/refs/heads/\$REF|/tar.gz/\$REF|g' "${installer}"
@@ -1577,8 +1786,34 @@ mod_skillopt_sleep() {
         return 0
     fi
     mkdir -p "${SKILLOPT_HOME}"
+    local head="" expected="" tree_status=""
     if [[ ! -d "${repo}/.git" ]]; then
-        run_cmd "skillopt-sleep" git clone --depth 1 --branch "${SKILLOPT_REF}" "${SKILLOPT_REPO}" "${repo}"
+        # --branch accepts only branch/tag names, so init+fetch the resolved ref
+        # and detach at it (works for the default full-SHA pin too).
+        run_cmd "skillopt-sleep" git init -q "${repo}" || return 1
+        run_cmd "skillopt-sleep" git -C "${repo}" fetch --depth 1 "${SKILLOPT_REPO}" "${SKILLOPT_REF}" || return 1
+        run_cmd "skillopt-sleep" git -C "${repo}" checkout -q --detach FETCH_HEAD || return 1
+        # Resolve the pin from the just-fetched FETCH_HEAD: a branch-name override
+        # (e.g. main) creates no local ref on fetch, so <ref>^{commit} would fail
+        # to resolve locally even though the checkout is correct.
+        capture_cmd expected "skillopt-sleep" git -C "${repo}" rev-parse FETCH_HEAD || return 1
+    fi
+    # SEC-01: verify the checkout against the pin before pip builds it (preserve an
+    # existing checkout, never move it). Resolve the ref so a mutable override like
+    # main still compares commit-to-commit. HEAD alone is not enough: tracked
+    # edits or untracked files would change what pip builds, so require a clean tree.
+    if [[ -d "${repo}/.git" && -z "${expected}" ]]; then
+        capture_cmd expected "skillopt-sleep" git -C "${repo}" rev-parse --verify "${SKILLOPT_REF}^{commit}" || return 1
+    fi
+    capture_cmd head "skillopt-sleep" git -C "${repo}" rev-parse HEAD || return 1
+    if [[ "${head}" != "${expected}" ]]; then
+        log_event "ERROR" "skillopt-sleep" "repository_revision_mismatch" "SkillOpt checkout does not match the pin" 1 "head=${head};expected=${expected};ref=${SKILLOPT_REF}"
+        return 1
+    fi
+    capture_cmd tree_status "skillopt-sleep" git -C "${repo}" status --porcelain || return 1
+    if [[ -n "${tree_status}" ]]; then
+        log_event "ERROR" "skillopt-sleep" "repository_tree_dirty" "SkillOpt checkout working tree is not clean at the pin" 1 "ref=${SKILLOPT_REF}"
+        return 1
     fi
     [[ -f "${repo}/pyproject.toml" ]] || {
         log_event "ERROR" "skillopt-sleep" "runtime_missing" "SkillOpt checkout has no pyproject.toml" 1 "path=${repo}"
@@ -1608,9 +1843,11 @@ mod_lazyvim() {
         nvim_bin="/opt/nvim-linux-x86_64/bin"
         if [[ ! -x "${nvim_bin}/nvim" ]]; then
             local archive="${TMP_DIR}/nvim-linux-x86_64.tar.gz"
-            run_cmd "lazyvim" curl -fsSL \
-                https://github.com/neovim/neovim/releases/latest/download/nvim-linux-x86_64.tar.gz \
-                -o "${archive}"
+            # SEC-03: pinned URL + SHA-256 + member-list validation, all before
+            # any sudo step; a mismatch or escaping member fails closed.
+            run_cmd "lazyvim" curl -fsSL "${NVIM_TARBALL_URL}" -o "${archive}"
+            verify_installer_sha256 "lazyvim" "${archive}" "${NVIM_TARBALL_SHA256}" || return 1
+            verify_nvim_tar_members "${archive}" || return 1
             run_cmd "lazyvim" sudo rm -rf /opt/nvim-linux-x86_64
             run_cmd "lazyvim" sudo tar -C /opt -xzf "${archive}"
         fi
@@ -1676,6 +1913,7 @@ mod_node() {
         local installer="${TMP_DIR}/install-nvm.sh"
         run_cmd "node" curl -fsSL \
             "https://raw.githubusercontent.com/nvm-sh/nvm/${NVM_VERSION}/install.sh" -o "${installer}"
+        if (( DRY_RUN == 0 )); then verify_installer_sha256 "node" "${installer}" "${NVM_INSTALL_SHA256}"; fi
         run_cmd "node" bash "${installer}"
     fi
 
@@ -1684,11 +1922,19 @@ mod_node() {
     # It is only needed by nvm's own shims, so drop it for this process.
     unset npm_config_prefix NPM_CONFIG_PREFIX 2>/dev/null || log_event "WARN" "node" "unset_prefix_failed" "Could not unset npm prefix vars" 0
 
-    # The one deliberate dry-run exception: sourcing nvm's bootstrap is not a mutation
-    # and keeps the runtime on PATH for version probes; no nvm command runs because they
-    # all go through guarded run_cmd.
-    # shellcheck disable=SC1090
-    source "${NVM_DIR}/nvm.sh"
+    # Sourcing nvm's bootstrap is not a mutation and keeps the runtime on PATH
+    # for version probes; no nvm command runs because they all go through
+    # guarded run_cmd. On a fresh machine the installer above is only planned
+    # in dry-run mode, so nvm.sh does not exist yet: note it and keep planning
+    # instead of aborting the subshell. Outside dry-run a still-missing
+    # nvm.sh remains a hard failure, as before.
+    if [[ ! -s "${NVM_DIR}/nvm.sh" && "${DRY_RUN:-0}" == "1" ]]; then
+        dry_run_note "node" "source ${NVM_DIR}/nvm.sh (after the planned nvm install)"
+    else
+        # shellcheck disable=SC1090
+        # shellcheck disable=SC1091 # nvm.sh exists only after nvm is installed at runtime
+        source "${NVM_DIR}/nvm.sh"
+    fi
 
     run_cmd "node" nvm install 22
     run_cmd "node" nvm alias default 22
@@ -1696,8 +1942,17 @@ mod_node() {
 
     assert_node_minimum
 
-    # npm@latest (NOT npm@12 - that version does not exist).
-    run_cmd "node" npm install -g npm@latest
+    # SEC-05: pinned npm (not the latest dist-tag); readback fails closed on drift.
+    # Dry-run plans the install only - the binary does not exist yet to read back.
+    run_cmd "node" npm install -g "npm@${NPM_VERSION}"
+    if (( DRY_RUN == 0 )); then
+        local npm_installed_version
+        capture_cmd npm_installed_version "node" npm --version
+        if [[ "${npm_installed_version}" != "${NPM_VERSION}" ]]; then
+            log_event "ERROR" "node" "version_mismatch" "Installed npm version does not match the pin" 1 "expected=${NPM_VERSION};actual=${npm_installed_version}"
+            return 1
+        fi
+    fi
     run_optional "node" npm cache verify
 
     # Make node/npm reachable under sudo (nvm's dir is not on sudo's secure_path),
@@ -1705,6 +1960,10 @@ mod_node() {
     local node_bin npm_bin
     node_bin="$(command -v node)"
     npm_bin="$(command -v npm)"
+    # SEC-11 (accepted risk): these links point root-owned paths at user-owned
+    # nvm binaries so downstream `sudo npm` resolves. On a multi-user host root
+    # would later execute user-writable code; the installer targets single-user
+    # machines and the step is optional/logged. Remove the links on shared hosts.
     run_optional "node" sudo ln -sf "${node_bin}" /usr/local/bin/node
     run_optional "node" sudo ln -sf "${npm_bin}" /usr/local/bin/npm
 }
@@ -1723,6 +1982,12 @@ assert_node_minimum() {
     fi
 
     if (( major < 22 || (major == 22 && minor < 19) )); then
+        if (( DRY_RUN == 1 )); then
+            log_event "WARN" "node" "dry_run_version_pending" \
+                "Current Node.js is below the post-install minimum; the dry-run plans Node.js 22" 0 \
+                "version=${node_version};minimum=22.19"
+            return 0
+        fi
         log_event "ERROR" "node" "version_unsupported" \
             "Node.js ${node_version} is too old; pi-extensible-workflows and @earendil-works/pi-coding-agent need >= 22.19" 1
         return 1
@@ -1738,16 +2003,155 @@ mod_bun() {
     if [[ ! -x "${BUN_INSTALL}/bin/bun" ]]; then
         local installer="${TMP_DIR}/install-bun.sh"
         run_cmd "bun" curl -fsSL https://bun.sh/install -o "${installer}"
-        run_cmd "bun" bash "${installer}"
+        verify_installer_sha256 "bun" "${installer}" "${BUN_INSTALL_SHA256}"
+        run_cmd "bun" bash "${installer}" "${BUN_VERSION}"
     fi
     export PATH="${BUN_INSTALL}/bin:${PATH}"
     require_command bun
     local bun_version
     if capture_cmd bun_version "bun" bun --version; then
+        # SEC-02: the pin is only proven if the installed binary reports it;
+        # an installer that ignores the requested version must fail here.
+        # #231: pin is bun-v1.4.5 (installer arg form) but `bun --version` prints 1.4.5.
+        local bun_expected="${BUN_VERSION#bun-}"; bun_expected="${bun_expected#v}"; local bun_actual="${bun_version#v}"
+        if [[ "${bun_actual}" != "${bun_expected}" ]]; then
+            log_event "ERROR" "bun" "version_mismatch" "Installed Bun version does not match the pin" 1 "expected=${BUN_VERSION};actual=${bun_version}"
+            return 1
+        fi
         log_event "INFO" "bun" "runtime_ready" "Bun runtime validated" 0 "version=${bun_version}"
     else
         return 1
     fi
+}
+
+# --- TOON -------------------------------------------------------------------
+mod_toon() {
+    section "TOON"
+    require_command bun
+    if (( DRY_RUN == 1 )); then
+        dry_run_note "toon" "install ${TOON_PACKAGE}@${TOON_VERSION} globally with Bun and verify toon --version"
+        return 0
+    fi
+    local version=""
+    if command -v toon >/dev/null 2>&1 && capture_cmd version "toon" --optional toon --version && [[ "${version}" == "${TOON_VERSION}" ]]; then
+        log_event "INFO" "toon" "cli_verified" "Verified TOON CLI" 0 "package=${TOON_PACKAGE};version=${version};path=$(command -v toon)"
+        return 0
+    fi
+    run_cmd "toon" bun add --global --exact "${TOON_PACKAGE}@${TOON_VERSION}"
+    capture_cmd version "toon" toon --version || return 1
+    [[ "${version}" == "${TOON_VERSION}" ]] || {
+        log_event "ERROR" "toon" "version_mismatch" "TOON CLI version mismatch after installation" 1 "expected=${TOON_VERSION};actual=${version};path=$(command -v toon || printf '%s' missing)"
+        return 1
+    }
+    log_event "INFO" "toon" "cli_verified" "Installed and verified TOON CLI" 0 "package=${TOON_PACKAGE};version=${version};path=$(command -v toon)"
+}
+
+# --- LEA --------------------------------------------------------------------
+mod_lea() {
+    section "LEA"
+    local source="${SCRIPT_DIR}/vendor/wz-ai-context-formats.cjs"
+    local target="${LEA_PREFIX}/wz-ai-context-formats.cjs"
+    [[ -f "${source}" ]] || {
+        log_event "ERROR" "lea" "source_missing" "Vendored LEA source is missing" 1 "expected=${source}"
+        return 1
+    }
+    if (( DRY_RUN == 1 )); then
+        dry_run_note "lea" "copy the vendored Wizard-AI context formatter to ${target} and verify encodeLEA"
+        return 0
+    fi
+    mkdir -p "${LEA_PREFIX}"
+    run_cmd "lea" cp -f "${source}" "${target}"
+    run_cmd "lea" node -e 'const formats = require(process.argv[1]); const output = formats.encodeLEA({sources: {S1: "fixture"}, evidence: [{id: "E1", source: "S1", content: "ok"}]}); if (!output.includes("### SOURCE DICTIONARY") || !output.includes("| E1 | [S1] | ok |")) process.exit(1)' "${target}"
+    log_event "INFO" "lea" "runtime_verified" "Installed and verified vendored LEA formatter" 0 "path=${target}"
+}
+
+# --- LLMLingua --------------------------------------------------------------
+mod_llmlingua() {
+    section "LLMLingua"
+    ensure_uv
+    local venv="${LLMLINGUA_PREFIX}/venv"
+    local python_bin="${venv}/bin/python"
+    local -a uv_index_args=(--index-url "${LLMLINGUA_CPU_INDEX_URL}" --extra-index-url "${LLMLINGUA_PYPI_INDEX_URL}" --index-strategy unsafe-best-match)
+    local -a uv_specs=("llmlingua==${LLMLINGUA_VERSION}" "torch==${LLMLINGUA_TORCH_VERSION}")
+    if (( DRY_RUN == 1 )); then
+        dry_run_note "llmlingua" "create ${venv} with uv Python ${LLMLINGUA_PYTHON_VERSION}; install llmlingua==${LLMLINGUA_VERSION} and torch==${LLMLINGUA_TORCH_VERSION} from the CPU PyTorch index; verify the Python import"
+        return 0
+    fi
+    mkdir -p "${LLMLINGUA_PREFIX}"
+    local verify_code="from importlib.metadata import version; from llmlingua import PromptCompressor; import torch; assert version('llmlingua') == '${LLMLINGUA_VERSION}'; assert torch.__version__ == '${LLMLINGUA_TORCH_VERSION}'; assert PromptCompressor.__name__ == 'PromptCompressor'; assert not torch.cuda.is_available()"
+    if [[ ! -x "${python_bin}" ]]; then
+        if [[ -d "${venv}" && ! -L "${venv}" && -f "${venv}/pyvenv.cfg" ]] \
+            && grep -q '^uv = ' "${venv}/pyvenv.cfg"; then
+            # Partial venv (uv-created pyvenv.cfg without python): uv venv
+            # refuses to reuse the existing directory, so recreate it with
+            # --clear. Ownership: the prefix is setup-ai's own state dir
+            # (~/.local/share/setup-ai/llmlingua by default); overriding
+            # LLMLINGUA_PREFIX delegates that venv directory to this
+            # module. The cfg `uv =` line proves uv created the venv, and
+            # this branch is unreachable while python exists, so a working
+            # user venv is never cleared. A non-venv directory never is.
+            run_cmd "llmlingua" uv venv --clear --python "${LLMLINGUA_PYTHON_VERSION}" "${venv}"
+        else
+            run_cmd "llmlingua" uv venv --python "${LLMLINGUA_PYTHON_VERSION}" "${venv}"
+        fi
+    fi
+    if [[ -x "${python_bin}" ]]; then
+        # shellcheck disable=SC2034 # capture_cmd writes through the variable name
+        local existing
+        if capture_cmd existing "llmlingua" --optional "${python_bin}" -c "${verify_code}"; then
+            log_event "INFO" "llmlingua" "runtime_verified" "Existing CPU-only LLMLingua environment verified" 0 "python=${python_bin};version=${LLMLINGUA_VERSION};torch=${LLMLINGUA_TORCH_VERSION}"
+            return 0
+        fi
+    fi
+    local plan=""
+    capture_cmd plan "llmlingua" sh -c 'uv "$@" 2>&1' sh pip install --dry-run --python "${python_bin}" "${uv_index_args[@]}" "${uv_specs[@]}" || return 1
+    if grep -Eq '^[[:space:]]*\+[[:space:]]+(nvidia-|cuda-)' <<<"${plan}" || [[ "${plan}" != *" + torch==${LLMLINGUA_TORCH_VERSION}"* ]]; then
+        log_event "ERROR" "llmlingua" "download_guard" "Refusing LLMLingua install because uv did not resolve the pinned CPU-only torch wheel; no download started" 1 "version=${LLMLINGUA_VERSION};torch=${LLMLINGUA_TORCH_VERSION};prefix=${LLMLINGUA_PREFIX};upgrade=review the CPU-only dependency plan"
+        return 1
+    fi
+    run_cmd "llmlingua" uv pip install --python "${python_bin}" "${uv_index_args[@]}" "${uv_specs[@]}"
+    run_cmd "llmlingua" "${python_bin}" -c "${verify_code}"
+    log_event "INFO" "llmlingua" "runtime_verified" "Installed and verified CPU-only LLMLingua without a compressor model" 0 "python=${python_bin};version=${LLMLINGUA_VERSION};torch=${LLMLINGUA_TORCH_VERSION}"
+}
+
+mod_graphify() {
+    section "graphify"
+    ensure_uv
+    local version="" mcp_bin="" resolved_bin="" graphify_bin="not on PATH"
+    if (( DRY_RUN == 1 )); then
+        dry_run_note "graphify" "uv tool install \"graphifyy[mcp]\""
+        dry_run_note "graphify" "verify graphify --version and graphify-mcp --help"
+        return 0
+    fi
+    # uv tool install is idempotent: an existing graphifyy environment is resolved
+    # in place, so a second run upgrades instead of failing.
+    # The mcp extra is required: graphify-mcp ships without it and dies at startup
+    # with ModuleNotFoundError, so the plain package installs a broken server.
+    run_cmd "graphify" uv tool install "graphifyy[mcp]"
+    capture_cmd version "graphify" graphify --version || return 1
+    if resolved_bin="$(command -v graphify)"; then graphify_bin="${resolved_bin}"; fi
+    [[ -n "${version}" ]] || {
+        log_event "ERROR" "graphify" "version_empty" "graphify --version printed nothing" 1 "path=${graphify_bin}"
+        return 1
+    }
+    if resolved_bin="$(command -v graphify-mcp)"; then mcp_bin="${resolved_bin}"; fi
+    [[ -n "${mcp_bin}" ]] || {
+        log_event "ERROR" "graphify" "mcp_missing" "graphify-mcp is not on PATH after uv tool install" 1 "version=${version}"
+        return 1
+    }
+    # The binary exists even without the extra, so presence proves nothing: the
+    # server itself aborts on `import mcp`. Verify the import in the tool env.
+    local tool_python
+    tool_python="$(uv tool dir)/graphifyy/bin/python"
+    [[ -x "${tool_python}" ]] || {
+        log_event "ERROR" "graphify" "tool_env_missing" "graphify tool environment not found" 1 "expected=${tool_python}"
+        return 1
+    }
+    "${tool_python}" -c 'import mcp' 2>/dev/null || {
+        log_event "ERROR" "graphify" "mcp_extra_missing" "graphify-mcp cannot start because the mcp extra is absent" 1 "install=graphifyy[mcp]"
+        return 1
+    }
+    log_event "INFO" "graphify" "cli_verified" "Verified graphify CLI and MCP server" 0 "version=${version};mcp=${mcp_bin}"
 }
 
 # --- pi ---------------------------------------------------------------------
@@ -1757,10 +2161,15 @@ mod_pi() {
     if ! command -v pi >/dev/null 2>&1; then
         local installer="${TMP_DIR}/install-pi.sh"
         run_cmd "pi" curl -fsSL https://pi.dev/install.sh -o "${installer}"
+        if (( DRY_RUN == 1 )); then
+            dry_run_note "pi" "run the downloaded installer, then verify pi --version"
+            return 0
+        fi
         [[ -s "${installer}" ]] || {
             log_event "ERROR" "pi" "installer_missing" "pi installer is empty" 1 "path=${installer}"
             return 1
         }
+        verify_installer_sha256 "pi" "${installer}" "${PI_INSTALL_SHA256}"
         run_vendor_installer "pi" sh "${installer}"
     fi
     export PATH="${HOME}/.pi/bin:${HOME}/.local/bin:${PATH}"
@@ -1815,17 +2224,42 @@ mod_dotenv() {
             "dotenv/setup_env.sh targets Linux package managers; skipped on ${OS_FAMILY}"
         return
     fi
+    if [[ "${PM}" != "apt-get" && "${PM}" != "pacman" ]]; then
+        log_event "WARN" "dotenv" "skipped_unsupported_distribution" \
+            "dotenv/setup_env.sh supports Debian/Ubuntu and Arch only; skipped on ${DISTRO_ID} (${PM})"
+        return
+    fi
+    local file
+    local dotenv_head
+    local dotenv_tree
+    local -a dotenv_patched_files=()
 
     if (( DRY_RUN == 1 )); then
         dry_run_note "dotenv" \
-            "$(dirname -- "${DOTENV_DIR}") + git clone ${DOTENV_REPO} ${DOTENV_DIR} + bash ${DOTENV_DIR}/setup_env.sh (plus its in-place reference patches)"
+            "$(dirname -- "${DOTENV_DIR}") + git clone ${DOTENV_REPO}#${DOTENV_REF} ${DOTENV_DIR} + bash ${DOTENV_DIR}/setup_env.sh (plus its in-place reference patches)"
         return 0
     fi
     mkdir -p "$(dirname -- "${DOTENV_DIR}")"
     if [[ ! -d "${DOTENV_DIR}/.git" ]]; then
-        run_cmd "dotenv" git clone -- "${DOTENV_REPO}" "${DOTENV_DIR}"
+        run_cmd "dotenv" git clone --no-checkout -- "${DOTENV_REPO}" "${DOTENV_DIR}"
+        run_cmd "dotenv" git -C "${DOTENV_DIR}" checkout -q --detach "${DOTENV_COMMIT}"
     else
         log_event "INFO" "dotenv" "repository_exists" "Existing dotenv repository preserved"
+    fi
+    # SEC-01: preserve-and-verify. An existing checkout is never moved; a mismatch
+    # fails closed before any patch or setup_env.sh execution. HEAD alone is not
+    # enough: tracked edits or untracked files would change what runs, so require a
+    # clean tree here (the in-place patches below are the only allowed delta and are
+    # re-verified before execution).
+    capture_cmd dotenv_head "dotenv" git -C "${DOTENV_DIR}" rev-parse HEAD || return 1
+    if [[ "${dotenv_head}" != "${DOTENV_COMMIT}" ]]; then
+        log_event "ERROR" "dotenv" "repository_revision_mismatch" "dotenv checkout does not match the pin" 1 "head=${dotenv_head};expected=${DOTENV_COMMIT};ref=${DOTENV_REF}"
+        return 1
+    fi
+    capture_cmd dotenv_tree "dotenv" git -C "${DOTENV_DIR}" status --porcelain || return 1
+    if [[ -n "${dotenv_tree}" ]]; then
+        log_event "ERROR" "dotenv" "repository_tree_dirty" "dotenv checkout working tree is not clean at the pin" 1 "ref=${DOTENV_REF}"
+        return 1
     fi
 
     # Idempotent upstream-quirk patches (no-ops once upstream merges the fixes).
@@ -1834,19 +2268,23 @@ mod_dotenv() {
         while IFS= read -r file; do
             run_cmd "dotenv" sed -i 's|gthelding/monokai-pro.nvim|loctvl842/monokai-pro.nvim|g' "${file}"
             log_event "INFO" "dotenv" "reference_patched" "Updated stale monokai-pro reference" 0 "file=${file}"
+            dotenv_patched_files+=("${file}")
         done < "${TMP_DIR}/monokai_hits"
     fi
 
     if grep_probe "dotenv" "${TMP_DIR}/sudo_npm_hits" \
         -rIl --exclude-dir=.git 'sudo npm install -g --prefix /usr/local bun' "${DOTENV_DIR}"; then
         while IFS= read -r file; do
+            # shellcheck disable=SC2016 # the sed replacement must keep $(command -v npm) literal
             run_cmd "dotenv" sed -i 's|sudo npm install -g --prefix /usr/local bun|sudo "$(command -v npm)" install -g --prefix /usr/local bun|g' "${file}"
             log_event "INFO" "dotenv" "reference_patched" "Patched sudo npm call to absolute path" 0 "file=${file}"
+            dotenv_patched_files+=("${file}")
         done < "${TMP_DIR}/sudo_npm_hits"
     fi
 
     # ai-memory-kit v0.1.0 fetched tagged refs through refs/heads, which GitHub
     # rejects. Patch old dotenv checkouts before they stream that installer.
+    # shellcheck disable=SC2016 # this is the literal line searched in the dotenv checkout
     if grep_probe "dotenv" "${TMP_DIR}/memory_installer_hits" \
         -rIl --exclude-dir=.git -F 'command -v aimem >/dev/null 2>&1 || AIMEM_REF="${AIMEM_REF}" curl -fsSL "https://raw.githubusercontent.com/darkrei08/ai-memory-kit/${AIMEM_REF}/install.sh" | AIMEM_REF="${AIMEM_REF}" bash -s -- --no-skill' "${DOTENV_DIR}"; then
         while IFS= read -r file; do
@@ -1868,9 +2306,11 @@ with open(path, "w", newline="") as fh:
     fh.write(text.replace(old, new))
 PYPATCH
             log_event "INFO" "dotenv" "reference_patched" "Patched ai-memory-kit tag download URL" 0 "file=${file}"
+            dotenv_patched_files+=("${file}")
         done < "${TMP_DIR}/memory_installer_hits"
     fi
 
+    # shellcheck disable=SC2016 # this is the literal line searched in the dotenv checkout
     if grep_probe "dotenv" "${TMP_DIR}/treesitter_hits" \
         -rIl --exclude-dir=.git -e 'npm install -g --prefix "\$HOME/.local" tree-sitter-cli' "${DOTENV_DIR}"; then
         while IFS= read -r file; do
@@ -1908,20 +2348,81 @@ if old in text:
         fh.write(text)
 PYPATCH
             log_event "INFO" "dotenv" "reference_patched" "Patched tree-sitter-cli install" 0 "file=${file}"
+            dotenv_patched_files+=("${file}")
         done < "${TMP_DIR}/treesitter_hits"
     fi
 
+    # shellcheck disable=SC2016 # this is the literal line searched in the dotenv checkout
+    if grep_probe "dotenv" "${TMP_DIR}/gga_hook_hits" \
+        -rIl --exclude-dir=.git -F '(cd "$REPO_DIR" && gga install)' "${DOTENV_DIR}"; then
+        while IFS= read -r file; do
+            run_cmd "dotenv" python3 - "${file}" <<'PYPATCH'
+import sys
+path = sys.argv[1]
+with open(path, "r", newline="") as fh:
+    text = fh.read()
+old = '(cd "$REPO_DIR" && gga install)\n'
+new = '''(
+  cd "$REPO_DIR"
+  gga install
+  hook="$(git -C "$REPO_DIR" rev-parse --git-common-dir)/hooks/pre-commit"
+  if [ -f "$hook" ] && grep -Fqi "gga" "$hook"; then
+    cat > "$hook" <<'HOOK'
+#!/usr/bin/env bash
+set -euo pipefail
+exec "$(git rev-parse --show-toplevel)/agents/gga-pi/run-gga.sh" run
+HOOK
+    chmod +x "$hook"
+  fi
+)
+'''
+if old not in text:
+    raise SystemExit("GGA install line changed unexpectedly")
+with open(path, "w", newline="") as fh:
+    fh.write(text.replace(old, new))
+PYPATCH
+            log_event "INFO" "dotenv" "reference_patched" "Patched GGA hook to use the dotenv Pi bridge" 0 "file=${file}"
+            dotenv_patched_files+=("${file}")
+        done < "${TMP_DIR}/gga_hook_hits"
+    fi
+
     if [[ -x "${DOTENV_DIR}/setup_env.sh" ]]; then
-        # The upstream script also installs shared skills; both paths are
-        # idempotent, so keep the upstream integration intact. It runs its own
-        # copy only when no skill module replaces it in this pass, so `--only
-        # dotenv` still gets the skills while a full run does not install the
-        # same sources twice.
-        local -a dotenv_prefix=()
-        if is_selected ee || is_selected skills; then
-            dotenv_prefix=(env SETUP_AI_SKIP_SKILLS=1)
+        # SEC-01 (post-patch): the only allowed delta from the pin is this module's
+        # own in-place patches. Every status line must be a worktree modification
+        # of a file recorded above at patch time; a staged/deleted/renamed/untracked
+        # entry, or a modified file never recorded, fails closed before execution.
+        # setup_env.sh is covered by the same rule (it stays clean unless a patch
+        # above targeted it, which would have recorded it).
+        capture_cmd dotenv_tree "dotenv" git -C "${DOTENV_DIR}" status --porcelain || return 1
+        local dotenv_bad=0 _st _pf _rec _found
+        while IFS= read -r _st; do
+            [[ -z "${_st}" ]] && continue
+            _pf="${_st:3}"
+            _found=0
+            if (( ${#dotenv_patched_files[@]} > 0 )); then
+                for _rec in "${dotenv_patched_files[@]}"; do
+                    if [[ "${_rec}" == "${DOTENV_DIR}/${_pf}" ]]; then
+                        _found=1
+                        break
+                    fi
+                done
+            fi
+            if [[ "${_st:0:2}" != " M" || "${_found}" -ne 1 ]]; then
+                log_event "ERROR" "dotenv" "repository_tree_dirty" "dotenv tree changed beyond the module patches" 1 "status=${_st}"
+                dotenv_bad=1
+                break
+            fi
+        done <<< "${dotenv_tree}"
+        if (( dotenv_bad == 1 )); then
+            return 1
         fi
-        run_cmd "dotenv" "${dotenv_prefix[@]}" bash "${DOTENV_DIR}/setup_env.sh"
+        # setup-ai owns the shared skill stack through mod_skills. Do not let
+        # dotenv run its separate manifest: it contains skills that setup-ai
+        # does not own and fails closed when those canonical entries are absent.
+        # settings.json reconciliation is transactional inside pi-dotenv
+        # sync_pi (validate-then-merge, pinned >=v0.4.62): setup-ai does not
+        # run a second merge engine over its output.
+        run_cmd "dotenv" env SETUP_AI_SKIP_SKILLS=1 bash "${DOTENV_DIR}/setup_env.sh"
     else
         log_event "ERROR" "dotenv" "setup_script_missing" \
             "dotenv/setup_env.sh missing or not executable" 1 \
@@ -1987,7 +2488,7 @@ agent_skill_roots() {
 # ".agents/skills"`, skills 1.5.26): their --global install target IS the shared root
 # and they read it at user scope, so no copy under their own config dir is expected.
 agent_uses_shared_skill_root() {
-    [[ "$1" == "codex" ]]
+    [[ "$1" == "codex" || "$1" == "pi" ]]
 }
 
 # Prove a skill reached every targeted agent. Nothing under any candidate root fails;
@@ -2057,24 +2558,27 @@ mod_ee() {
     # Keys are the `skills` CLI agent names (claude-code, gemini-cli, ...), which
     # differ from the config-dir basename; values are the dir we detect them by.
     local agent
-    local installed_any=0
-    local -a target_agents=()
+    local -a target_agents=() agent_args=()
     for agent in "${SKILL_AGENT_NAMES[@]}"; do
         [[ -d "$(agent_config_dir "${agent}")" ]] || continue
-        run_cmd "engineering-excellence" \
-            npx --yes skills@latest add "${ENGINEERING_EXCELLENCE_SLUG}" \
-            --skill "${ENGINEERING_EXCELLENCE_SKILL}" --global --agent "${agent}" --copy --yes </dev/null
         target_agents+=("${agent}")
-        installed_any=1
+        agent_args+=(--agent "${agent}")
     done
 
-    if (( installed_any == 0 )); then
+    # One invocation for every agent: the skills CLI accepts repeated --agent
+    # flags (upstream docs, `skills add` examples), so the source is fetched
+    # once instead of once per agent.
+    if (( ${#target_agents[@]} == 0 )); then
         # No agent detected yet - install at least for pi (created by mod_pi).
-        run_cmd "engineering-excellence" \
-            npx --yes skills@latest add "${ENGINEERING_EXCELLENCE_SLUG}" \
-            --skill "${ENGINEERING_EXCELLENCE_SKILL}" --global --agent pi --copy --yes </dev/null
         target_agents=(pi)
+        agent_args=(--agent pi)
     fi
+    (
+        cd -- "${HOME}"
+        run_cmd "engineering-excellence" \
+            npx --yes "${SKILLS_CLI_SPEC}" add "${ENGINEERING_EXCELLENCE_SLUG}" \
+            --skill "${ENGINEERING_EXCELLENCE_SKILL}" --global "${agent_args[@]}" --copy --yes </dev/null
+    )
 
     verify_skill_for_agents "engineering-excellence" "${ENGINEERING_EXCELLENCE_SKILL}" "${target_agents[@]}"
     log_event "INFO" "engineering-excellence" "skills_verified" \
@@ -2111,11 +2615,18 @@ mod_skills() {
         else
             IFS=',' read -r -a entry_agents <<< "${agent_csv}"
         fi
+        # One invocation for every agent (repeated --agent flags, upstream
+        # supported): one fetch per source instead of one per agent.
+        local -a agent_args=()
         for agent in "${entry_agents[@]}"; do
-            run_cmd "skills" \
-                npx --yes skills@latest add "${source}" \
-                --skill "${skill_list[@]}" --global --agent "${agent}" --copy --yes </dev/null
+            agent_args+=(--agent "${agent}")
         done
+        (
+            cd -- "${HOME}"
+            run_cmd "skills" \
+                npx --yes "${SKILLS_CLI_SPEC}" add "${source}" \
+                --skill "${skill_list[@]}" --global "${agent_args[@]}" --copy --yes </dev/null
+        )
     done
 
     local sk
@@ -2143,7 +2654,9 @@ link_dotenv_workflow_extensions() {
     fi
 
     run_cmd "dotenv-workflows" mkdir -p "$(dirname -- "${target_dir}")"
-    if [[ ! -e "${target_dir}" ]]; then
+    # -e alone misses dangling symlinks; -L catches them and -n replaces the
+    # link itself instead of nesting inside a directory it points to.
+    if [[ ! -e "${target_dir}" && ! -L "${target_dir}" ]]; then
         run_cmd "dotenv-workflows" ln -s "${source_dir}" "${target_dir}"
     elif [[ -L "${target_dir}" ]]; then
         run_cmd "dotenv-workflows" ln -sfn "${source_dir}" "${target_dir}"
@@ -2157,7 +2670,7 @@ link_dotenv_workflow_extensions() {
 
     if [[ -f "${source_barrel}" ]]; then
         if [[ ! -e "${target_barrel}" ]] || [[ -L "${target_barrel}" ]]; then
-            run_cmd "dotenv-workflows" ln -sf "${source_barrel}" "${target_barrel}"
+            run_cmd "dotenv-workflows" ln -sfn "${source_barrel}" "${target_barrel}"
         fi
         if [[ ! -f "${target_barrel}" ]]; then
             log_event "ERROR" "dotenv-workflows" "barrel_verification_failed" \
@@ -2165,6 +2678,59 @@ link_dotenv_workflow_extensions() {
             return 1
         fi
     fi
+}
+
+sync_pi_workflow_policy() {
+    # Policy-aware PEW registration readback (parity with setup-ai.ps1
+    # Sync-PiWorkflowRegistrationPolicy): migrate installer-owned entries
+    # pinned at the just-resolved version to the selected policy form;
+    # user pins at other versions are preserved untouched.
+    local resolved="$1" pinned="$2"
+    python3 - "${PI_AGENT_DIR}/settings.json" "${resolved}" "${pinned}" <<'PYEOF'
+import json, sys, pathlib
+settings = pathlib.Path(sys.argv[1]); resolved = sys.argv[2]; pinned = sys.argv[3] == "1"
+floating = "npm:pi-extensible-workflows"; pinned_spec = f"{floating}@{resolved}"
+desired = pinned_spec if pinned else floating
+def ident(s):
+    if s.startswith("npm:"):
+        rest = s[4:]; body = rest[1:] if rest.startswith("@") else rest
+        if "@" in body: rest = rest[:len(rest)-len(body)+body.rindex("@")]
+        return "npm:" + rest
+    if s.startswith("git:") and "@" in s[4:]: return s.rsplit("@",1)[0]
+    return s
+def source(e):
+    return e if isinstance(e, str) else (str(e.get("source", "")) if isinstance(e, dict) else "")
+try:
+    data = json.loads(settings.read_text())
+except Exception as e:
+    print(f"policy: settings unparseable: {e}", file=sys.stderr); sys.exit(1)
+pkgs = data.get("packages")
+if not isinstance(pkgs, list):
+    print("policy: no packages array", file=sys.stderr); sys.exit(0)
+pew = [source(e) for e in pkgs if ident(source(e)) == floating]
+has_floating = floating in pew; has_pinned = pinned_spec in pew
+satisfied = has_pinned if pinned else has_floating
+out = []; converted = False
+for e in pkgs:
+    s = source(e); is_pew = ident(s) == floating
+    if is_pew and s == pinned_spec and not pinned:
+        if not satisfied and not converted:
+            out.append(floating if isinstance(e, str) else {**e, "source": floating}); converted = True
+        continue
+    if is_pew and s == floating and pinned:
+        if not satisfied and not converted:
+            out.append(pinned_spec if isinstance(e, str) else {**e, "source": pinned_spec}); converted = True
+        continue
+    out.append(e)
+changed = converted or len(out) != len(pkgs)
+if changed:
+    data["packages"] = out
+    tmp = settings.with_name(settings.name + ".setup-ai.tmp")
+    tmp.write_text(json.dumps(data, indent=2) + "\n")
+    json.loads(tmp.read_text())
+    tmp.replace(settings)
+print(f"policy: spec={desired} resolved={resolved} entries={len(pew)} changed={1 if changed else 0} satisfied={1 if (satisfied or converted) else 0}")
+PYEOF
 }
 
 mod_pi_workflows() {
@@ -2179,6 +2745,8 @@ mod_pi_workflows() {
     ensure_npm_remote_sources "${PI_NPM_DIR}"
     ensure_npm_remote_sources "${PI_EXTENSIONS_DIR}"
 
+    local workflow_pinned=0
+    [[ -n "${PI_WORKFLOW_VERSION}" ]] && workflow_pinned=1
     if [[ -z "${PI_WORKFLOW_VERSION}" ]]; then
         capture_cmd PI_WORKFLOW_VERSION "pi-workflows" npm view pi-extensible-workflows version
     fi
@@ -2190,25 +2758,33 @@ mod_pi_workflows() {
 
     # Prove what pi recorded instead of trusting the command's exit code: the parity rule
     # here is the same readback the PowerShell sibling performs right after its install.
-    if ! install_pi_package_owned "pi-workflows" "npm:pi-extensible-workflows@${PI_WORKFLOW_VERSION}"; then
+    # Pi registration floats on the stable channel by default so `pi update`
+    # can move it; only an explicit PI_WORKFLOW_VERSION env pin persists the
+    # exact spec. The resolved version still pins the plain npm roots below.
+    local pi_workflow_spec="npm:pi-extensible-workflows"
+    if [[ "${workflow_pinned}" == "1" ]]; then pi_workflow_spec="npm:pi-extensible-workflows@${PI_WORKFLOW_VERSION}"; fi
+    if ! install_pi_package_owned "pi-workflows" "${pi_workflow_spec}"; then
         log_event "ERROR" "pi-workflows" "published_package_not_registered" \
             "pi did not install and register the published workflow package" 1 \
             "version=${PI_WORKFLOW_VERSION}"
         return 1
     fi
 
+    if (( DRY_RUN != 1 )); then
+        if ! sync_pi_workflow_policy "${PI_WORKFLOW_VERSION}" "${workflow_pinned}"; then
+            log_event "ERROR" "pi-workflows" "policy_failed" "PEW registration policy sync failed" 1 "settings=${PI_AGENT_DIR}/settings.json"
+            return 1
+        fi
+    fi
     if (( DRY_RUN == 1 )); then
         dry_run_note "pi-workflows" "${PI_EXTENSIONS_DIR}"
-        dry_run_note "pi-workflows" "${PI_EXTENSIONS_DIR}/.npmrc: ignore-scripts=false"
     else
         mkdir -p "${PI_EXTENSIONS_DIR}"
         pushd "${PI_EXTENSIONS_DIR}" >/dev/null
-        # Append-only, so the npm 12 remote-source opt-in written above survives.
-        if [[ ! -f .npmrc ]] || ! grep -qxF 'ignore-scripts=false' .npmrc; then
-            printf '%s\n' 'ignore-scripts=false' >> .npmrc
-        fi
+        # SEC-06: lifecycle scripts are enabled per-command below, never persisted
+        # in this root's .npmrc (a later pi install here must not inherit them).
     fi
-    run_cmd "pi-workflows-node" npm install --save-exact --no-audit --no-fund --legacy-peer-deps \
+    run_cmd "pi-workflows-node" npm install --save-exact --no-audit --no-fund --legacy-peer-deps --ignore-scripts=false \
         "pi-extensible-workflows@${PI_WORKFLOW_VERSION}"
     (( DRY_RUN == 1 )) || popd >/dev/null
 
@@ -2217,55 +2793,61 @@ mod_pi_workflows() {
     # the directory tree and can resolve a shadowing copy in an ancestor
     # node_modules, producing a false version_mismatch.
     local local_pkg="${PI_EXTENSIONS_DIR}/node_modules/pi-extensible-workflows/package.json"
-    if [[ ! -f "${local_pkg}" ]]; then
-        log_event "ERROR" "pi-workflows-node" "install_missing" "pi-extensible-workflows not installed in extensions dir" 1 \
-            "expected_path=${local_pkg}"
-        exit 1
-    fi
-    log_event "INFO" "pi-workflows-node" "module_resolved" "Installed in pi extensions dir" 0 "resolved=${local_pkg}"
+    if (( DRY_RUN == 1 )); then
+        dry_run_note "pi-workflows-node" "verify the installed package at ${local_pkg}"
+    else
+        if [[ ! -f "${local_pkg}" ]]; then
+            log_event "ERROR" "pi-workflows-node" "install_missing" "pi-extensible-workflows not installed in extensions dir" 1 \
+                "expected_path=${local_pkg}"
+            exit 1
+        fi
+        log_event "INFO" "pi-workflows-node" "module_resolved" "Installed in pi extensions dir" 0 "resolved=${local_pkg}"
 
-    local installed
-    capture_cmd installed "pi-workflows-node" node -e \
-        'console.log(require(process.argv[1]).version)' "${local_pkg}"
-    if [[ "${installed}" != "${PI_WORKFLOW_VERSION}" ]]; then
-        log_event "ERROR" "pi-workflows-node" "version_mismatch" "Installed version mismatch" 1 \
-            "expected=${PI_WORKFLOW_VERSION};actual=${installed}"
-        exit 1
+        local installed
+        capture_cmd installed "pi-workflows-node" node -e \
+            'console.log(require(process.argv[1]).version)' "${local_pkg}"
+        if [[ "${installed}" != "${PI_WORKFLOW_VERSION}" ]]; then
+            log_event "ERROR" "pi-workflows-node" "version_mismatch" "Installed version mismatch" 1 \
+                "expected=${PI_WORKFLOW_VERSION};actual=${installed}"
+            exit 1
+        fi
     fi
 
     if [[ -d "${DOTENV_EXT_DIR}" ]]; then
         if (( DRY_RUN == 1 )); then
-            dry_run_note "dotenv-workflows" "${DOTENV_EXT_DIR} + ${DOTENV_EXT_DIR}/.npmrc: ignore-scripts=false"
+            dry_run_note "dotenv-workflows" "${DOTENV_EXT_DIR}"
         else
             pushd "${DOTENV_EXT_DIR}" >/dev/null
             # Same npm 12 opt-in for this install root; this also creates the package marker.
             ensure_npm_remote_sources "${DOTENV_EXT_DIR}"
-            if [[ ! -f .npmrc ]] || ! grep -qxF 'ignore-scripts=false' .npmrc; then
-                printf '%s\n' 'ignore-scripts=false' >> .npmrc
-            fi
+            # SEC-06: lifecycle scripts per-command below, not persisted in .npmrc.
         fi
-        run_cmd "dotenv-workflows" npm install --save-exact --no-audit --no-fund --legacy-peer-deps \
+        run_cmd "dotenv-workflows" npm install --save-exact --no-audit --no-fund --legacy-peer-deps --ignore-scripts=false \
             "pi-extensible-workflows@${PI_WORKFLOW_VERSION}"
         (( DRY_RUN == 1 )) || popd >/dev/null
 
         local dotenv_workflow_pkg="${DOTENV_EXT_DIR}/node_modules/pi-extensible-workflows/package.json"
-        if [[ ! -f "${dotenv_workflow_pkg}" ]]; then
-            log_event "ERROR" "dotenv-workflows" "install_missing" \
-                "pi-extensible-workflows not installed in dotenv extensions dir" 1 \
-                "expected_path=${dotenv_workflow_pkg}"
-            exit 1
+        if (( DRY_RUN == 1 )); then
+            dry_run_note "dotenv-workflows" "verify the installed package at ${dotenv_workflow_pkg}"
+        else
+            if [[ ! -f "${dotenv_workflow_pkg}" ]]; then
+                log_event "ERROR" "dotenv-workflows" "install_missing" \
+                    "pi-extensible-workflows not installed in dotenv extensions dir" 1 \
+                    "expected_path=${dotenv_workflow_pkg}"
+                exit 1
+            fi
+            local dotenv_installed
+            capture_cmd dotenv_installed "dotenv-workflows" node -e \
+                'console.log(require(process.argv[1]).version)' "${dotenv_workflow_pkg}"
+            if [[ "${dotenv_installed}" != "${PI_WORKFLOW_VERSION}" ]]; then
+                log_event "ERROR" "dotenv-workflows" "version_mismatch" \
+                    "Installed dotenv workflow version mismatch" 1 \
+                    "expected=${PI_WORKFLOW_VERSION};actual=${dotenv_installed}"
+                exit 1
+            fi
+            log_event "INFO" "dotenv-workflows" "module_verified" \
+                "Verified installed dotenv workflow package" 0 "path=${dotenv_workflow_pkg}"
         fi
-        local dotenv_installed
-        capture_cmd dotenv_installed "dotenv-workflows" node -e \
-            'console.log(require(process.argv[1]).version)' "${dotenv_workflow_pkg}"
-        if [[ "${dotenv_installed}" != "${PI_WORKFLOW_VERSION}" ]]; then
-            log_event "ERROR" "dotenv-workflows" "version_mismatch" \
-                "Installed dotenv workflow version mismatch" 1 \
-                "expected=${PI_WORKFLOW_VERSION};actual=${dotenv_installed}"
-            exit 1
-        fi
-        log_event "INFO" "dotenv-workflows" "module_verified" \
-            "Verified installed dotenv workflow package" 0 "path=${dotenv_workflow_pkg}"
 
         # Link workflow extensions and barrel into live PI_EXTENSIONS_DIR so pi loads developIssues
         link_dotenv_workflow_extensions \
@@ -2275,15 +2857,11 @@ mod_pi_workflows() {
             "${PI_EXTENSIONS_DIR}/piextworkflows.ts"
     fi
 
-    # 2. Prove the artifact pi will load carries the transient-rename retry the published
-    #    release ships. Reading the installed file - not the install command - is the only
-    #    proof of which build was loaded; an unproven root is reported, never hidden.
-    local root root_io
-    for root in "${PI_EXTENSIONS_DIR}" "${DOTENV_EXT_DIR}" "${PI_NPM_DIR}"; do
-        [[ -d "${root}" ]] || continue
-        root_io="${root}/node_modules/pi-extensible-workflows/dist/src/io.js"
-        assert_transient_rename_retry "${root_io}" "pi-workflows" "root=${root}" || continue
-    done
+    # 2. Prove the artifacts pi will load carry the transient-rename retry the published
+    #    release ships. Reading the installed files - not the install command - is the
+    #    only proof of which builds were loaded; every installed copy must prove it,
+    #    because pi may load any of these roots. Uninstalled roots do not count.
+    verify_pi_workflows_retry "${PI_WORKFLOW_VERSION}" "${PI_EXTENSIONS_DIR}" "${DOTENV_EXT_DIR}" "${PI_NPM_DIR}"
 }
 
 # --- pi-packages ------------------------------------------------------------
@@ -2339,6 +2917,28 @@ mod_pi_packages() {
         "installed=${installed};skipped=${skipped};manifest=${manifest}"
 }
 
+# Brew pinning (#207/#210/#211/#212): download the formula/cask FILE at the
+# pinned revision, verify its SHA-256, then `brew install <file>`. Homebrew
+# has no versioned-formula pin for these names (no herdr@0.9.5 in core, no
+# codex@<ver> cask), and a bare `brew install <name>` tracks tap HEAD.
+# Returns non-zero on any download/verify/install failure (fail closed).
+brew_install_pinned() {
+    local phase="$1" url="$2" expected_sha256="$3" kind="${4:-formula}"
+    local formula="${TMP_DIR}/brew-${phase}.rb"
+    if (( DRY_RUN == 1 )); then
+        dry_run_note "${phase}" "download pinned brew formula ${url}, verify SHA-256, then brew install it"
+        return 0
+    fi
+    require_command curl
+    run_cmd "${phase}" curl -fsSL "${url}" -o "${formula}" || return 1
+    verify_installer_sha256 "${phase}" "${formula}" "${expected_sha256}" || return 1
+    if [[ "${kind}" == "cask" ]]; then
+        run_cmd "${phase}" brew install --cask "${formula}"
+    else
+        run_cmd "${phase}" brew install "${formula}"
+    fi
+}
+
 # --- herdr ------------------------------------------------------------------
 mod_herdr() {
     section "herdr"
@@ -2351,14 +2951,35 @@ mod_herdr() {
         return 1
     fi
     if [[ "${OS_FAMILY}" == "macos" ]]; then
-        run_cmd "herdr" brew install herdr
+        # #212: pinned formula file + SHA-256 (see brew_install_pinned), then a
+        # fail-closed exact readback against the pinned ref.
+        brew_install_pinned "herdr" "${HERDR_BREW_FORMULA_URL}" "${HERDR_BREW_FORMULA_SHA256}" || return 1
+        if (( DRY_RUN == 0 )); then
+            require_command herdr
+            local brew_herdr_version
+            capture_cmd brew_herdr_version "herdr" herdr --version
+            if [[ "$(printf '%s' "${brew_herdr_version}" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | awk 'NR==1')" != "${HERDR_REF#v}" ]]; then
+                log_event "ERROR" "herdr" "brew_version_mismatch" \
+                    "Homebrew herdr version differs from the pinned ref" 1 \
+                    "expected=${HERDR_REF#v};actual=${brew_herdr_version}"
+                return 1
+            fi
+        fi
+        if (( DRY_RUN == 1 )); then
+            return 0
+        fi
     else
         local installer="${TMP_DIR}/install-herdr.sh"
-        run_cmd "herdr" curl -fsSL https://herdr.dev/install.sh -o "${installer}"
+        run_cmd "herdr" curl -fsSL "${HERDR_INSTALL}" -o "${installer}"
+        if (( DRY_RUN == 1 )); then
+            dry_run_note "herdr" "run the downloaded installer, then verify herdr --version"
+            return 0
+        fi
         [[ -s "${installer}" ]] || {
             log_event "ERROR" "herdr" "installer_missing" "herdr installer is empty" 1 "path=${installer}"
             return 1
         }
+        verify_installer_sha256 "herdr" "${installer}" "${HERDR_INSTALL_SHA256}"
         run_cmd "herdr" sh "${installer}"
     fi
     require_command herdr
@@ -2370,7 +2991,7 @@ mod_claude_code() {
     section "Claude Code"
     export PATH="${HOME}/.local/bin:${PATH}"
     if (( DRY_RUN == 1 )); then
-        dry_run_note "claude-code" "curl https://claude.ai/install.sh | bash (no-prompt vendor helper), then verify claude --version"
+        dry_run_note "claude-code" "download the pinned claude.ai installer to a temp file, SHA-256 verify it, run it, then verify claude --version; pinned npm fallback"
         return 0
     fi
     if command -v claude >/dev/null 2>&1; then
@@ -2384,7 +3005,8 @@ mod_claude_code() {
         local installer="${TMP_DIR}/install-claude.sh"
         if command -v curl >/dev/null 2>&1 \
             && run_cmd "claude-code" --optional curl -fsSL https://claude.ai/install.sh -o "${installer}" \
-            && [[ -s "${installer}" ]]; then
+            && [[ -s "${installer}" ]] \
+            && verify_installer_sha256 "claude-code" "${installer}" "${CLAUDE_CODE_INSTALL_SHA256}"; then
             if run_vendor_installer "claude-code" bash "${installer}" --optional; then
                 :
             else
@@ -2406,12 +3028,25 @@ mod_claude_code() {
         local npm_version npm_major
         capture_cmd npm_version "claude-code" npm --version
         npm_major="${npm_version%%.*}"
+        # SEC-05: pin the fallback too (mirror opencode SEC-02); readback below
+        # fails closed on drift.
         if [[ "${npm_major}" =~ ^[0-9]+$ ]] && (( npm_major >= 12 )); then
-            run_cmd "claude-code" npm install -g @anthropic-ai/claude-code --allow-scripts=@anthropic-ai/claude-code
+            run_cmd "claude-code" npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_NPM_VERSION}" --allow-scripts=@anthropic-ai/claude-code
         else
-            run_cmd "claude-code" npm install -g @anthropic-ai/claude-code
+            run_cmd "claude-code" npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_NPM_VERSION}"
         fi
         export PATH="${HOME}/.local/bin:${PATH}"
+        if ! command -v claude >/dev/null 2>&1; then
+            log_event "ERROR" "claude-code" "install_missing" "Claude Code CLI not found after npm fallback install" 1
+            return 1
+        fi
+        local claude_npm_version claude_npm_normalized
+        capture_cmd claude_npm_version "claude-code" claude --version
+        claude_npm_normalized="$(printf '%s' "${claude_npm_version}" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | awk 'NR==1')"
+        if [[ "${claude_npm_normalized}" != "${CLAUDE_CODE_NPM_VERSION}" ]]; then
+            log_event "ERROR" "claude-code" "version_mismatch" "Installed Claude Code version does not match the pin" 1 "expected=${CLAUDE_CODE_NPM_VERSION};actual=${claude_npm_version}"
+            return 1
+        fi
     fi
     require_command claude
     capture_cmd claude_version "claude-code" claude --version
@@ -2733,11 +3368,14 @@ verify_pi_startup() {
     set +m
     (
         watchdog_sleep_pid=""
+        # shellcheck disable=SC2317,SC2329 # only invoked by the trap below
         watchdog_cleanup() {
+            # shellcheck disable=SC2317 # runs in the watchdog subshell, not on this path
             if [[ -n "${watchdog_sleep_pid}" ]]; then
                 if kill -TERM "${watchdog_sleep_pid}" 2>/dev/null; then :; fi
                 if wait "${watchdog_sleep_pid}" 2>/dev/null; then :; fi
             fi
+            # shellcheck disable=SC2317 # runs in the watchdog subshell, not on this path
             exit 0
         }
         trap 'watchdog_cleanup' HUP INT TERM
@@ -2791,6 +3429,60 @@ verify_pi_startup() {
     return 1
 }
 
+# Fail closed unless the downloaded installer matches the pinned SHA-256.
+# A missing hasher is a failure, never a pass. SEC-02 generalized the SEC-01
+# gentle-ai check into verify_installer_sha256; verify_gentle_ai_installer
+# stays a thin wrapper (tests/sec01-pins.sh extracts both by name and
+# exercises the wrapper through the generic helper).
+verify_installer_sha256() {
+    local phase="$1" installer_path="$2" expected_sha256="$3"
+    local actual=""
+    if command -v sha256sum >/dev/null 2>&1; then
+        actual="$(sha256sum "${installer_path}" 2>/dev/null | cut -d ' ' -f1)" || actual=""
+    elif command -v shasum >/dev/null 2>&1; then
+        actual="$(shasum -a 256 "${installer_path}" 2>/dev/null | cut -d ' ' -f1)" || actual=""
+    fi
+    if [[ -z "${actual}" || "${actual}" != "${expected_sha256}" ]]; then
+        log_event "ERROR" "${phase}" "installer_checksum_mismatch" "${phase} installer does not match the pinned SHA-256" 1 "path=${installer_path};expected=${expected_sha256};actual=${actual:-none}"
+        return 1
+    fi
+    return 0
+}
+
+verify_gentle_ai_installer() {
+    verify_installer_sha256 "gentle-ai" "$1" "${GENTLE_AI_INSTALL_SHA256}"
+}
+
+# SEC-03: the Neovim tarball is extracted with sudo into /opt, so its member
+# list must prove it contains only the expected top-level tree before any
+# extraction: no absolute paths, no `..` components, nothing outside
+# <top>/ and no other top-level entry. Fail closed on any violation.
+verify_nvim_tar_members() {
+    local archive="$1" top="nvim-linux-x86_64" member
+    local listing="${TMP_DIR}/nvim-tar-listing.txt"
+    if ! tar -tzf "${archive}" >"${listing}" 2>/dev/null; then
+        log_event "ERROR" "lazyvim" "tar_listing_failed" "Could not list the pinned Neovim tarball members" 1 "path=${archive}"
+        return 1
+    fi
+    while IFS= read -r member; do
+        case "${member}" in
+            "${top}"|"${top}/"*)
+                case "${member}" in
+                    /*|*"/../"*|"../"*|*"/.."|"..")
+                        log_event "ERROR" "lazyvim" "tar_member_escape" "Neovim tarball member escapes the expected tree" 1 "member=${member}"
+                        return 1
+                        ;;
+                esac
+                ;;
+            *)
+                log_event "ERROR" "lazyvim" "tar_member_unexpected" "Neovim tarball member is outside the expected tree" 1 "member=${member}"
+                return 1
+                ;;
+        esac
+    done <"${listing}"
+    return 0
+}
+
 # Resolve a vendor-installed CLI before and after the installer. The vendor uses
 # /usr/local/bin when it can write there, otherwise the home-local directories.
 resolve_gentle_ai_cli() {
@@ -2815,7 +3507,42 @@ resolve_gentle_ai_cli() {
 # configurator is a CORE step: it always runs (interactively with a TTY, or
 # non-interactively over the detected agents in CI/pipes) and a failure fails
 # the module. For pi we additionally guarantee + verify the first-class
-# gentle-pi harness and pi-mcp-adapter. Idempotent: safe to re-run.
+# gentle-pi harness. Retired pi-mcp-adapter is pruned (Pi >=0.99.0 ships
+# built-in MCP; upstream gentle-ai retires it the same way). Idempotent.
+prune_retired_pi_mcp_adapter() {
+    # Upstream parity: Pi >=0.99.0 ships built-in MCP, so an installed
+    # pi-mcp-adapter only shadows it. Remove string/object package entries
+    # from settings.json; malformed JSON fails closed (caller warns). Prints
+    # the removed count; 0 when nothing changed.
+    local settings="${PI_AGENT_DIR}/settings.json"
+    [[ -f "${settings}" ]] || { printf '0\n'; return 0; }
+    python3 - "${settings}" <<'PYEOF'
+import json, sys, pathlib
+p = pathlib.Path(sys.argv[1])
+try:
+    data = json.loads(p.read_text())
+except Exception:
+    sys.exit(1)
+pkgs = data.get("packages")
+if not isinstance(pkgs, list):
+    print(0); sys.exit(0)
+def ident(e):
+    if isinstance(e, str): return e
+    if isinstance(e, dict): return str(e.get("source", ""))
+    return ""
+kept = [e for e in pkgs if not (ident(e) == "npm:pi-mcp-adapter" or ident(e).startswith("npm:pi-mcp-adapter@"))]
+removed = len(pkgs) - len(kept)
+if removed == 0:
+    print(0); sys.exit(0)
+data["packages"] = kept
+tmp = p.with_name(p.name + ".setup-ai.tmp")
+tmp.write_text(json.dumps(data, indent=2) + "\n")
+json.loads(tmp.read_text())  # validate before replace
+tmp.replace(p)
+print(removed)
+PYEOF
+}
+
 mod_gentle_ai() {
     section "gentle-ai"
 
@@ -2831,20 +3558,43 @@ mod_gentle_ai() {
     # The per-agent selector and the pi harness both require the gentle-ai CLI
     # itself; a legacy standalone `gga` is NOT enough, so install whenever the
     # gentle-ai CLI is missing even if an old gga is on PATH.
-    if ! command -v gentle-ai >/dev/null 2>&1; then
-        if [[ "${OS_FAMILY}" == "macos" ]]; then
-            run_cmd "gentle-ai" brew tap gentleman-programming/tap
-            run_cmd "gentle-ai" brew install gentle-ai
-        else
-            local installer="${TMP_DIR}/install-gentle-ai.sh"
-            run_cmd "gentle-ai" curl -fsSL "${GENTLE_AI_INSTALL}" -o "${installer}"
-            [[ -s "${installer}" ]] || {
-                log_event "ERROR" "gentle-ai" "installer_missing" "gentle-ai installer is empty" 1 "path=${installer}"
-                return 1
-            }
-            run_cmd "gentle-ai" bash "${installer}"
+    local gentle_ai_stale=0
+    # Minimum-compatible policy: installed CLI must be >= the pinned ref
+    # version (full semver). Ref tuple computed unconditionally.
+    local ref_major=0 ref_minor=0 ref_patch=0
+    if [[ "${GENTLE_AI_REF}" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then ref_major="${BASH_REMATCH[1]}"; ref_minor="${BASH_REMATCH[2]}"; ref_patch="${BASH_REMATCH[3]}"; fi
+    if command -v gentle-ai >/dev/null 2>&1; then
+        local gentle_ai_version=""
+        local cli_major=0 cli_minor=0 cli_patch=0
+        if capture_cmd gentle_ai_version "gentle-ai" --optional gentle-ai --version; then
+            gentle_ai_version="${gentle_ai_version%%$'\n'*}"
+            if [[ "${gentle_ai_version}" =~ ([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then cli_major="${BASH_REMATCH[1]}"; cli_minor="${BASH_REMATCH[2]}"; cli_patch="${BASH_REMATCH[3]}"; fi
+        fi
+        if (( ref_major > 0 && (cli_major < ref_major || (cli_major == ref_major && (cli_minor < ref_minor || (cli_minor == ref_minor && cli_patch < ref_patch)))) )); then
+            gentle_ai_stale=1
+            log_event "WARN" "gentle-ai" "cli_below_policy" "gentle-ai CLI '${gentle_ai_version:-unprobeable}' is below the pinned version ${GENTLE_AI_REF} or unprobeable; refreshing via the pinned installer before the configurator runs" 0 "ref=${GENTLE_AI_REF}"
         fi
     fi
+    if [[ "${gentle_ai_stale}" == "1" ]] || ! command -v gentle-ai >/dev/null 2>&1; then
+        # #207: macOS uses the same pinned-script + SHA-256 path as Linux. The
+        # tap formula (gentleman-programming/tap Formula/gentle-ai.rb, v5.3.0
+        # GoReleaser-generated) tracks tap HEAD with no versioned formula, so
+        # brew cannot give the pinning guarantee the script path already has.
+        local installer="${TMP_DIR}/install-gentle-ai.sh"
+        run_cmd "gentle-ai" curl -fsSL "${GENTLE_AI_INSTALL}" -o "${installer}"
+        if (( DRY_RUN == 1 )); then
+            dry_run_note "gentle-ai" "run the downloaded installer, then verify gentle-ai --version"
+            return 0
+        fi
+        [[ -s "${installer}" ]] || {
+            log_event "ERROR" "gentle-ai" "installer_missing" "gentle-ai installer is empty" 1 "path=${installer}"
+            return 1
+        }
+        verify_gentle_ai_installer "${installer}" || return 1
+        run_cmd "gentle-ai" bash "${installer}"
+    fi
+    # A refreshed binary must not be shadowed by a stale hashed PATH entry.
+    hash -r
 
     resolve_gentle_ai_cli
 
@@ -2858,7 +3608,19 @@ mod_gentle_ai() {
         log_event "ERROR" "gentle-ai" "binary_missing" "gentle-ai CLI not found on PATH after install" 1
         return 1
     fi
+    log_event "INFO" "gentle-ai" "cli_resolved" "gentle-ai CLI resolved" 0 "path=$(command -v gentle-ai)"
     run_cmd "gentle-ai" --verify gentle-ai --version
+    # Fail closed if a stale binary still shadows the refresh: the resolved
+    # CLI must meet the pinned ref major before the configurator runs.
+    local final_version="" final_major=0 final_minor=0 final_patch=0
+    if capture_cmd final_version "gentle-ai" --optional gentle-ai --version; then
+        final_version="${final_version%%$'\n'*}"
+        if [[ "${final_version}" =~ ([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then final_major="${BASH_REMATCH[1]}"; final_minor="${BASH_REMATCH[2]}"; final_patch="${BASH_REMATCH[3]}"; fi
+    fi
+    if (( ref_major > 0 && (final_major < ref_major || (final_major == ref_major && (final_minor < ref_minor || (final_minor == ref_minor && final_patch < ref_patch)))) )); then
+        log_event "ERROR" "gentle-ai" "cli_below_policy_after_refresh" "gentle-ai CLI '${final_version:-unprobeable}' is still below the pinned version ${GENTLE_AI_REF} after refresh; refusing to run the configurator on a stale CLI" 1 "ref=${GENTLE_AI_REF};path=$(command -v gentle-ai)"
+        return 1
+    fi
 
     # Detect the agents/IDEs present on this machine using gentle-ai's harness names.
     local agent
@@ -3022,8 +3784,8 @@ mod_gentle_ai() {
     log_event "INFO" "gentle-ai" "configurator_done" "gentle-ai install completed" 0
 
     # Guarantee pi reads gentle-ai in its MCP list (/mcp): install the first-class
-    # gentle-pi harness and the pi-mcp-adapter bridge, then verify the exact
-    # target (pi's own settings file), not a walked resolution.
+    # gentle-pi harness, prune the retired pi-mcp-adapter (built-in MCP since
+    # Pi 0.99.0), then verify the exact target (pi's own settings file).
     if command -v pi >/dev/null 2>&1; then
         install_pi_package_owned "gentle-ai" npm:gentle-pi
         # Ensure the project marker exists even for --only gentle-ai before the
@@ -3033,15 +3795,27 @@ mod_gentle_ai() {
         # managed Pi root, so its package-local RDD review binary exists even if a
         # later module fails before the final convergence pass runs.
         approve_npm_install_scripts "${PI_NPM_DIR}" "gentle-ai"
-        install_pi_package_owned "gentle-ai" npm:pi-mcp-adapter
+        if (( DRY_RUN == 1 )); then
+            dry_run_note "gentle-ai" "prune retired pi-mcp-adapter from ${PI_AGENT_DIR}/settings.json"
+        else
+        local adapter_removed=""
+        if adapter_removed="$(prune_retired_pi_mcp_adapter)"; then
+            if [[ -n "${adapter_removed}" && "${adapter_removed}" != "0" ]]; then
+                log_event "INFO" "gentle-ai" "pi_mcp_adapter_pruned" \
+                    "Removed the retired pi-mcp-adapter from pi settings (Pi >=0.99.0 ships built-in MCP)" 0 "settings=${PI_AGENT_DIR}/settings.json;removed=${adapter_removed}"
+            fi
+        else
+            log_event "WARN" "gentle-ai" "pi_mcp_adapter_prune_skipped" \
+                "Could not prune the retired pi-mcp-adapter from pi settings; left unchanged" 0 "settings=${PI_AGENT_DIR}/settings.json"
+        fi
+        fi
         local pi_settings="${PI_AGENT_DIR}/settings.json"
-        if assert_pi_package_registered "gentle-ai" "npm:gentle-pi" \
-            && assert_pi_package_registered "gentle-ai" "npm:pi-mcp-adapter"; then
+        if assert_pi_package_registered "gentle-ai" "npm:gentle-pi"; then
             log_event "INFO" "gentle-ai" "pi_enabled" \
-                "gentle-pi + pi-mcp-adapter registered in pi (verify: /mcp, /gentle-ai:status)" 0
+                "gentle-pi registered in pi (verify: /mcp, /gentle-ai:status)" 0
         else
             log_event "ERROR" "gentle-ai" "pi_enable_failed" \
-                "gentle-pi and/or pi-mcp-adapter not present in pi settings after install" 1 "expected=${pi_settings}"
+                "gentle-pi not present in pi settings after install" 1 "expected=${pi_settings}"
             return 1
         fi
     fi
@@ -3069,17 +3843,48 @@ mod_codex() {
         return
     fi
     if [[ "${OS_FAMILY}" == "macos" ]] && command -v brew >/dev/null 2>&1; then
-        run_cmd "codex" brew install --cask codex
+        # #210: pinned cask file + SHA-256 (homebrew/cask codex.rb), then a
+        # fail-closed exact readback. Brew cannot pin a cask by name alone.
+        brew_install_pinned "codex" "${CODEX_BREW_CASK_URL}" "${CODEX_BREW_CASK_SHA256}" cask || return 1
+        if (( DRY_RUN == 0 )); then
+            require_command codex
+            local brew_codex_version
+            capture_cmd brew_codex_version "codex" codex --version
+            if [[ "$(printf '%s' "${brew_codex_version}" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | awk 'NR==1')" != "${CODEX_VERSION}" ]]; then
+                log_event "ERROR" "codex" "brew_version_mismatch" \
+                    "Homebrew codex version differs from the pin" 1 \
+                    "expected=${CODEX_VERSION};actual=${brew_codex_version}"
+                return 1
+            fi
+        fi
     fi
     if ! command -v codex >/dev/null 2>&1; then
         local installer="${TMP_DIR}/install-codex.sh"
-        run_cmd "codex" curl -fsSL https://chatgpt.com/codex/install.sh -o "${installer}"
+        run_cmd "codex" curl -fsSL "${CODEX_INSTALL}" -o "${installer}"
+        if (( DRY_RUN == 1 )); then
+            dry_run_note "codex" "run the downloaded installer, then verify codex --version"
+            return 0
+        fi
         [[ -s "${installer}" ]] || {
             log_event "ERROR" "codex" "installer_missing" "codex installer is empty" 1 "path=${installer}"
             return 1
         }
+        verify_installer_sha256 "codex" "${installer}" "${CODEX_INSTALL_SHA256}"
         # The vendor installer skips its "Start Codex now?" prompt when this is set.
-        run_cmd "codex" env CODEX_NON_INTERACTIVE=1 sh "${installer}"
+        local CODEX_RELEASE="${CODEX_VERSION}"
+        export CODEX_RELEASE
+        run_cmd "codex" env CODEX_NON_INTERACTIVE=1 CODEX_RELEASE="${CODEX_VERSION}" sh "${installer}"
+        # SEC-02: fail closed if the installer ignored CODEX_RELEASE and left a
+        # different version behind; presence alone does not prove the pin.
+        local codex_version
+        if capture_cmd codex_version "codex" codex --version; then
+            if [[ "$(printf '%s' "${codex_version}" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | awk 'NR==1')" != "${CODEX_VERSION}" ]]; then
+                log_event "ERROR" "codex" "version_mismatch" "Installed Codex version does not match the pin" 1 "expected=${CODEX_VERSION};actual=${codex_version}"
+                return 1
+            fi
+        else
+            return 1
+        fi
     fi
     require_command codex
 }
@@ -3093,10 +3898,15 @@ mod_antigravity() {
     fi
     local installer="${TMP_DIR}/install-antigravity.sh"
     run_cmd "antigravity" curl -fsSL https://antigravity.google/cli/install.sh -o "${installer}"
+    if (( DRY_RUN == 1 )); then
+        dry_run_note "antigravity" "run the downloaded installer, then verify agy --version"
+        return 0
+    fi
     [[ -s "${installer}" ]] || {
         log_event "ERROR" "antigravity" "installer_missing" "Antigravity installer is empty" 1 "path=${installer}"
         return 1
     }
+    verify_installer_sha256 "antigravity" "${installer}" "${ANTIGRAVITY_INSTALL_SHA256}"
     run_cmd "antigravity" bash "${installer}"
     require_command agy
 }
@@ -3163,62 +3973,62 @@ mod_opencode() {
     if command -v npm >/dev/null 2>&1 && npm install-scripts --help >/dev/null 2>&1; then
         allow_scripts=(--allow-scripts=opencode-ai)
     fi
-    if command -v opencode >/dev/null 2>&1; then
-        log_event "INFO" "opencode" "already_present" "opencode already installed" 0
+    # A shim on PATH is not proof it executes (a stale shim can point at a
+    # missing binary); only a successful version probe earns already_present.
+    local oc_probe=""
+    if command -v opencode >/dev/null 2>&1 && capture_cmd oc_probe "opencode" --optional opencode --version; then
+        log_event "INFO" "opencode" "already_present" "opencode already installed" 0 "version=${oc_probe}"
     else
         if [[ "${OS_FAMILY}" == "macos" ]]; then
-            run_cmd "opencode" brew install anomalyco/tap/opencode
+            # #211: pinned tap formula file + SHA-256 (anomalyco tap opencode.rb
+            # at master), then a fail-closed exact readback.
+            brew_install_pinned "opencode" "${OPENCODE_BREW_FORMULA_URL}" "${OPENCODE_BREW_FORMULA_SHA256}" || return 1
+            if (( DRY_RUN == 0 )); then
+                require_command opencode
+                local brew_opencode_version
+                capture_cmd brew_opencode_version "opencode" opencode --version
+                if [[ "$(printf '%s' "${brew_opencode_version}" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | awk 'NR==1')" != "${OPENCODE_VERSION}" ]]; then
+                    log_event "ERROR" "opencode" "brew_version_mismatch" \
+                        "Homebrew opencode version differs from the pin" 1 \
+                        "expected=${OPENCODE_VERSION};actual=${brew_opencode_version}"
+                    return 1
+                fi
+            fi
         else
             if (( DRY_RUN == 1 )); then
                 dry_run_note "opencode" \
-                    "curl https://opencode.ai/install + bash install-opencode.sh (with --version when a GitHub token is available), then npm install -g opencode-ai when it fails"
+                    "download the pinned opencode installer (v${OPENCODE_VERSION}) + bash install-opencode.sh --version ${OPENCODE_VERSION}, then npm install -g opencode-ai when it fails"
             else
                 local installer="${TMP_DIR}/install-opencode.sh"
-                local release_json="${TMP_DIR}/opencode-release.json"
-                local token version="" vendor_installed=0
-                token="$(github_api_token)"
+                local vendor_installed=0
 
-                # The vendor installer resolves its release through the
-                # unauthenticated GitHub API, which answers 403 under rate limiting
-                # and then reports "Failed to fetch version information". A token
-                # moves that lookup here and the installer skips its own; without a
-                # token the plain install is still attempted, because the rate limit
-                # is the only thing that made it fail.
-                if [[ -n "${token}" ]]; then
-                    local api_headers="${TMP_DIR}/opencode-github-headers"
-                    # The token stays out of run_cmd's command display: curl reads the header file.
-                    ( umask 077; printf '%s\n' \
-                        "Authorization: Bearer ${token}" \
-                        'Accept: application/vnd.github+json' > "${api_headers}" )
-                    if run_cmd "opencode" --optional curl -fsSL --retry 3 --retry-all-errors --retry-delay 2 \
-                        --header "@${api_headers}" \
-                        "https://api.github.com/repos/anomalyco/opencode/releases/latest" \
-                        -o "${release_json}"; then
-                        if [[ -s "${release_json}" ]]; then
-                            capture_cmd version "opencode" --optional sed -n \
-                                's/.*"tag_name": *"v\([^\"]*\)".*/\1/p' "${release_json}" || version=""
-                        else
-                            log_event "WARN" "opencode" "github_api_empty" \
-                                "GitHub returned no opencode release metadata; leaving the lookup to the vendor installer" 0
-                        fi
-                    else
-                        log_event "WARN" "opencode" "github_api_failed" \
-                            "Could not fetch opencode release metadata; leaving the lookup to the vendor installer" 0
-                    fi
-                else
-                    log_event "INFO" "opencode" "github_api_unauthenticated" \
-                        "No GitHub API token available; the vendor installer does its own release lookup" 0
-                fi
-
-                local -a vendor_args=()
-                [[ -n "${version}" ]] && vendor_args=(--version "${version}")
-                if run_cmd "opencode" --optional curl -fsSL https://opencode.ai/install -o "${installer}" \
-                    && [[ -s "${installer}" ]]; then
-                    if run_cmd "opencode" --optional bash "${installer}" "${vendor_args[@]}"; then
+                # SEC-02: the installer script is fetched from the pinned
+                # raw-at-tag URL and SHA-256-verified before execution, and the
+                # binary is pinned with --version ${OPENCODE_VERSION}. The old
+                # unauthenticated releases/latest lookup is gone: GitHub latest
+                # is now 2.x, which this v1 installer rejects, so resolving it
+                # could only fail into the npm fallback below.
+                if run_cmd "opencode" --optional curl -fsSL "${OPENCODE_INSTALL}" -o "${installer}" \
+                    && [[ -s "${installer}" ]] \
+                    && verify_installer_sha256 "opencode" "${installer}" "${OPENCODE_INSTALL_SHA256}"; then
+                    if run_cmd "opencode" --optional bash "${installer}" "--version" "${OPENCODE_VERSION}"; then
                         if refresh_opencode_path && command -v opencode >/dev/null 2>&1; then
+                            # SEC-02: presence alone does not prove the pin - the
+                            # vendor installer could ignore --version; readback
+                            # fails closed like the npm fallback below.
+                            local opencode_vendor_version
+                            if capture_cmd opencode_vendor_version "opencode" --optional opencode --version; then
+                                if [[ "$(printf '%s' "${opencode_vendor_version}" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | awk 'NR==1')" != "${OPENCODE_VERSION}" ]]; then
+                                    log_event "ERROR" "opencode" "version_mismatch" "Installed opencode version does not match the pin" 1 "expected=${OPENCODE_VERSION};actual=${opencode_vendor_version}"
+                                    return 1
+                                fi
+                            else
+                                log_event "ERROR" "opencode" "version_mismatch" "Installed opencode version does not match the pin" 1 "expected=${OPENCODE_VERSION};actual=<unreadable>"
+                                return 1
+                            fi
                             vendor_installed=1
                             log_event "INFO" "opencode" "vendor_install_succeeded" \
-                                "Installed opencode with the vendor installer" 0 "version=${version:-latest}"
+                                "Installed opencode with the vendor installer" 0 "version=${OPENCODE_VERSION}"
                         else
                             log_event "WARN" "opencode" "vendor_install_unresolved" \
                                 "Vendor installer completed but opencode was not found; using the npm registry fallback" 0
@@ -3229,14 +4039,23 @@ mod_opencode() {
                     fi
                 else
                     log_event "WARN" "opencode" "installer_unavailable" \
-                        "Could not download the vendor installer; using the npm registry fallback" 0 \
+                        "Could not download or verify the vendor installer; using the npm registry fallback" 0 \
                         "path=${installer}"
                 fi
 
                 if (( vendor_installed == 0 )); then
                     log_event "INFO" "opencode" "npm_fallback" "Installing opencode from the npm registry" 0
                     require_command npm
-                    run_cmd "opencode" npm install -g opencode-ai "${allow_scripts[@]}"
+                    # SEC-02: pin the fallback too - an unpinned npm install
+                    # could land a 2.x binary the v1 installer path rejects.
+                    run_cmd "opencode" npm install -g "opencode-ai@${OPENCODE_VERSION}" "${allow_scripts[@]}"
+                    local opencode_fallback_version
+                    if capture_cmd opencode_fallback_version "opencode" --optional opencode --version; then
+                        if [[ "$(printf '%s' "${opencode_fallback_version}" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | awk 'NR==1')" != "${OPENCODE_VERSION}" ]]; then
+                            log_event "ERROR" "opencode" "version_mismatch" "Installed opencode version does not match the pin" 1 "expected=${OPENCODE_VERSION};actual=${opencode_fallback_version}"
+                            return 1
+                        fi
+                    fi
                     log_event "INFO" "opencode" "npm_install_succeeded" \
                         "Installed opencode from the npm registry" 0
                 fi
@@ -3284,7 +4103,16 @@ mod_cockpit() {
         return
     fi
 
-    # Linux: fetch the latest .deb (apt/dpkg) or .rpm (dnf) from GitHub Releases.
+    # Linux: fetch the pinned .deb (apt/dpkg) or .rpm (dnf/zypper) from the
+    # pinned GitHub Release (SEC-03). The exact expected asset name and its
+    # SHA-256 are pinned above; nothing elevated runs before verification.
+    local cockpit_ver="${COCKPIT_REF#v}"
+    local asset_name="" expected_sha=""
+    case "${PM}" in
+        apt-get) asset_name="Cockpit.Tools_${cockpit_ver}_amd64.deb"; expected_sha="${COCKPIT_DEB_SHA256}" ;;
+        dnf|zypper) asset_name="Cockpit.Tools-${cockpit_ver}-1.x86_64.rpm"; expected_sha="${COCKPIT_RPM_SHA256}" ;;
+        *) asset_name="Cockpit.Tools_${cockpit_ver}_amd64.AppImage"; expected_sha="${COCKPIT_APPIMAGE_SHA256}" ;;
+    esac
     local release_json="${TMP_DIR}/cockpit-release.json"
     local token api_headers
     token="$(github_api_token)"
@@ -3298,12 +4126,12 @@ mod_cockpit() {
                 'Accept: application/vnd.github+json' > "${api_headers}" )
         fi
         run_optional "cockpit" curl -fsSL --header "@${api_headers}" \
-            "https://api.github.com/repos/${COCKPIT_REPO}/releases/latest" -o "${release_json}"
+            "https://api.github.com/repos/${COCKPIT_REPO}/releases/tags/${COCKPIT_REF}" -o "${release_json}"
     else
         log_event "INFO" "cockpit" "github_api_unauthenticated" \
             "No GitHub API token available; trying the unauthenticated release lookup" 0
         run_optional "cockpit" curl -fsSL -H 'Accept: application/vnd.github+json' \
-            "https://api.github.com/repos/${COCKPIT_REPO}/releases/latest" -o "${release_json}"
+            "https://api.github.com/repos/${COCKPIT_REPO}/releases/tags/${COCKPIT_REF}" -o "${release_json}"
     fi
     if [[ ! -s "${release_json}" ]]; then
         if (( DRY_RUN == 1 )); then
@@ -3315,13 +4143,6 @@ mod_cockpit() {
         return
     fi
 
-    local asset_pat=""
-    case "${PM}" in
-        apt-get) asset_pat='amd64[^"]+\.deb|x86_64[^"]+\.deb|_amd64\.deb' ;;
-        dnf|zypper) asset_pat='x86_64[^"]+\.rpm|\.rpm' ;;
-        *) asset_pat='\.AppImage' ;;
-    esac
-
     local asset_candidates url
     if ! asset_candidates="$(grep -oE '"browser_download_url":[[:space:]]*"[^"]+"' "${release_json}")"; then
         log_event "WARN" "cockpit" "asset_parse_failed" "Could not parse cockpit-tools release assets"
@@ -3329,7 +4150,7 @@ mod_cockpit() {
     fi
 
     if ! url="$(printf '%s\n' "${asset_candidates}" \
-        | cut -d '"' -f4 | grep -iE "${asset_pat}" | sed -n '1p')"; then
+        | cut -d '"' -f4 | grep -F "/${asset_name}" | sed -n '1p')"; then
         log_event "WARN" "cockpit" "no_matching_asset" \
             "No matching cockpit-tools asset for ${PM}; download manually from GitHub Releases"
         return 0
@@ -3339,6 +4160,12 @@ mod_cockpit() {
     run_optional "cockpit" curl -fsSL "${url}" -o "${installer}"
     if [[ ! -s "${installer}" ]]; then
         log_event "WARN" "cockpit" "download_unavailable" "Could not download the selected cockpit-tools asset"
+        return 0
+    fi
+    # SEC-03: verify before any elevated install (or the AppImage placement).
+    # Cockpit is optional: a mismatch warns and returns, never aborts the run.
+    if ! verify_installer_sha256 "cockpit" "${installer}" "${expected_sha}"; then
+        log_event "WARN" "cockpit" "checksum_mismatch" "Cockpit asset does not match the pinned SHA-256; skipping install"
         return 0
     fi
 
@@ -3359,9 +4186,369 @@ mod_cockpit() {
     esac
 }
 
+# --- setup-ai-remote (opt-in) ----------------------------------------------
+# Downloads the pinned standalone component release (REL-05/06) from GitHub
+# Releases, verifies the SHA-256 against release-manifest.json and that a
+# build attestation exists for that exact digest (REST attestations-by-
+# digest), then installs to ~/.local/bin/setup-ai-remote. Fail closed: any
+# mismatch aborts this module without placing the binary.
+mod_remote() {
+    section "setup-ai-remote (SSH management CLI)"
+    local repo="darkrei08/setup-ai"
+    local version="${SETUPAI_REMOTE_VERSION:-0.1.0}"
+    local tag="remote-v${version}"
+    local goos="" goarch=""
+    case "$(uname -s)" in
+        Linux) goos="linux" ;;
+        Darwin) goos="darwin" ;;
+        *) log_event "ERROR" "remote" "unsupported_os" "setup-ai-remote has no build for this OS" 1 "os=$(uname -s)"; return 1 ;;
+    esac
+    case "$(uname -m)" in
+        x86_64|amd64) goarch="amd64" ;;
+        arm64|aarch64) goarch="arm64" ;;
+        *) log_event "ERROR" "remote" "unsupported_arch" "setup-ai-remote has no build for this architecture" 1 "arch=$(uname -m)"; return 1 ;;
+    esac
+    local dest="${HOME}/.local/bin/setup-ai-remote"
+    # Never install/hash through a symlink at the destination: install would
+    # follow it and overwrite the link target.
+    if [[ -L "${dest}" ]]; then
+        log_event "ERROR" "remote" "dest_symlink" "Refusing to install over symlink ${dest}" 1 "path=${dest}"
+        return 1
+    fi
+    if [[ -L "${HOME}/.local" ]] || [[ -L "${HOME}/.local/bin" ]]; then
+        log_event "ERROR" "remote" "dest_parent_symlink" "Refusing to install under a symlinked ~/.local or ~/.local/bin" 1 "path=${HOME}/.local/bin"
+        return 1
+    fi
+    local base="https://github.com/${repo}/releases/download/${tag}"
+    local manifest_json="${TMP_DIR}/remote-release-manifest.json"
+    run_cmd "remote" curl -fsSL --retry 2 --retry-all-errors --retry-delay 2 "${base}/release-manifest.json" -o "${manifest_json}"
+    if [[ ! -s "${manifest_json}" ]]; then
+        if (( DRY_RUN == 1 )); then
+            dry_run_note "remote" "the release manifest decides the pinned asset and expected SHA-256"
+            return 0
+        fi
+        log_event "ERROR" "remote" "manifest_unavailable" "Could not download release-manifest.json for ${tag}" 1 "url=${base}/release-manifest.json"
+        return 1
+    fi
+    local asset="setup-ai-remote-${goos}-${goarch}"
+    local expected_sha="" manifest_commit=""
+    if command -v python3 >/dev/null 2>&1; then
+        expected_sha="$(python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); a=[x for x in m["artifacts"] if x["artifact"]==sys.argv[2]]; print(a[0]["sha256"] if a else "")' "${manifest_json}" "${asset}" 2>/dev/null)" || expected_sha=""
+        manifest_commit="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("commit",""))' "${manifest_json}" 2>/dev/null)" || manifest_commit=""
+    fi
+    if [[ -z "${expected_sha}" ]]; then
+        expected_sha="$(grep -A1 "\"artifact\": \"${asset}\"" "${manifest_json}" 2>/dev/null | grep -oE '"sha256": "[0-9a-f]{64}"' | sed -n '1p' | cut -d '"' -f4)" || expected_sha=""
+    fi
+    if [[ -z "${manifest_commit}" ]]; then
+        manifest_commit="$(grep -oE '"commit": "[0-9a-f]{40}"' "${manifest_json}" 2>/dev/null | sed -n '1p' | cut -d '"' -f4)" || manifest_commit=""
+    fi
+    if [[ ! "${expected_sha}" =~ ^[0-9a-f]{64}$ ]]; then
+        log_event "ERROR" "remote" "manifest_parse_failed" "No SHA-256 entry for ${asset} in release-manifest.json" 1 "path=${manifest_json}"
+        return 1
+    fi
+    if [[ ! "${manifest_commit}" =~ ^[0-9a-f]{40}$ ]]; then
+        log_event "ERROR" "remote" "manifest_commit_missing" "release-manifest.json has no full source commit; refusing to install an unstamped binary" 1 "path=${manifest_json}"
+        return 1
+    fi
+    # Cryptographic attestation check for one downloaded/installed file.
+    verify_remote_attestation() {
+        # Attestation (fail closed, before installation): cryptographic
+        # verification via `gh attestation verify` (gh >= 2.62; the base module
+        # installs a current gh before this module runs). Matching unsigned
+        # provenance fields is not verification, so there is no fallback: a
+        # missing or too-old gh aborts the module instead of installing.
+        if ! command -v gh >/dev/null 2>&1 || ! gh attestation verify --help >/dev/null 2>&1; then
+            log_event "ERROR" "remote" "attestation_unverifiable" "gh with attestation support (>= 2.62) is required to verify ${asset}; install aborted" 1 "path=$1"
+            return 1
+        fi
+        # gh attestation verify needs API auth; pass the token via the
+        # environment (never argv, so run_cmd's display/log cannot leak it).
+        local att_token="" saved_gh_token="${GH_TOKEN:-}" att_rc=0
+        att_token="$(github_api_token)"
+        if [[ -z "${att_token}" ]]; then
+            log_event "ERROR" "remote" "attestation_unverifiable" "No GitHub token available for gh attestation verify (set GITHUB_TOKEN or gh auth login); install aborted" 1 "path=$1"
+            return 1
+        fi
+        export GH_TOKEN="${att_token}"
+        run_cmd "remote" gh attestation verify "$1" --repo "${repo}" --signer-workflow "${repo}/.github/workflows/remote-release.yml" || att_rc=$?
+        if [[ -z "${saved_gh_token}" ]]; then unset GH_TOKEN; else export GH_TOKEN="${saved_gh_token}"; fi
+        if (( att_rc != 0 )); then
+            log_event "ERROR" "remote" "attestation_verify_failed" "gh attestation verify rejected ${asset}" 1 "path=$1"
+            return 1
+        fi
+    }
+    # Idempotent fast path: skip only when the installed bytes themselves
+    # hash to the manifest SHA-256 (never trust a self-reported version
+    # string). A mismatch falls through to the verified reinstall below.
+    if [[ -x "${dest}" ]]; then
+        local existing_sha=""
+        if command -v sha256sum >/dev/null 2>&1; then
+            existing_sha="$(sha256sum "${dest}" 2>/dev/null | cut -d ' ' -f1)" || existing_sha=""
+        elif command -v shasum >/dev/null 2>&1; then
+            existing_sha="$(shasum -a 256 "${dest}" 2>/dev/null | cut -d ' ' -f1)" || existing_sha=""
+        fi
+        if [[ -n "${existing_sha}" && "${existing_sha}" == "${expected_sha}" ]]; then
+            verify_remote_attestation "${dest}" || return 1
+            log_event "INFO" "remote" "already_installed" "setup-ai-remote ${version} already installed (SHA-256 matches manifest; attestation verified)" 0 "path=${dest}"
+            export PATH="${HOME}/.local/bin:${PATH}"
+            return 0
+        fi
+    fi
+    local installer="${TMP_DIR}/${asset}"
+    run_cmd "remote" curl -fsSL --retry 2 --retry-all-errors --retry-delay 2 "${base}/${asset}" -o "${installer}"
+    if [[ ! -s "${installer}" ]]; then
+        if (( DRY_RUN == 1 )); then
+            dry_run_note "remote" "download ${asset}, verify SHA-256 + attestation, install into ${HOME}/.local/bin"
+            return 0
+        fi
+        log_event "ERROR" "remote" "download_unavailable" "Could not download ${asset} for ${tag}" 1 "url=${base}/${asset}"
+        return 1
+    fi
+    if ! verify_installer_sha256 "remote" "${installer}" "${expected_sha}"; then
+        return 1
+    fi
+    verify_remote_attestation "${installer}" || return 1
+    if (( DRY_RUN == 1 )); then
+        dry_run_note "remote" "${HOME}/.local/bin"
+    else
+        mkdir -p "${HOME}/.local/bin"
+    fi
+    run_cmd "remote" install -m 0755 "${installer}" "${dest}"
+    export PATH="${HOME}/.local/bin:${PATH}"
+    if (( DRY_RUN == 1 )); then
+        # The readback below cannot run against a binary the dry run did
+        # not install; the plan above is the dry-run result (ps1 parity).
+        return 0
+    fi
+    local verified=""
+    run_cmd "remote" --verify "${dest}" version
+    capture_cmd verified "remote" --optional "${dest}" version || true
+    if [[ "${verified}" != "remote ${version}+${manifest_commit}" ]]; then
+        log_event "ERROR" "remote" "version_stamp_mismatch" "Installed binary does not carry the manifest commit stamp" 1 "expected=remote ${version}+${manifest_commit};got=${verified}"
+        return 1
+    fi
+    log_event "INFO" "remote" "installed" "setup-ai-remote ${version} installed and verified" 0 "path=${dest}"
+}
+
 # --- CLIProxyAPI + CPA Usage Keeper (opt-in) -------------------------------
 mod_cliproxyapi() {
     section "CLIProxyAPI + CPA Usage Keeper"
+    # Three modes: local starts the stack below, remote only points the Pi provider at an
+    # existing instance (another machine's stack, per cliproxy-stack docs/remote-clients.md),
+    # disabled leaves the machine untouched.
+    local mode="${CLIPROXYAPI_MODE:-local}"
+    # Comparison key for Compose working directories. Docker reports the directory
+    # as typed at `up` time, which can carry duplicate slashes; collapse those
+    # and a trailing slash on both sides. Deliberately does not resolve
+    # symlinks or platform aliases (/var vs /private/var): a recorded path that
+    # pointed elsewhere when the container started must stay foreign even if a
+    # symlink was retargeted since.
+    compose_path_key() {
+        local path="$1" key="" ch=""
+        local i=0 prev_slash=0
+        # Character pass (not pattern substitution): bash 3.2 on macOS does
+        # not reliably rewrite repeated // via ${path//...}, which hung CI.
+        for ((i = 0; i < ${#path}; i++)); do
+            ch="${path:i:1}"
+            if [[ "${ch}" == "/" ]]; then
+                if [[ "${prev_slash}" -eq 1 ]]; then continue; fi
+                prev_slash=1
+            else
+                prev_slash=0
+            fi
+            key="${key}${ch}"
+        done
+        path="${key}"
+        while [[ ${#path} -gt 1 && "${path}" == */ ]]; do path="${path%/}"; done
+        printf '%s' "${path}"
+    }
+    case "${mode}" in
+        disabled)
+            log_event "INFO" "cliproxyapi" "module_disabled" \
+                "CLIPROXYAPI_MODE=disabled; nothing was configured or started"
+            return 0
+            ;;
+        remote)
+            local base_url="${CLIPROXYAPI_BASE_URL:-}"
+            local client_file="${PI_AGENT_DIR}/cliproxyapi.json"
+            if [[ -z "${base_url}" ]]; then
+                log_event "ERROR" "cliproxyapi" "remote_url_missing" \
+                    "CLIPROXYAPI_MODE=remote needs CLIPROXYAPI_BASE_URL (for example http://100.95.65.95:8317)" 1
+                return 1
+            fi
+            # Pre-check before the informational paths, so remote, dry-run and missing-file agree.
+            # The parse inside the editor stays authoritative (scheme, credentials, normalization).
+            case "${base_url}" in
+                http://* | https://*) ;;
+                *)
+                    log_event "ERROR" "cliproxyapi" "remote_url_invalid" \
+                        "CLIPROXYAPI_BASE_URL must be an absolute http or https URL" 1
+                    return 1
+                    ;;
+            esac
+            if [[ "${base_url}" == *@* || "${base_url}" == *\?* || "${base_url}" == *\#* ]]; then
+                log_event "ERROR" "cliproxyapi" "remote_url_invalid" \
+                    "CLIPROXYAPI_BASE_URL must not embed credentials, a query or a fragment" 1
+                return 1
+            fi
+            # SEC-08: plain http carries the apiKey in cleartext; allow it only to
+            # loopback/private/CGNAT (tailnet) hosts, validated as numeric IPs or an
+            # exact localhost/::1 — a hostname prefix such as 10.attacker.example must not pass.
+            if [[ "${base_url}" == http://* ]]; then
+                local remote_host="${base_url#http://}"
+                if [[ "${remote_host}" == \[* ]]; then
+                    remote_host="${remote_host%%]*}"
+                    remote_host="${remote_host#\[}"
+                else
+                    remote_host="${remote_host%%[:/?#]*}"
+                fi
+                local sec08_private=0
+                case "${remote_host}" in
+                    localhost | '[::1]' | '::1') sec08_private=1 ;;
+                    *)
+                        if [[ "${remote_host}" =~ ^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$ ]]; then
+                            local o1="${BASH_REMATCH[1]}" o2="${BASH_REMATCH[2]}" o3="${BASH_REMATCH[3]}" o4="${BASH_REMATCH[4]}"
+                            if (( 10#${o1} <= 255 && 10#${o2} <= 255 && 10#${o3} <= 255 && 10#${o4} <= 255 )); then
+                                if (( 10#${o1} == 127 || 10#${o1} == 10 )); then sec08_private=1
+                                elif (( 10#${o1} == 192 && 10#${o2} == 168 )); then sec08_private=1
+                                elif (( 10#${o1} == 172 && 10#${o2} >= 16 && 10#${o2} <= 31 )); then sec08_private=1
+                                elif (( 10#${o1} == 100 && 10#${o2} >= 64 && 10#${o2} <= 127 )); then sec08_private=1
+                                fi
+                            fi
+                        fi
+                        ;;
+                esac
+                if (( sec08_private == 0 )); then
+                    log_event "ERROR" "cliproxyapi" "remote_url_insecure_http" \
+                        "CLIPROXYAPI_BASE_URL uses plain http to a non-private host; use https or a loopback/private/tailnet address" 1
+                    return 1
+                fi
+            fi
+            if (( DRY_RUN == 1 )); then
+                dry_run_note "cliproxyapi" "set baseUrl=${base_url} in ${client_file}; no Docker and no local stack"
+                return 0
+            fi
+            # The client key stays where it is: this only rewrites baseUrl, never the apiKey.
+            if [[ ! -f "${client_file}" ]]; then
+                log_event "WARN" "cliproxyapi" "client_config_missing" \
+                    "No ${client_file}: the Pi provider is not configured; nothing was installed" 0
+                POST_INSTALL_ACTIONS+=("cliproxyapi: create ${client_file} as {\"baseUrl\": \"${base_url}\", \"apiKey\": \"<client key from the server's access.api-keys>\"} (no local stack was started)")
+                return 0
+            fi
+            # node is the JSON runtime this installer already uses, and it is a core module
+            # installed before this one; grep/sed are not acceptable for a credential-bearing file.
+            if ! command -v node >/dev/null 2>&1; then
+                log_event "ERROR" "cliproxyapi" "node_missing" \
+                    "node is required to update ${client_file} safely; install the node module first" 1
+                return 1
+            fi
+            local edit_rc=0
+            node - "${client_file}" "${base_url}" <<'NODE' || edit_rc=$?
+            'use strict';
+            const fs = require('node:fs');
+            const path = require('node:path');
+            const crypto = require('node:crypto');
+            const [file, rawUrl] = process.argv.slice(2);
+            const fail = (message) => { process.stderr.write(`cliproxyapi: ${file}: ${message}\n`); process.exit(1); };
+
+            let url;
+            try { url = new URL(rawUrl); } catch { fail('CLIPROXYAPI_BASE_URL is not a valid URL'); }
+            if (url.protocol !== 'http:' && url.protocol !== 'https:') fail('CLIPROXYAPI_BASE_URL must be http or https');
+            if (url.username || url.password) fail('CLIPROXYAPI_BASE_URL must not embed credentials');
+            if (url.search || url.hash) fail('CLIPROXYAPI_BASE_URL must not have a query or fragment');
+            if (url.protocol === 'http:') {
+                const h = url.hostname.toLowerCase().replace(/^\[/, '').replace(/\]$/, '');
+                let isPrivate = h === 'localhost' || h === '::1';
+                if (!isPrivate && require('node:net').isIPv4(h)) {
+                    const [a, b] = h.split('.').map(Number);
+                    isPrivate = a === 127 || a === 10 || (a === 192 && b === 168)
+                        || (a === 172 && b >= 16 && b <= 31) || (a === 100 && b >= 64 && b <= 127);
+                }
+                if (!isPrivate) fail('CLIPROXYAPI_BASE_URL uses plain http to a non-private host; use https or a loopback/private/tailnet address');
+            }
+            const baseUrl = url.origin + url.pathname.replace(/\/+$/, '');
+
+            let target;
+            try { target = fs.realpathSync(file); } catch { fail('does not exist'); }
+            const stat = fs.statSync(target);
+            if (!stat.isFile()) fail('is not a regular file');
+            // Root can write a 0444 file, but the mode says it is not meant to be edited.
+            if ((stat.mode & 0o222) === 0) fail('is read-only');
+            try { fs.accessSync(target, fs.constants.W_OK); } catch { fail('is not writable'); }
+            const original = fs.readFileSync(target);
+            const digest = crypto.createHash('sha256').update(original).digest('hex');
+            const text = original.toString('utf8');
+
+            let config;
+            try { config = JSON.parse(text); } catch { fail('is not valid JSON'); }
+            if (config === null || typeof config !== 'object' || Array.isArray(config)) fail('must contain a JSON object');
+            // Decode every key token as JSON does, so an escaped spelling ("\u0062aseUrl") counts as
+            // the same key. Nested keys are counted too: rejecting is the safe direction for this file.
+            const keyTokens = [...text.matchAll(/"((?:[^"\\]|\\.)*)"\s*:/g)].map((match) => {
+                try { return JSON.parse(`"${match[1]}"`); } catch { return match[1]; }
+            });
+            for (const key of ['baseUrl', 'apiKey']) {
+                // JSON.parse silently keeps the last duplicate; a credential file must fail closed instead.
+                if (keyTokens.filter((token) => token === key).length > 1) fail(`has duplicate or ambiguous "${key}" properties`);
+            }
+            if (typeof config.apiKey !== 'string' || config.apiKey.trim() === '') fail('needs a non-empty string apiKey');
+            if (!Object.hasOwn(config, 'baseUrl')) fail('has no baseUrl property');
+            if (typeof config.baseUrl !== 'string') fail('baseUrl must be a string');
+
+            config.baseUrl = baseUrl;
+            const indent = /^\{\r?\n([ \t]+)"/.exec(text);
+            const output = JSON.stringify(config, null, indent ? indent[1] : 0) + (text.endsWith('\n') ? '\n' : '');
+
+            const directory = path.dirname(target);
+            const temp = path.join(directory, `.${path.basename(target)}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`);
+            let fd;
+            try {
+                fd = fs.openSync(temp, 'wx', stat.mode & 0o777);
+                fs.writeFileSync(fd, output); // the full buffer, not a single short write
+                fs.fsyncSync(fd);
+                try { fs.fchmodSync(fd, stat.mode & 0o7777); } catch {}
+                try { fs.fchownSync(fd, stat.uid, stat.gid); } catch (error) { if (error.code !== 'EPERM') throw error; }
+                fs.closeSync(fd);
+                fd = undefined;
+                // Compare-and-swap: another writer must not be silently overwritten.
+                if (crypto.createHash('sha256').update(fs.readFileSync(target)).digest('hex') !== digest) {
+                    throw new Error('changed while it was being updated; it was left unchanged');
+                }
+                fs.renameSync(temp, target);
+            } catch (error) {
+                process.stderr.write(`cliproxyapi: ${file}: ${error.message}\n`);
+                process.exitCode = 1;
+            } finally {
+                if (fd !== undefined) { try { fs.closeSync(fd); } catch {} }
+                try { fs.unlinkSync(temp); } catch {}
+            }
+NODE
+            if (( edit_rc != 0 )); then
+                log_event "ERROR" "cliproxyapi" "client_config_invalid" \
+                    "Could not update ${client_file}; it keeps its previous content" "${edit_rc}"
+                return 1
+            fi
+            log_event "INFO" "cliproxyapi" "client_configured" \
+                "Pi provider points at the remote CLIProxyAPI" 0 "base_url=${base_url};file=${client_file}"
+            # Metadata-only reachability probe; the model catalog needs the key and stays manual.
+            if command -v curl >/dev/null 2>&1; then
+                if curl -fsS --connect-timeout 3 --max-time 5 "${base_url}/healthz" >/dev/null 2>&1; then
+                    log_event "INFO" "cliproxyapi" "remote_reachable" "Remote CLIProxyAPI answered /healthz" 0 "base_url=${base_url}"
+                else
+                    log_event "WARN" "cliproxyapi" "remote_unreachable" \
+                        "Remote CLIProxyAPI did not answer /healthz; the configuration was still written" 0 "base_url=${base_url}"
+                fi
+            fi
+            POST_INSTALL_ACTIONS+=("cliproxyapi: verify the catalog with curl -fsS -H 'Authorization: Bearer <client key>' '${base_url}/v1/models?client_version=pi' (metadata only, no inference)")
+            return 0
+            ;;
+        local) ;;
+        *)
+            log_event "ERROR" "cliproxyapi" "mode_invalid" \
+                "CLIPROXYAPI_MODE must be local, remote or disabled" 1 "value=${mode}"
+            return 1
+            ;;
+    esac
     # Never read another person's stack by default: templates are seeded into a user-owned directory.
     local compose_dir="${CLIPROXYAPI_DIR:-${HOME}/.config/setup-ai/cliproxyapi}"
     local compose_file="${compose_dir}/docker-compose.yml"
@@ -3459,9 +4646,10 @@ mod_cliproxyapi() {
         -f "${compose_file}" config -q
     # Compose names the project after the directory, so an upstream CLIProxyAPI checkout
     # shares it. Never let `up -d` recreate containers started from another directory.
-    local project_ids project_dirs compose_abs line foreign_dirs=""
+    local project_ids project_dirs compose_abs compose_dir_abs line line_key foreign_dirs=""
     local -a id_list=()
-    compose_abs="$(cd -- "${compose_dir}" && pwd)"
+    compose_dir_abs="$(cd -- "${compose_dir}" && pwd)" || return 1
+    compose_abs="$(compose_path_key "${compose_dir_abs}")"
     capture_cmd project_ids "cliproxyapi" docker compose --project-directory "${compose_dir}" \
         -f "${compose_file}" ps -a -q
     if [[ -n "${project_ids}" ]]; then
@@ -3471,7 +4659,9 @@ mod_cliproxyapi() {
         capture_cmd project_dirs "cliproxyapi" docker inspect \
             --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "${id_list[@]}"
         while IFS= read -r line; do
-            if [[ -n "${line}" && "${line}" != "${compose_abs}" ]]; then foreign_dirs+="${line},"; fi
+            if [[ -z "${line}" ]]; then continue; fi
+            line_key="$(compose_path_key "${line}")"
+            if [[ "${line_key}" != "${compose_abs}" ]]; then foreign_dirs+="${line},"; fi
         done <<<"${project_dirs}"
         if [[ -n "${foreign_dirs}" ]]; then
             log_event "ERROR" "cliproxyapi" "project_conflict" \
@@ -3505,6 +4695,7 @@ HINT
 # Shell environment
 # ==============================================================================
 
+# shellcheck disable=SC2016 # a template written to the shell rc file, not expanded here
 SHELL_ENV_BLOCK='# ==========================================
 # AI Dev Toolsuite Environment
 # ==========================================
@@ -3530,7 +4721,7 @@ install_extras_skill() {
     (
         cd "${stage_cwd}"
         run_cmd "extras" env HOME="${stage_home}" USERPROFILE="${stage_home}" \
-            npx --yes skills@latest add "${source}" --skill "${skill}" --global --agent "${agent}" --copy --yes </dev/null
+            npx --yes "${SKILLS_CLI_SPEC}" add "${source}" --skill "${skill}" --global --agent "${agent}" --copy --yes </dev/null
     )
     (( DRY_RUN == 1 )) && return 0
     [[ -f "${staged}/SKILL.md" ]] || {
@@ -3545,9 +4736,9 @@ install_extras_skill() {
     run_cmd "extras" mkdir -p "${canonical}"
     if [[ -e "${target}" || -L "${target}" ]]; then
         if [[ ! -d "${target}" || -L "${target}" ]] || ! diff -qr "${staged}" "${target}" >/dev/null; then
-            log_event "ERROR" "extras" "skill_conflict" \
-                "Preserving an existing conflicting skill" 1 "path=${target}"
-            return 1
+            log_event "WARN" "extras" "skill_conflict_preserved" \
+                "Preserving an existing conflicting skill; skipping this skill and its links" 0 "path=${target}"
+            return 2
         fi
         return 0
     fi
@@ -3583,15 +4774,15 @@ link_extras_skill() {
                 return 1
             fi
             [[ "${link_target}" == "${canonical_target}" ]] || {
-                log_event "ERROR" "extras" "skill_link_conflict" \
-                    "Preserving an existing skill link" 1 "path=${target}"
-                return 1
+                log_event "WARN" "extras" "skill_link_conflict_preserved" \
+                    "Preserving an existing skill link; skipping this harness root" 0 "path=${target}"
+                continue
             }
         elif [[ -e "${target}" ]]; then
             if [[ ! -d "${target}" ]] || ! diff -qr "${canonical}" "${target}" >/dev/null; then
-                log_event "ERROR" "extras" "skill_link_conflict" \
-                    "Preserving an existing conflicting skill copy" 1 "path=${target}"
-                return 1
+                log_event "WARN" "extras" "skill_link_conflict_preserved" \
+                    "Preserving an existing conflicting skill copy; skipping this harness root" 0 "path=${target}"
+                continue
             fi
         else
             run_cmd "extras" mkdir -p "${root}"
@@ -3611,34 +4802,36 @@ extras_marker_matches() {
 }
 
 # A global package is verified only as a real directory whose package.json names it exactly.
+# With a third argument the installed version must equal the SEC-05 pin too.
 extras_npm_package_verified() {
-    local package="$1" package_dir="$2"
+    local package="$1" package_dir="$2" expected_version="${3:-}"
     if [[ "${package}" == @*/* && ( -L "${package_dir%/*}" || ! -d "${package_dir%/*}" ) ]]; then
         return 1
     fi
     [[ -d "${package_dir}" && ! -L "${package_dir}" && -f "${package_dir}/package.json" && ! -L "${package_dir}/package.json" ]] || return 1
-    node -e 'const fs=require("node:fs");const [file,name]=process.argv.slice(1);process.exit(JSON.parse(fs.readFileSync(file,"utf8")).name===name?0:1)' \
-        "${package_dir}/package.json" "${package}" 2>/dev/null
+    node -e 'const fs=require("node:fs");const [file,name,ver]=process.argv.slice(1);const p=JSON.parse(fs.readFileSync(file,"utf8"));process.exit(p.name===name&&(!ver||p.version===ver)?0:1)' \
+        "${package_dir}/package.json" "${package}" "${expected_version}" 2>/dev/null
 }
 
 # Only a package this run installed gets the ownership marker; an existing one is verified and left unowned.
+# SEC-05: $2 is the pinned version; an existing install at another version fails closed.
 install_extras_global_package() {
-    local package="$1" npm_root package_dir expected="setup-ai extras npm-global $1"
+    local package="$1" expected_version="$2" npm_root package_dir expected="setup-ai extras npm-global $1"
     capture_cmd npm_root "extras" npm root -g
     package_dir="${npm_root}/${package}"
     if [[ -e "${package_dir}" || -L "${package_dir}" ]]; then
-        if ! extras_npm_package_verified "${package}" "${package_dir}"; then
+        if ! extras_npm_package_verified "${package}" "${package_dir}" "${expected_version}"; then
             log_event "ERROR" "extras" "package_unverified" \
-                "Preserving an existing global package whose identity could not be verified" 1 "path=${package_dir}"
+                "Preserving an existing global package whose identity or pinned version could not be verified" 1 "path=${package_dir};expected_version=${expected_version}"
             return 1
         fi
         log_event "INFO" "extras" "package_preserved" "Existing global package verified and left in place" 0 "path=${package_dir}"
         return 0
     fi
-    run_cmd "extras" npm install -g "${package}"
-    if ! extras_npm_package_verified "${package}" "${package_dir}"; then
+    run_cmd "extras" npm install -g "${package}@${expected_version}"
+    if ! extras_npm_package_verified "${package}" "${package_dir}" "${expected_version}"; then
         log_event "ERROR" "extras" "package_unverified" \
-            "Installed global package identity could not be verified" 1 "path=${package_dir}"
+            "Installed global package identity or pinned version could not be verified" 1 "path=${package_dir};expected_version=${expected_version}"
         return 1
     fi
     printf '%s\n' "${expected}" > "${package_dir}/.setup-ai-owned"
@@ -3666,11 +4859,27 @@ install_cli_anything() {
         log_event "ERROR" "extras" "cli_anything_assets_missing" "Pinned Pi extension assets are missing" 1 "path=${source}"
         return 1
     fi
+    # dotenv installs only the selected Pi extension resources from the same pinned
+    # revision. Compare those resources directly, not the entire upstream extension
+    # directory, while still preserving any target that lacks a setup-ai marker.
     if [[ -e "${target}" || -L "${target}" ]]; then
-        if [[ ! -d "${target}" || -L "${target}" ]] || ! diff -qr -x .setup-ai-owned "${source}" "${target}" >/dev/null; then
+        local resource source_path target_path
+        if [[ ! -d "${target}" || -L "${target}" ]]; then
             log_event "ERROR" "extras" "cli_anything_conflict" "Preserving an unverified CLI-Anything directory" 1 "path=${target}"
             return 1
         fi
+        for resource in index.ts HARNESS.md commands guides templates scripts; do
+            source_path="${source}/${resource}"
+            target_path="${target}/${resource}"
+            if [[ -e "${source_path}" || -L "${source_path}" || -e "${target_path}" || -L "${target_path}" ]]; then
+                if [[ ! -e "${source_path}" && ! -L "${source_path}" ]] ||
+                    [[ ! -e "${target_path}" && ! -L "${target_path}" ]] ||
+                    ! diff -qr -x .setup-ai-owned "${source_path}" "${target_path}" >/dev/null 2>&1; then
+                    log_event "ERROR" "extras" "cli_anything_conflict" "Preserving an unverified CLI-Anything directory" 1 "path=${target}"
+                    return 1
+                fi
+            fi
+        done
         log_event "INFO" "extras" "cli_anything_preserved" "CLI-Anything already matches the pin" 0 "path=${target}"
         return 0
     fi
@@ -3690,7 +4899,7 @@ install_cli_anything() {
 
 # Installs the registry's extras entries (all, or only the ids in EXTRAS_ONLY).
 install_extras_registry() {
-    local entry id entry_module source skill_csv agent_csv skill agent
+    local entry id entry_module source skill_csv agent_csv skill agent skill_preserved rc
     local -a skill_list agent_list
     for entry in "${SKILL_REGISTRY[@]}"; do
         IFS='|' read -r id entry_module source skill_csv agent_csv <<< "${entry}"
@@ -3699,11 +4908,24 @@ install_extras_registry() {
         IFS=',' read -r -a skill_list <<< "${skill_csv}"
         IFS=',' read -r -a agent_list <<< "${agent_csv}"
         for skill in "${skill_list[@]}"; do
+            skill_preserved=0
             for agent in "${agent_list[@]}"; do
-                install_extras_skill "${source}" "${skill}" "${agent}"
+                rc=0
+                install_extras_skill "${source}" "${skill}" "${agent}" || rc=$?
+                if [[ "${rc}" == "2" ]]; then
+                    skill_preserved=1
+                elif (( rc != 0 )); then
+                    # The `|| rc=$?` context disables errexit inside the
+                    # callee, so an unexpected failure must propagate here
+                    # instead of falling through to linking a broken skill.
+                    log_event "ERROR" "extras" "skill_install_failed" "Failed to install extras skill ${skill} for ${agent}; aborting extras module" "${rc}" "skill=${skill};agent=${agent}"
+                    return "${rc}"
+                fi
             done
             if (( DRY_RUN == 1 )); then
                 dry_run_note "extras" "link ${skill} from ${HOME}/.agents/skills into the five agent roots"
+            elif (( skill_preserved == 1 )); then
+                log_event "WARN" "extras" "skill_link_skipped" "Skipping links for preserved conflicting skill" 0 "skill=${skill}"
             else
                 link_extras_skill "${skill}"
             fi
@@ -3722,16 +4944,35 @@ mod_extras() {
     # --extras narrows the module to the chosen registry entries.
     [[ -z "${EXTRAS_ONLY}" ]] || return 0
 
-    run_cmd "extras" npx --yes impeccable install -y --providers=claude,codex,opencode,gemini,antigravity,pi --scope=global --no-hooks </dev/null
-    run_cmd "extras" npx --yes hyperframes skills update </dev/null
+    # SEC-05: pinned npx tools with fail-closed version readbacks. Both CLIs
+    # answer --version with their npm package version (impeccable shim prints
+    # pkg.version; hyperframes root --version prints the package version).
+    run_cmd "extras" npx --yes "impeccable@${IMPECCABLE_VERSION}" install -y --providers=claude,codex,opencode,gemini,antigravity,pi --scope=global --no-hooks </dev/null
+    if (( DRY_RUN == 0 )); then
+        local impeccable_version_readback
+        capture_cmd impeccable_version_readback "extras" npx --yes "impeccable@${IMPECCABLE_VERSION}" --version </dev/null
+        if [[ "$(printf '%s' "${impeccable_version_readback}" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | awk 'NR==1')" != "${IMPECCABLE_VERSION}" ]]; then
+            log_event "ERROR" "extras" "version_mismatch" "Impeccable version readback does not match the pin" 1 "expected=${IMPECCABLE_VERSION};actual=${impeccable_version_readback}"
+            return 1
+        fi
+    fi
+    run_cmd "extras" npx --yes "hyperframes@${HYPERFRAMES_VERSION}" skills update </dev/null
+    if (( DRY_RUN == 0 )); then
+        local hyperframes_version_readback
+        capture_cmd hyperframes_version_readback "extras" npx --yes "hyperframes@${HYPERFRAMES_VERSION}" --version </dev/null
+        if [[ "$(printf '%s' "${hyperframes_version_readback}" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | awk 'NR==1')" != "${HYPERFRAMES_VERSION}" ]]; then
+            log_event "ERROR" "extras" "version_mismatch" "HyperFrames version readback does not match the pin" 1 "expected=${HYPERFRAMES_VERSION};actual=${hyperframes_version_readback}"
+            return 1
+        fi
+    fi
     if (( DRY_RUN == 1 )); then
-        run_cmd "extras" npm install -g typescript-express-starter
-        run_cmd "extras" npm install -g @alibaba-group/open-code-review
+        run_cmd "extras" npm install -g "typescript-express-starter@${TYPESCRIPT_EXPRESS_STARTER_VERSION}"
+        run_cmd "extras" npm install -g "@alibaba-group/open-code-review@${OPEN_CODE_REVIEW_VERSION}"
         dry_run_note "extras" "copy CLI-Anything ${CLI_ANYTHING_REF} .pi-extension/cli-anything into ${PI_EXTENSIONS_DIR}/cli-anything with an ownership marker"
         return 0
     fi
-    install_extras_global_package typescript-express-starter
-    install_extras_global_package @alibaba-group/open-code-review
+    install_extras_global_package typescript-express-starter "${TYPESCRIPT_EXPRESS_STARTER_VERSION}"
+    install_extras_global_package @alibaba-group/open-code-review "${OPEN_CODE_REVIEW_VERSION}"
     install_cli_anything
 }
 
@@ -3751,10 +4992,12 @@ configure_shell_env() {
         fi
         log_event "INFO" "shell" "environment_added" "Shell env added" 0 "file=${shell_config}"
     else
+        # shellcheck disable=SC2016 # the literal rc line, matched as written
         if ! grep -Fq '[ -d "/opt/nvim-linux-x86_64/bin" ] && export PATH="/opt/nvim-linux-x86_64/bin:$PATH"' "${shell_config}" 2>/dev/null; then
             if (( DRY_RUN == 1 )); then
                 dry_run_note "shell" "append the official Neovim x86_64 PATH precedence to ${shell_config}"
             else
+                # shellcheck disable=SC2016 # the literal rc line, written for a later shell
                 printf '\n[ -d "/opt/nvim-linux-x86_64/bin" ] && export PATH="/opt/nvim-linux-x86_64/bin:$PATH"\n' >> "${shell_config}"
             fi
             log_event "INFO" "shell" "nvim_path_added" "Added official Neovim PATH precedence to the existing shell environment" 0 "file=${shell_config}"
@@ -3767,6 +5010,58 @@ configure_shell_env() {
 # ==============================================================================
 # Quality gates (run only for modules that were selected)
 # ==============================================================================
+
+assert_engram_mcp_convergence() {
+    # LC-05: under Pi >=0.99.0 built-in MCP the retired pi-mcp-adapter must
+    # be absent; gentle-engram registered exactly once; existing mcp.json
+    # readable with servers preserved. Result meta goes to the variable
+    # named by $1 (never stdout: capture_cmd logs there and its step
+    # counters would be lost in a command-substitution subshell).
+    local out_var="$1"
+    local pi_version=""
+    capture_cmd pi_version "quality" --optional pi --version || pi_version=""
+    pi_version="${pi_version%%$'\n'*}"
+    local meta=""
+    meta="$(python3 - "${PI_AGENT_DIR}/settings.json" "${PI_AGENT_DIR}/mcp.json" "${pi_version}" <<'PYEOF'
+import json, sys, pathlib, re
+settings = pathlib.Path(sys.argv[1]); mcp_path = pathlib.Path(sys.argv[2]); pi_version = sys.argv[3]
+try:
+    data = json.loads(settings.read_text())
+except Exception as e:
+    print(f"gate: could not parse pi settings ({settings}): {e}", file=sys.stderr); sys.exit(1)
+def source(e):
+    return e if isinstance(e, str) else (str(e.get("source", "")) if isinstance(e, dict) else "")
+def ident(s):
+    if s.startswith("npm:"):
+        rest = s[4:]; body = rest[1:] if rest.startswith("@") else rest
+        if "@" in body: rest = rest[:len(rest)-len(body)+body.rindex("@")]
+        return "npm:" + rest
+    if s.startswith("git:") and "@" in s[4:]: return s.rsplit("@",1)[0]
+    return s
+pkgs = data.get("packages") if isinstance(data, dict) else None
+sources = [source(e) for e in pkgs] if isinstance(pkgs, list) else []
+sources = [s for s in sources if s]
+engram = sum(1 for s in sources if ident(s) == "npm:gentle-engram")
+if engram != 1:
+    print(f"gate: gentle-engram must be registered exactly once (found {engram}): {settings}", file=sys.stderr); sys.exit(1)
+m = re.search(r"(\d+)\.(\d+)\.(\d+)", pi_version)
+native = bool(m) and (int(m.group(1)) > 0 or int(m.group(2)) >= 99)
+adapter = sum(1 for s in sources if ident(s) == "npm:pi-mcp-adapter")
+if native and adapter > 0:
+    print(f"gate: retired pi-mcp-adapter still registered but pi {pi_version} ships built-in MCP: {settings}", file=sys.stderr); sys.exit(1)
+servers = ""
+if mcp_path.is_file():
+    try:
+        mcp = json.loads(mcp_path.read_text())
+    except Exception as e:
+        print(f"gate: pi mcp.json is malformed ({mcp_path}): {e}", file=sys.stderr); sys.exit(1)
+    srv = mcp.get("mcpServers") if isinstance(mcp, dict) else None
+    servers = ",".join(sorted(srv.keys())) if isinstance(srv, dict) else ""
+print(f"engram={engram};adapter={adapter};native={1 if native else 0};servers={servers}")
+PYEOF
+    )" || return 1
+    printf -v "${out_var}" '%s' "${meta}"
+}
 
 quality_gates() {
     if (( DRY_RUN == 1 )); then
@@ -3844,14 +5139,21 @@ quality_gates() {
         fi
         if command -v pi >/dev/null 2>&1; then
             local gentle_settings="${PI_AGENT_DIR}/settings.json"
-            if ! assert_pi_package_registered "quality" "npm:gentle-pi" \
-                || ! assert_pi_package_registered "quality" "npm:pi-mcp-adapter"; then
+            if ! assert_pi_package_registered "quality" "npm:gentle-pi"; then
                 log_event "ERROR" "quality" "gentle_pi_missing" \
-                    "gentle-pi and/or pi-mcp-adapter not registered in pi settings" 1 "expected=${gentle_settings}"
+                    "gentle-pi not registered in pi settings" 1 "expected=${gentle_settings}"
                 exit 1
             fi
+            local convergence_meta=""
+            if ! assert_engram_mcp_convergence convergence_meta; then
+                log_event "ERROR" "quality" "engram_mcp_gate_failed" \
+                    "Engram/MCP convergence check failed" 1 "settings=${gentle_settings}"
+                exit 1
+            fi
+            log_event "INFO" "quality" "engram_mcp_convergence" \
+                "Engram/MCP convergence verified" 0 "${convergence_meta}"
             log_event "INFO" "quality" "gentle_ai_gate_passed" \
-                "gentle-ai verified (CLI present; gentle-pi + pi-mcp-adapter registered in pi)" 0
+                "gentle-ai verified (CLI present; gentle-pi registered in pi)" 0
         else
             # No pi on PATH: pi MCP wiring is genuinely not applicable, so do not
             # claim it was registered.
@@ -3868,11 +5170,49 @@ quality_gates() {
 # ==============================================================================
 
 uninstall_path_in_home() {
-    local path="$1"
-    if [[ "${HOME}" == "/" ]]; then
-        [[ "${path}" == /* ]]
+    local path="$1" home="${HOME:-}" physical_home physical_parent base cursor seg next tail=""
+    [[ -n "${path}" && -n "${home}" && -d "${home}" ]] || return 1
+    physical_home="$(cd -P -- "${home}" && pwd -P)" || return 1
+    while [[ "${path}" == *"/" && "${path}" != "/" ]]; do path="${path%/}"; done
+    # Refuse HOME itself (for HOME=/ the parent check below would not catch it).
+    [[ "${path}" != "${physical_home}" ]] || return 1
+    base="${path##*/}"
+    # A final "." or ".." can name HOME or its parent; refuse those outright.
+    [[ "${base}" != "." && "${base}" != ".." ]] || return 1
+    # Resolve the parent physically: a symlinked segment beneath HOME must not
+    # let rm -rf reach outside it. A symlink that resolves back inside HOME is
+    # allowed, because physical containment is the safety property. A parent
+    # that no longer exists (an earlier catalog entry already removed it)
+    # resolves from its nearest existing ancestor, with the missing tail
+    # normalized segment by segment, so a tail escaping HOME is still refused.
+    # NOTE: a validation-to-delete race remains (components can be swapped for
+    # a symlink before rm -rf); the caller re-validates immediately before the
+    # deletion (SEC-09), which shrinks but cannot close the window.
+    cursor="$(dirname -- "${path}")" || return 1
+    while [[ ! -d "${cursor}" && ! -L "${cursor}" ]]; do
+        tail="${cursor##*/}
+${tail}"
+        next="$(dirname -- "${cursor}")" || return 1
+        [[ "${next}" != "${cursor}" ]] || return 1
+        cursor="${next}"
+    done
+    physical_parent="$(cd -P -- "${cursor}" 2>/dev/null && pwd -P)" || return 1
+    if [[ -n "${tail}" ]]; then
+        while IFS= read -r seg; do
+            [[ -n "${seg}" && "${seg}" != "." ]] || continue
+            if [[ "${seg}" == ".." ]]; then
+                physical_parent="${physical_parent%/*}"
+                [[ -n "${physical_parent}" ]] || physical_parent="/"
+            else
+                physical_parent="${physical_parent}/${seg}"
+            fi
+        done <<< "${tail}"
+    fi
+    [[ "${physical_parent}/${base}" != "${physical_home}" ]] || return 1
+    if [[ "${physical_home}" == "/" ]]; then
+        [[ "${physical_parent}" == /* ]]
     else
-        [[ "${path}" == "${HOME}" || "${path}" == "${HOME}/"* ]]
+        [[ "${physical_parent}" == "${physical_home}" || "${physical_parent}" == "${physical_home}/"* ]]
     fi
 }
 
@@ -3946,6 +5286,8 @@ uninstall_catalog() {
     printf 'path|dotenv|%s|d|\n' "${DOTENV_DIR}"
     printf 'path|ai-memory|%s|-|\n' "${AIMEM_PREFIX}/bin/aimem"
     printf 'path|ai-memory|%s|-|\n' "${AIMEM_PREFIX}/share/ai-memory-kit"
+    printf 'path|lea|%s|d|\n' "${LEA_PREFIX}"
+    printf 'path|llmlingua|%s|d|\n' "${LLMLINGUA_PREFIX}"
     # extras entries carry their exact ownership marker; unmarked copies are never removed.
     printf 'npm-global|extras|typescript-express-starter|-|setup-ai extras npm-global typescript-express-starter\n'
     printf 'npm-global|extras|@alibaba-group/open-code-review|-|setup-ai extras npm-global @alibaba-group/open-code-review\n'
@@ -4006,6 +5348,14 @@ uninstall_remove_path() {
     fi
     if (( DRY_RUN == 1 )); then
         printf 'would remove: %s\n' "${target}"
+        return 0
+    fi
+    # SEC-09: re-validate containment immediately before deletion. This shrinks
+    # the validation-to-delete window to the syscall gap; it cannot close it
+    # without fd-based deletion (openat2/RESOLVE_BENEATH), accepted for a
+    # user-local uninstall against a same-user attacker.
+    if ! uninstall_path_in_home "${target}"; then
+        printf 'skipped (containment changed before removal): %s\n' "${target}"
         return 0
     fi
     if rm -rf -- "${target}"; then
@@ -4171,55 +5521,34 @@ UNIT
     printf 'removed: %s\n' "${target}"
 }
 
-uninstall_remove_systemd_unit() {
-    local target="$1" unit="${XDG_CONFIG_HOME:-${HOME}/.config}/systemd/user/$1"
-    if [[ ! -e "${unit}" && ! -L "${unit}" ]]; then
-        printf 'skipped (not present): %s\n' "${target}"
-        return 0
-    fi
-    if (( DRY_RUN == 1 )); then
-        printf 'would remove: %s\n' "${target}"
-        return 0
-    fi
-    if command -v systemctl >/dev/null 2>&1; then
-        run_optional "uninstall" systemctl --user disable --now "${target}"
-    fi
-    if rm -f -- "${unit}"; then
-        printf 'removed: %s\n' "${target}"
-    else
-        log_event "ERROR" "uninstall" "systemd_unit_remove_failed" \
-            "Could not remove catalogued systemd user unit" 1 "unit=${unit}"
-        return 1
-    fi
-}
 
 uninstall_remove_shell_rc_line() {
-    local target="$1" file rc removed=0 present=0
-    for file in "${HOME}/.bashrc" "${HOME}/.zshrc" "${HOME}/.profile"; do
-        [[ -f "${file}" ]] || continue
+    local target="$1" rc_file rc rc_removed=0 rc_present=0
+    for rc_file in "${HOME}/.bashrc" "${HOME}/.zshrc" "${HOME}/.profile"; do
+        [[ -f "${rc_file}" ]] || continue
         if (( DRY_RUN == 1 )); then
-            grep -Fqx -- "${target}" "${file}" 2>/dev/null && present=1
+            grep -Fqx -- "${target}" "${rc_file}" 2>/dev/null && rc_present=1
             continue
         fi
         rc=0
-        remove_line_from_file "${file}" "${target}" || rc=$?
+        remove_line_from_file "${rc_file}" "${target}" || rc=$?
         if (( rc == 0 )); then
-            removed=1
+            rc_removed=1
         elif (( rc > 1 )); then
             log_event "ERROR" "uninstall" "shell_line_remove_failed" \
-                "Could not remove an exact shell rc line" "${rc}" "file=${file};line=${target}"
+                "Could not remove an exact shell rc line" "${rc}" "file=${rc_file};line=${target}"
             return "${rc}"
         fi
     done
     if (( DRY_RUN == 1 )); then
-        if (( present == 1 )); then
+        if (( rc_present == 1 )); then
             printf 'would remove: %s\n' "${target}"
         else
             printf 'skipped (not present): %s\n' "${target}"
         fi
         return 0
     fi
-    if (( removed == 1 )); then
+    if (( rc_removed == 1 )); then
         printf 'removed: %s\n' "${target}"
     else
         printf 'skipped (not present): %s\n' "${target}"
@@ -4275,9 +5604,9 @@ uninstall_entry_selected() {
 }
 
 uninstall_entry_present() {
-    local kind="$1" target="$2" detail="$3" file npm_root
+    local kind="$1" target="$2" file npm_root
     case "${kind}" in
-        path|owned-path|appimage|systemd-unit)
+        path|owned-path|appimage)
             [[ -e "${target}" || -L "${target}" ]] ;;
         legacy-systemd-unit)
             [[ -e "${XDG_CONFIG_HOME:-${HOME}/.config}/systemd/user/${target}" || -L "${XDG_CONFIG_HOME:-${HOME}/.config}/systemd/user/${target}" ]] ;;
@@ -4372,7 +5701,6 @@ run_uninstall() {
             appimage)      uninstall_remove_appimage "${target}" || rc=1 ;;
             npm-global)    uninstall_remove_npm_global "${target}" "${detail}" || rc=1 ;;
             pi-package)    uninstall_remove_pi_package "${target}" || rc=1 ;;
-            systemd-unit)  uninstall_remove_systemd_unit "${target}" || rc=1 ;;
             legacy-systemd-unit) uninstall_remove_legacy_rotator_unit "${target}" || rc=1 ;;
             shell-rc-line) uninstall_remove_shell_rc_line "${target}" || rc=1 ;;
             env-file-line) uninstall_remove_env_file_line "${target}" "${detail}" || rc=1 ;;
@@ -4569,6 +5897,30 @@ parse_args() {
     fi
 }
 
+# Prepend every directory an installer may populate mid-run (bun, local bin,
+# gentle-ai, pi, Go, and each nvm Node version). Modules run in subshells
+# (see run_module), so their PATH exports do not reach later modules; this
+# refresh is what carries earlier installs forward. Entries already present
+# are skipped so repeated calls do not grow PATH.
+refresh_installer_path() {
+    local dir nvm_bin
+    local -a dirs=("${HOME}/.bun/bin" "${HOME}/.local/bin" "${HOME}/.gentle-ai/bin" "${HOME}/.pi/bin" "${PI_AGENT_DIR}/bin" "${HOME}/go/bin" "${HOME}/.cargo/bin" "${HOME}/.opencode/bin" "/opt/nvim-linux-x86_64/bin")
+    if [[ -n "${GOPATH:-}" ]]; then
+        dirs+=("${GOPATH}/bin")
+    fi
+    for nvm_bin in "${HOME}/.nvm/versions/node/"*/bin; do
+        if [[ -d "${nvm_bin}" ]]; then
+            dirs+=("${nvm_bin}")
+        fi
+    done
+    for dir in "${dirs[@]}"; do
+        case ":${PATH}:" in
+            *":${dir}:"*) ;;
+            *) export PATH="${dir}:${PATH}" ;;
+        esac
+    done
+}
+
 run_module() {
     local name="$1"
     local fn="mod_${name//-/_}"
@@ -4603,7 +5955,41 @@ run_module() {
         printf '\033[1;35m  PLAN\033[0m  %s planned\n\n' "${name}"
         return 0
     fi
-    "${fn}"
+    # Continue past a failed module: modules check their own prerequisites, so
+    # one failure must not skip the rest of the plan. The subshell isolation
+    # mirrors the dry-run branch above; refresh_installer_path runs before
+    # the loop and after every module, so PATH exports made inside the
+    # subshell are not needed by later modules.
+    local mod_rc=0 state_file="${TMP_DIR}/module-state.$$.${name}.sh"
+    trap - ERR
+    set +e
+    # Export via EXIT trap, not a trailing command: with errexit on, a failing
+    # module exits the subshell before any following line runs, and the parent
+    # would lose the step counters and failure step recorded up to the error.
+    ( trap - ERR; set -e
+      trap 'declare -p STEP_INSTALLED STEP_VERIFIED STEP_SKIPPED STEP_FAILED STEP_PLANNED STEP_FAIL_STEP STEP_FAIL_RC LAST_ERROR_STEP LAST_ERROR_RC LAZYVIM_CLONED PI_VERSION POST_INSTALL_ACTIONS 2>/dev/null > "${state_file}" || true' EXIT
+      "${fn}" )
+    mod_rc=$?
+    set -e
+    trap 'on_error' ERR
+    # The subshell's counters and flags (step totals, post-install actions,
+    # LAZYVIM_CLONED, PI_VERSION) would be lost; re-import them as globals.
+    # declare -g is required because sourcing inside this function would
+    # otherwise create function-local shadow variables.
+    if [[ -f "${state_file}" ]]; then
+        sed 's/^declare /declare -g /' "${state_file}" > "${state_file}.g"
+        # shellcheck disable=SC1090
+        . "${state_file}.g"
+        rm -f "${state_file}" "${state_file}.g"
+    fi
+    refresh_installer_path
+    hash -r
+    if (( mod_rc != 0 )); then
+        MODULES_FAILED="${MODULES_FAILED} ${name}"
+        log_event "ERROR" "modules" "module_failed" "Module ${name} failed; continuing with the remaining modules" "${mod_rc}" "module=${name}"
+        printf '\033[1;31m  FAIL\033[0m %s failed (rc=%d); continuing\n\n' "${name}" "${mod_rc}"
+        return 0
+    fi
     MODULES_OK="${MODULES_OK} ${name}"
     printf '\033[1;32m  OK\033[0m  %s completed\n\n' "${name}"
 }
@@ -4674,9 +6060,28 @@ printf '\n\033[1;37mInstallation plan: %d module(s)\033[0m\n' "${MODULE_TOTAL}"
 printf '  %s\n\n' "${SELECTED_DISPLAY}"
 
 PI_VERSION=""
+# Installer bin dirs a module may populate mid-run; refreshing once before
+# the loop (and after every module) lets later modules resolve earlier
+# installs even though each module runs in a subshell.
+refresh_installer_path
 for _mod in "${SELECTED_MODULES[@]}"; do
     run_module "${_mod}"
 done
+
+# Mirror the PowerShell guards: with failed modules, pi-npm approval and the
+# quality gates are skipped and the run reports failure instead of success.
+if [[ -n "${MODULES_FAILED// }" ]]; then
+    log_event "ERROR" "bootstrap" "completed_with_failures" "Setup finished with failed modules" 1 "failed_modules=${MODULES_FAILED}"
+    write_report "FAILED" 1 "n/a" "n/a" "run_module" "module_failed"
+    printf '\n\033[1;31m============================================================\033[0m\n'
+    printf '\033[1;31m AI Dev Suite setup finished with failures\033[0m\n'
+    printf '\033[1;31m============================================================\033[0m\n'
+    printf 'Failed modules:%s\n' "${MODULES_FAILED}"
+    printf 'Human log   : %s\n' "${HUMAN_LOG}"
+    printf 'JSONL log   : %s\n' "${JSONL_LOG}"
+    printf 'Report      : %s\n' "${REPORT_FILE}"
+    exit 1
+fi
 
 # npm 12 install-script approval can only name an installed package, so converge
 # after the modules that install pi packages and before the gates that use them.

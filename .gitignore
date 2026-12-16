@@ -7,6 +7,9 @@ node_modules/
 .atl/
 # Session/project-local Pi + workflow settings (never committed)
 .pi/
+# Skills CLI artifacts must never shadow the canonical ~/.agents/skills root
+.agents/
+skills-lock.json
 # Local CodeGraph index artifact
 .codegraph/
 # Local field reports and issue drafts (never published)
@@ -16,3 +19,9 @@ buugg/
 .worktrees/
 .serena/
 docs/research/
+
+# Local GGA Pi bridge (symlink into the dotenv checkout; never committed)
+/agents/gga-pi
+
+# Local graphify code-graph build output
+/graphify-out/

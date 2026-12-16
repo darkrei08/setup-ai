@@ -1,75 +1,17 @@
-# Gentleman Guardian Angel Configuration
-# https://github.com/your-org/gga
-
-# AI Provider (required)
-# Options: claude, gemini, codex, opencode, cursor[:model], kilo[:model], kiro, ollama:<model>, lmstudio[:model], github:<model>, minimax[:model]
-# Examples:
-#   PROVIDER="claude"
-#   PROVIDER="gemini"
-#   PROVIDER="codex"
-#   PROVIDER="opencode"
-#   PROVIDER="opencode:anthropic/claude-opus-4-5"
-#   PROVIDER="cursor"
-#   PROVIDER="cursor:composer-2"
-#   PROVIDER="kilo"
-#   PROVIDER="kilo:anthropic/claude-sonnet-4-5"
-#   PROVIDER="kiro"
-#   PROVIDER="ollama:llama3.2"
-#   PROVIDER="ollama:codellama"
-#   PROVIDER="lmstudio"
-#   PROVIDER="lmstudio:qwen2.5-coder-7b-instruct"
-#   PROVIDER="github:gpt-4o"
-#   PROVIDER="github:deepseek-r1"
-#   PROVIDER="minimax"
-#   PROVIDER="minimax:MiniMax-M3"
-# NOTE: claude/gemini are not installed on this machine (see `gentle-ai doctor`).
-# Review runs through the OpenCode CLI on the OpenCode Go subscription, the same
-# model this repository is developed with; codex was the earlier choice.
-PROVIDER="opencode:cliproxyapi/gemini-3.8-flash-high"
-# The reviewer is the opencode agent this machine already runs (gentle-orchestrator:
-# gentle-ai, engram, full tool access), so the review can run its own checks.
-# That agent answers with prose before it states the verdict, which is why the
-# verdict parser is tolerant: a strict parse would block sound reviews on layout.
-# The blocking verdict still comes from the review text, and the committer runs the
-# repository's required commands before committing.
-
-# File patterns to include in review (comma-separated)
-# Default: * (all files)
-# Examples:
-#   FILE_PATTERNS="*.ts,*.tsx"
-#   FILE_PATTERNS="*.py"
-#   FILE_PATTERNS="*.go,*.mod"
-# This repo is a cross-OS installer: bash + PowerShell + a Node ESM launcher.
-FILE_PATTERNS="*.sh,*.ps1,*.mjs,*.js"
-
-# File patterns to exclude from review (comma-separated)
-# Default: none
-# Examples:
-#   EXCLUDE_PATTERNS="*.test.ts,*.spec.ts"
-#   EXCLUDE_PATTERNS="*_test.go,*.mock.ts"
-EXCLUDE_PATTERNS="logs/*,*.log,*.jsonl"
-
-# File containing code review rules
-# Default: AGENTS.md
+# Repository GGA profile: self-contained, so a fresh clone reviews commits without
+# an adjacent checkout. It mirrors the shared reviewer profile in pi-dotenv
+# (agents/gga-pi/profiles/reviewer.gga); keep the two in sync when the routing changes.
+#
+# GGA v2.10.1 accepts `kilo:<model>` as a provider protocol. On machines provisioned by
+# pi-dotenv, `kilo` is a local compatibility adapter (agents/gga-pi/bin/kilo) that invokes
+# Pi with the `reviewer-model` role resolved by pi-ext-roles and routed by CLIProxyAPI.
+# Without that adapter GGA uses its own kilo provider, and a missing provider fails the
+# review explicitly instead of passing it.
+PROVIDER="kilo:reviewer-model"
+FILE_PATTERNS="*"
+EXCLUDE_PATTERNS=".git/*,node_modules/*,.worktrees/*,*.log,*.jsonl"
 RULES_FILE="AGENTS.md"
-
-# Strict mode: fail if AI response is ambiguous
-# Default: true
-STRICT_MODE="false"
-
-# Timeout in seconds for AI provider response
-# Default: 300 (5 minutes)
-# Increase for large changesets or slow connections
+STRICT_MODE="true"
 TIMEOUT="900"
-
-# OpenCode provider: optional reasoning effort / variant
-# Examples: minimal, low, medium, high, max
-# OPENCODE_VARIANT="high"
-
-# OpenCode provider: optional agent profile
-# Keep this lightweight. Agent prompts can add significant token overhead.
-# OPENCODE_AGENT="gga-reviewer"
-
-# Base branch for --pr-mode (auto-detects main/master/develop if empty)
-# Default: auto-detect
-# PR_BASE_BRANCH="main"
+# Declarative gate mode, honored by pi-dotenv agents/gga-pi/run-gga.sh (full is the default).
+GGA_MODE="diff-only"

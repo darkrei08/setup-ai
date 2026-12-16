@@ -5,10 +5,23 @@ Cross-OS installer for an AI coding toolchain. One command bootstraps
 [Codex](https://github.com/openai/codex), [Antigravity](https://antigravity.google),
 [opencode](https://opencode.ai), [herdr](https://herdr.dev),
 [gentle-ai](https://github.com/Gentleman-Programming/gentle-ai), the
-[darkrei08/dotenv](https://github.com/darkrei08/dotenv) dotfiles,
+[darkrei08/pi-dotenv](https://github.com/darkrei08/pi-dotenv) dotfiles,
 [ai-memory-kit](https://github.com/darkrei08/ai-memory-kit), and the
 [Engineering Excellence](https://github.com/darkrei08/Engineering-Excellence)
-skill — each via its **official, current** method for your OS.
+skill, plus the [Archify](https://github.com/tt-a1i/archify) agent skills
+(`archify`, `archify-pr`) via the `skills` module — each via its **official, current** method for your OS.
+
+## Architecture
+
+![setup-ai architecture: the npx launcher dispatches to setup-ai.sh or setup-ai.ps1, which run the same module registry through the command helpers and official installers, then read the provisioned machine back through the quality gates, while each installing run writes its log, JSONL event stream and engineering report](docs/archify/setup-ai.svg)
+
+The launcher (`bin/setup-ai.mjs`) only detects the OS, resolves the module
+selection and starts the platform script; `setup-ai.sh` and `setup-ai.ps1` are
+parallel implementations of the same module order, so any behavior change has to
+land in both. Installation commands go through one command helper (live output,
+step records), quality gates read the assembled artifacts back instead of trusting
+exit codes, and each installing run writes `logs/setup_<runid>.log`, `logs/setup_<runid>.jsonl` and
+`logs/engineering-report_<runid>.md` (`--dry-run` writes nothing and discards them).
 
 ## Quick start
 
@@ -37,7 +50,7 @@ Three details worth knowing:
 
 - **Use the npm package above.** `npx github:darkrei08/setup-ai` also works, but many npm setups block git fetches (`EALLOWGIT`); the published package avoids that. Run it from any folder except the repo's own source dir.
 - **Windows PowerShell 7.3+**: one command per line (no bash `\`). If node or git was just installed, open a **new terminal** so PATH refreshes.
-- **What it does**: detects your OS and runs `setup-ai.sh` (macOS/Linux) or `setup-ai.ps1` (Windows). Each module and command is shown with live output, so prompts such as `sudo` remain visible; `--list` shows modules; menu: pick a preset (Core, Everything, Custom, Minimal, Gentle AI), drill into categories with Enter, then confirm the summary; keys: arrows/`j`/`k` move · Space toggle · `a` all/none · Esc back · `q` quit. Gentle AI installs only the base, Node, Pi, pi-extensible-workflows, and gentle-ai modules.
+- **What it does**: detects your OS and runs `setup-ai.sh` (macOS/Linux) or `setup-ai.ps1` (Windows). Each module and command is shown with live output, so prompts such as `sudo` remain visible; `--list` shows modules; menu: pick a preset (Core, Everything, Custom, Minimal, Gentle AI), drill into categories with Enter, then confirm the summary; each preset shows how many modules it installs, the frame follows the terminal width and stays inside it, and the frames are ASCII-only for legacy consoles; keys: arrows/`j`/`k` move · Space toggle · `a` all/none · Esc back · `q` quit. Gentle AI installs only the base, Node, Pi, pi-extensible-workflows, and gentle-ai modules.
 - **Lifecycle flags**: `--dry-run` writes nothing, never prompts, and discards its log/report when the plan ends. `--uninstall` prints the inventory first and requires `--yes`; destructive items additionally require `--purge`. The uninstall path never touches `~/.pi/agent/auth.json` or `~/.pi/agent/sessions/`.
 
 ### npm vs npx
@@ -82,6 +95,7 @@ that matches your question.
 |---|---|
 | [docs/install-matrix.md](docs/install-matrix.md) | The official install method of every tool, per OS |
 | [docs/modules.md](docs/modules.md) | Module list and order, agent/editor installation, configuration targets, and the manual `dotenv` setup |
+| [dotenv provider setup](https://github.com/darkrei08/pi-dotenv) | Tuxevil: `pi/agent/README.md` (optional `rotator` module is available in setup-ai); CLIProxyAPI/Gemini: `cliproxyapi/README.md` (manual dotenv setup; the optional setup-ai `cliproxyapi` module only bootstraps the local server lifecycle, it does not configure providers) |
 | [docs/pi-extensions.md](docs/pi-extensions.md) | Pi package roots, npm 12 remote sources and install-script approval, models, resource selectors |
 | [docs/pi-workflows-guide.md](docs/pi-workflows-guide.md) | `pi-extensible-workflows`: install, `/workflow` picker, roles/aliases, Herdr, Neovim (bilingual) |
 | [docs/context-budget.md](docs/context-budget.md) | Pi context-window measurement, compaction thresholds, reserve-token tuning, and session hygiene |

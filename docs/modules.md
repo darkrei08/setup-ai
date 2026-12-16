@@ -8,14 +8,21 @@ The order below is the execution order (`MODULE_ORDER` in `setup-ai.sh`,
 stay identical):
 
 ```
-base node bun pi dotenv ai-memory [skillopt-sleep] lazyvim pi-packages go ee skills pi-workflows herdr claude-code codex antigravity opencode gentle-ai [cockpit] [cliproxyapi] [extras]
+base node bun [toon] [lea] [graphify] [llmlingua] pi ai-memory [skillopt-sleep] go ee skills herdr claude-code codex antigravity opencode gentle-ai dotenv lazyvim pi-packages pi-workflows [cockpit] [cliproxyapi] [extras]
 ```
+
+The interactive menu's **Gentle AI** preset installs only
+`base,node,pi,pi-workflows,gentle-ai` — the foundation plus the pi-extensible-workflows
+runtime and the gentle-ai configurator. Non-interactive equivalent:
+`--only base,node,pi,pi-workflows,gentle-ai`. Every other module stays opt-in
+via Custom, `--all`, or an explicit `--only`.
 
 ## base
 
 System packages (build tools, `git`, `gh`, `python`, `neovim`, `jq`,
-`imagemagick`, `go`, plus the clipboard tools `wl-clipboard` and `xclip` and the
-desktop helpers `x11-apps`, `gedit`, `pulseaudio-utils` and `mesa-utils` on Linux)
+`imagemagick`, `go`, `ripgrep`, `fzf`, `shellcheck`, plus the clipboard tools
+`wl-clipboard` and `xclip` and the desktop helpers `x11-apps`, `gedit`,
+`pulseaudio-utils` and `mesa-utils` on Linux)
 through the platform package manager: `apt-get`, `dnf`, `pacman`, `zypper`, or
 `brew` on macOS. On Debian/Ubuntu the module first upgrades the installed
 packages non-interactively (`--force-confold`, so local conffile edits are kept)
@@ -23,21 +30,59 @@ and installs `nala`, then performs the bulk install through `nala install`.
 
 ## node / bun / go / pi
 
-The runtimes the rest of the toolchain needs. Node.js v22 via `nvm` on
-Unix/macOS, `winget` on Windows; `bun`; the Go toolchain; the `pi` CLI through
+The runtimes the rest of the toolchain needs. Node.js 22+ via `nvm` on
+Unix/macOS (v22 LTS), `winget` on Windows; on Windows an existing runtime is kept
+when it is at least 22.19, and the version check after install accepts any
+runtime that meets that minimum. `bun`; the Go toolchain; the `pi` CLI through
 `pi.dev/install.sh` (or `install.ps1`).
+
+## toon / lea / graphify / llmlingua *(opt-in)*
+
+The context-tool modules are optional and can be selected independently with
+`--only toon,lea,graphify,llmlingua` or from the menu. The graphify and LLMLingua
+modules provision the official `uv` installer into the user-local bin directory
+(`~/.local/bin` on Unix, `$HOME/.local/bin` on Windows) when it is not already
+available; a dry run records that planned dependency without installing it.
+
+- **TOON** installs the pinned official `@toon-format/cli@2.3.0` globally with
+  Bun. The vendored formatter delegates TOON encode/decode helpers to that
+  executable. Verification: `toon --version` -> `2.3.0`.
+- **LEA** is not a CLI. It copies the vendored
+  `vendor/wz-ai-context-formats.cjs` module into
+  `~/.local/share/setup-ai/lea/wz-ai-context-formats.cjs`. Verification:
+  `node -e 'const m=require("<path>/wz-ai-context-formats.cjs"); const o=m.encodeLEA({sources:{S1:"fixture"},evidence:[{id:"E1",source:"S1",content:"ok"}]}); if(!o.includes("### SOURCE DICTIONARY")) process.exit(1)'` -> exit 0.
+- **graphify** installs the `graphifyy` package with `uv tool install` and
+  provides both the `graphify` CLI and the `graphify-mcp` server. The `mcp`
+  extra is mandatory: `graphify-mcp` ships without it and dies at startup with
+  `ModuleNotFoundError: No module named 'mcp'`, so the install is
+  `uv tool install "graphifyy[mcp]"` and never the plain package. Verification:
+  `graphify --version`, `graphify-mcp` on `PATH`, and `import mcp` inside the
+  tool environment. The install is idempotent: a second run resolves the
+  existing tool environment in place. `graphify-out/` is local build output and
+  stays untracked.
+- **LLMLingua** installs only the library and its CPU-only PyTorch dependency in
+  `~/.local/share/setup-ai/llmlingua/venv`, using uv and Python 3.12. It does not
+  download a compressor model. Verification:
+  `$HOME/.local/share/setup-ai/llmlingua/venv/bin/python -c 'from llmlingua import PromptCompressor; import torch; assert PromptCompressor.__name__ == "PromptCompressor"; assert "+cpu" in torch.__version__; assert not torch.cuda.is_available()'` -> exit 0.
+  The verified CPU plan downloaded 852.8 MiB and installed
+  `llmlingua==0.2.2` with `torch==2.6.0+cpu`; CUDA packages are rejected before
+  download.
+
+The LLMLingua module never uses the unrelated MinerU virtual environment.
 
 ## dotenv
 
 Linux-only: clones and runs [darkrei08/dotenv](https://github.com/darkrei08/dotenv),
 whose `setup_env.sh` detects **Arch/Omarchy vs Debian/Ubuntu** and installs the
-dotfiles (neovim, herdr, tmux, wezterm) plus the Pi configuration. It runs
-**before** `pi-packages`, so the manifest is already in place in the live
-`~/.pi/agent/pi-packages.txt`.
+dotfiles (neovim, herdr, tmux, wezterm) plus the Pi configuration. It runs after
+`gentle-ai` registers `gentle-pi`, because `setup_env.sh` links that package's
+`gentle-ai` skill. It remains before `lazyvim`, `pi-packages`, and `pi-workflows`,
+which consume dotenv-owned configuration or paths.
 
-Manual equivalent, without the installer:
+Manual equivalent on a fresh machine, without the installer:
 
 ```bash
+pi install npm:gentle-pi
 git clone https://github.com/darkrei08/dotenv.git ~/git/personale/dotenv
 ~/git/personale/dotenv/setup_env.sh
 ```
@@ -49,8 +94,11 @@ directory, not a symlink, and it never deletes runtime state (`auth.json`,
 
 For provider setup, use dotenv's canonical guides for [Tuxevil](https://github.com/darkrei08/dotenv/blob/main/pi/agent/README.md) and [CLIProxyAPI](https://github.com/darkrei08/dotenv/blob/main/cliproxyapi/README.md).
 
-Any other distro exits 1 with an explicit message, and on Windows the module logs
-`skipped_non_linux`.
+The upstream script supports Debian/Ubuntu and Arch only. On Fedora/RHEL and other
+Linux families whose package manager is not `apt-get` or `pacman`, setup-ai logs
+`skipped_unsupported_distribution` and continues; the distro's setup-ai modules
+still run normally. On Windows the module logs `skipped_non_linux`. Fedora/RHEL
+support in the upstream dotenv repository remains outside setup-ai's scope.
 
 ## ai-memory
 
@@ -100,8 +148,10 @@ Installs darkrei08/dotenv's agent-skill stack on **every OS** via `npx skills ad
 (dotenv itself is Linux-only): `herdr` (herdrdev/herdr);
 `triage grill-me grilling wayfinder domain-modeling prototype research`
 (mattpocock/skills); `typescript-advanced` (pedronauck/skills); `show-me`
-(humanlayer/skills) — for every detected agent. `skills add --copy` is
-idempotent, so it is safe alongside the Linux `dotenv` run.
+(humanlayer/skills); `archify` + `archify-pr` (tt-a1i/archify) — for every detected agent. The Linux `dotenv` module
+sets `SETUP_AI_SKIP_SKILLS=1` when it runs upstream `setup_env.sh`, so the two
+modules do not invoke competing shared-skill manifests. Select `skills` when
+you want the canonical shared-skill stack.
 
 ## skillopt-sleep
 
@@ -148,8 +198,10 @@ The herdr terminal multiplexer, through its official installer.
 
 Skills come from one declarative registry (`SKILL_REGISTRY` in `setup-ai.sh`,
 `$SkillRegistry` in `setup-ai.ps1`; entries `id|module|source|skills|agents`). Each
-install runs `npx skills@latest add <source> --skill <skill> --global --agent <agent>
---copy --yes` (extras agents default to `pi`). `--extras taste,humanizer,heroui`
+install runs `npx skills@latest add <source> --skill <skill> --global --agent <agent> --copy --yes`,
+once per entry and agent (extras entries target `pi` only, so one call per entry).
+The `ee`/`skills` modules batch all of their agents into one invocation per
+source with repeated `--agent` flags. `--extras taste,humanizer,heroui`
 (`-Extras` on Windows) installs only the chosen entries; `--only extras` installs
 everything below. The menu lists each entry under Extras.
 
@@ -186,7 +238,10 @@ Installs the gentle-ai / `gga` ecosystem configurator, then runs
 Claude Code, Cursor, Codex, ...) that also wires each selected agent's **MCP**
 servers, so the tools show up under `/mcp`. For pi it additionally installs the
 first-class `gentle-pi` harness and `pi-mcp-adapter`, so pi reads gentle-ai in
-its own MCP list. The interactive selector runs only with a real TTY;
+its own MCP list. The adapter enables all configured servers while connecting idle
+servers lazily, so `/mcp` may show a server as cached/not listening without it
+being disabled; `node ~/.pi/agent/npm/node_modules/pi-mcp-adapter/cli.js doctor`
+verifies the configured catalogs. The interactive selector runs only with a real TTY;
 non-interactive/CI runs execute `gentle-ai install --scope global --agents
 <detected>` over the detected agents, so they never hang. In
 non-interactive/CI mode, a matching HTTP 403 from the GitHub API gets two
@@ -233,7 +288,16 @@ The cockpit-tools desktop GUI app (CC BY-NC-SA).
 
 ## cliproxyapi *(opt-in)*
 
-Sets up a Docker Compose stack that runs CLIProxyAPI and CPA Usage Keeper together,
+Three modes, selected with `CLIPROXYAPI_MODE`:
+
+- `local` (default): the Docker Compose stack described below.
+- `remote`: this machine is only a client of an instance running elsewhere. Requires
+  `CLIPROXYAPI_BASE_URL`; it rewrites only `baseUrl` in `~/.pi/agent/cliproxyapi.json`
+  (the apiKey is never read, printed or moved), starts no Docker and seeds no files.
+  If that file is missing it prints the exact content to create instead.
+- `disabled`: nothing is configured or started.
+
+In local mode it sets up a Docker Compose stack that runs CLIProxyAPI and CPA Usage Keeper together,
 in `~/.config/setup-ai/cliproxyapi` (override with `CLIPROXYAPI_DIR`). On the first
 run it copies generic example templates from `templates/cliproxyapi/` for the
 missing files only and stops, so you can replace every `REPLACE_WITH` value.
@@ -274,8 +338,9 @@ directory only when its marker names the pinned revision and `--purge` is given.
 Anything else is reported as `skipped (not verified as setup-ai-owned)`. The shared
 skills, Impeccable files, and HyperFrames skill updates are not removed.
 
-On Windows, `setup-ai.ps1` refuses `-DryRun` and `-Uninstall` with exit 2 and points
-users to `setup-ai.sh`; Windows lifecycle operations are not implemented yet.
+On Windows, `setup-ai.ps1 -Uninstall` performs receipt-backed inventory/removal
+for the selected modules. It refuses `-DryRun` for install runs with exit 2;
+Windows cannot currently plan an installation without changing state.
 
 Back to the [README](../README.md) · Related:
 [install matrix](./install-matrix.md) · [logs](./logs.md) ·

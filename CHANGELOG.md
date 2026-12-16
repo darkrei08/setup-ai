@@ -5,7 +5,221 @@ All notable changes to `@darkrei08/setup-ai` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [4.4.0] - 2026-12-15
+
+### Added
+
+- Read-only lifecycle commands in the Node launcher: `status`, `doctor`, `versions`, `ownership`, `report`, `plan` (all with `--json`, schema v1), backed by `bin/lifecycle.mjs` over the existing receipts, settings readback and persistent logs. Doctor reports duplicate registrations, installer-owned stale pins, retired `pi-mcp-adapter` under native MCP, duplicate Engram entries, a below-policy effective `gentle-ai` (incl. vendor shadowing), PEW root version drift, and malformed settings — and exits non-zero on errors. `sync`/`repair`/`rollback` are reserved and refuse with a precise reason until their ownership/rollback contracts are proven. The interactive menu gains a read-only Lifecycle screen (key `l`) fed by the same snapshot (#282).
+
+### Fixed
+
+- Skills installation batches one CLI invocation per source with repeated `--agent` flags (upstream supported) instead of one invocation per agent: 6 sources instead of ~36 for six detected agents. Verified per-agent afterwards, unchanged (#281).
+- Release gate: the container matrix attributes failures per gate (image digest, failing gate, exit code, duration, tail), never shares stdin with its gates, and fails rows on image-pull errors; suites that existed with no runner are assigned one (`docs/test-runners.md`). The publish workflow now refuses to publish unless the exact candidate commit's push-to-main CI is fully green.
+
+### Certification
+
+- v4.3.1 certified against the corrected harness with zero product defects found; evidence in `docs/release-v4.3.1-certification.md`.
+
+## [4.3.1] - 2026-12-14
+
+### Fixed
+
+- Installation lifecycle convergence (map #275), from the 2026-12-14 operator log (run 20261214T103038Z: 18 modules ok, quality gate failed):
+  - Retired `pi-mcp-adapter` is no longer installed or required by the quality gate (Pi >=0.99.0 ships built-in MCP; upstream gentle-ai retires it the same way). The gentle-ai module prunes pre-existing registrations, and the gate verifies adapter absence under native MCP, exactly-once `gentle-engram`, and preserved `mcp.json` servers (#276, #283).
+  - Windows/Linux `settings.json` sync is ownership-aware instead of full-file overwrite: runtime registrations and target-only keys survive, explicit live npm pins win, malformed JSON fails closed byte-identical. Linux reconciliation is delegated to pi-dotenv `sync_pi` (pin bumped to v0.4.62, transactional merge) (#277).
+  - A stale `gentle-ai` CLI (below the pinned ref version, full semver) is refreshed via the pinned installer before the configurator runs and re-probed fail-closed afterwards; the package-local gentle-pi binary is no longer mistaken for the CLI (#278).
+  - PEW registration floats on the stable channel by default (no persisted `@<version>` pin blocking `pi update`); policy-aware readback migrates installer-owned pinned entries and preserves user pins. Resolved versions still pin plain npm roots per transaction (#279).
+
+### Added
+
+- Persistent operator-owned log/report directory outside the evictable npx cache (`%LOCALAPPDATA%\setup-ai\logs` / XDG state, `SETUP_AI_LOG_DIR` override) (#282 first slice).
+- Lifecycle design (`docs/lifecycle-commands.md`) and PEW multi-root audit (`docs/pew-multi-root-audit.md`, #280/#282).
+- Release gate now executes the dotenv config-sync and PEW policy regression suites.
+
+## [4.3.0] - 2026-12-13
+
+### Added
+
+- Secure remote SSH access management (`remote/` Go module, CLI + Bubble Tea TUI): staged doctor (`CONFIG_INVALID`..`VERIFIED`/`NOT_RUN`), secret-free JSON inventory, native OpenSSH transport with pinned host keys re-verified on every path, `exec`/`connect`/`test` refused for unauthorized hosts, `provision --apply` disabled in v1.
+- Standalone `setup-ai-remote` releases from annotated `remote-vX.Y.Z` tags (`remote-release.yml`): 5-target matrix, full-sha version stamp, `release-manifest.json` + SHA-256 sidecars, build-provenance attestations. v0.1.0 published and consumer-verified.
+- Installer module `remote` (opt-in, sh/ps1/mjs parity): downloads the pinned `remote-v0.1.0` release, verifies SHA-256 against the manifest and the GitHub build attestation (`gh attestation verify`, fail-closed), installs to `~/.local/bin/setup-ai-remote`.
+
+### Changed
+
+- Remote transport/doctor hardening (REL-01..04): effective-options tests via `ssh -G`, stdin-arg quoting verified live for cmd/PowerShell, native stdlib host-key fingerprints (keyscan subprocesses eliminated), async TUI keys with stale-result guards and `NO_COLOR` support.
+- Go test suite runs natively on Linux/macOS/Windows in CI via portable Go test fakes (REL-02); shell-script test fakes removed.
+
+## [4.2.2] - 2026-12-13
+
+### Fixed
+
+- Windows `dotenv` module is no longer a no-op: `Mod-Dotenv` clones (or reuses) the pi-dotenv checkout and syncs `settings.json`, `pi-packages.txt`, and `extensions/*/config.json` into `~/.pi/agent/`, backing up overwritten files as `<name>.bak.<run-id>` and logging `already_in_sync` on repeat runs; credentials files such as `ha.json` are never copied (#235).
+
+### Changed
+
+- GGA gate mode is now declared in `.gga` (`GGA_MODE="diff-only"`, #238/#239), mirroring the pi-dotenv bridge profile: staged diff-only review travels with the clone instead of living only in locally installed hooks.
+- Windows installer: two unused remote-script wrapper functions removed from `setup-ai.ps1` (module simplification, #236).
+
+## [4.2.1] - 2026-12-11
+
+### Fixed
+
+- `mod_node` dry-run on a fresh machine no longer aborts at sourcing the not-yet-installed `nvm.sh`: the source is noted as planned and all remaining Node steps are planned; real installs keep the hard failure when `nvm.sh` is still missing (#186).
+- Pi package identity: git/local manifest sources keep their full normalized identity instead of the basename, so an unrelated local or git `pi-extensible-workflows` source installs instead of being silently skipped; only the npm form is skipped as owned by pi-workflows (#188).
+- Every installed `pi-extensible-workflows` copy (including the managed npm root) is now version-checked against the selected release during retry verification; a mismatch fails with root, expected and actual version instead of passing on the retry marker alone (#191).
+
+### Changed
+
+- `tests/cliproxyapi-compose.sh` uses bash globs instead of `find(1)`, so the container matrix passes on opensuse/leap images without findutils (#193).
+
+## [4.2.0] - 2026-12-11
+
+### Added
+
+- 2026-12-10/11: native CI verification on `windows-latest` and `macos-latest` (#173), staged diff-only GGA review (`gga run --diff-only`, #174), Archify documentation in the README, fixes from #175-#178, documentation updates from #181-#185, and Gentle AI preset parity hardening (#192).
+
+### Fixed
+
+- CLIProxyAPI Compose ownership check no longer refuses the stack's own project on macOS when Docker reports the directory with duplicate slashes; normalization is spelling-only (no symlink resolution) and mirrored in PowerShell.
+- `".github/workflows/publish.yml"` distinguishes a staged npm publication (`awaiting-approval`, owner 2FA) from a published-but-not-yet-visible version (`visibility-unverified`) and from other registry conflicts; the classifier is sourced from the default branch so recovery dispatches work for older tags, and `registry-verified` requires the npm provenance attestation in addition to integrity and `gitHead`.
+- `link_dotenv_workflow_extensions` (bash) repoints a dangling target symlink and a barrel symlink-to-directory instead of failing, matching PowerShell (#187).
+- Pi package ownership: installing a package whose registration is absent now replaces a valid same-identity receipt with a stale source instead of failing `pi_receipt_unverified` forever; foreign or corrupt receipts stay byte-identical (#189).
+- The LLMLingua module recovers from a partial venv (`pyvenv.cfg` present, python missing) by recreating it with `uv venv --clear`, scoped to non-link uv-created venvs; a healthy venv keeps the verified-runtime early return (#190).
+
+### Documentation
+
+- 2026-12-11: v4.1.1 is published to npm as `latest` (public, dist-tags verified 2026-12-11). Status-file hygiene (#157): finished `odd/tasks/` files moved to `odd/archive/` with `Status`/`Updated`/`Evidence`/`Owner` headers, superseded files record `Superseded-by`, and `.ai/CONTEXT.md`/`.ai/todo.md` were reconciled to `main` `8ebd81d` / `dev` `78c0a78`.
+
+## [4.1.1] - 2026-12-10
+
+### Fixed
+
+- CLIProxyAPI `remote` mode parses and validates the whole client JSON instead of rewriting `baseUrl` with grep and sed: non-empty string `apiKey`, existing string `baseUrl`, no duplicate or ambiguous keys, absolute http(s) URL without credentials, query or fragment, normalized final slash. The write is atomic, keeps the mode and owner, follows a symlink, refuses a read-only file, checks the hash first and always removes its temporary file. PowerShell has the same validation with `ConvertTo-Json -Depth 100`, an atomic replace and the original ACL or Unix mode.
+- `.gga` is a self-contained profile again instead of a symlink into an adjacent private checkout, so a fresh clone reviews its commits.
+
+### Changed
+
+- `tests/release-gate.sh` is the single gate, run by the new `ci` workflow on pull requests and by the publish job before publication. `publish.yml` pins npm 12.2.3, enables provenance, creates the GitHub Release only after the registry accepted the package and skips a publish when the version already exists.
+- ShellCheck is clean on `setup-ai.sh` (16 findings before).
+
+## [4.1.0] - 2026-12-10
+
+### Added
+
+- The `base` module installs `ripgrep`, `fzf` and `shellcheck` on every platform (`apt`, `dnf`, `pacman`, `zypper`, Homebrew, WinGet).
+- `CLIPROXYAPI_MODE` selects the optional module's behaviour: `local` (the Compose stack, default), `remote` (only points `~/.pi/agent/cliproxyapi.json` at an existing instance, no Docker and no second stack) or `disabled`.
+
+### Changed
+
+- The module registries and `docs/modules.md` describe the Node.js 22+ minimum instead of a pinned v22, matching the installers' >= 22.19 check.
+- The PowerShell dry-run now writes its terminal run summary with `outcome=dry-run`, like Bash.
+
+### Fixed
+
+- Skill verification treats `pi` as a shared-root agent, as the `skills` CLI does, so skills read from `~/.agents/skills` are no longer reported as a warning.
+- `.gitattributes` keeps text at LF (`*.bat`/`*.cmd` stay CRLF), and `CONTRIBUTING.md` plus the pull-request template document the contribution policy.
+
+## [4.0.15] - 2026-12-08
+
+### Fixed
+
+- Windows: an existing extras skill junction that already points at the canonical `~/.agents/skills/<skill>` is accepted. `Resolve-Path` does not follow a junction, so every rerun reported a false "Preserving existing conflicting skill link" and failed the `extras` module.
+
+## [4.0.14] - 2026-12-07
+
+### Fixed
+
+- The script version constants in `setup-ai.sh` and `setup-ai.ps1` follow the package version again. 4.0.13 shipped with `SCRIPT_VERSION="4.0.12"`, so the released banner printed `Version: 4.0.12` and every log line recorded `script_version=4.0.12`.
+- The publish workflow runs `tests/version-parity.sh` before publishing, so a release that bumps only `package.json` fails the job instead of shipping a self-inconsistent package.
+
+## [4.0.13] - 2026-12-07
+
+### Changed
+
+- The launcher menu now uses gentle-ai's Rose Pine palette, `▸` cursor, and `╔═╗` double border so setup-ai's shell matches gentle-ai's TUI framing and colors.
+
+### Fixed
+
+- Windows: `winget` installs retry with machine scope when an elevated user-scope install fails, so the base module no longer stops on `0x80070003`.
+- Windows: an existing Node runtime that already meets the minimum version is accepted instead of reinstalling it.
+- Windows: the Node, npm, Git `sh` and tool directories stay on PATH across the session rebuilds the run performs, and are appended rather than prepended so System32's `tar.exe` keeps precedence over Git's GNU `tar` (which read `C:\...` as a remote host and broke the Codex installer).
+- Windows: the skills module passes each skill name as its own argument to the skills CLI. PowerShell joined the array into one argument, so the CLI reported `SKILLS_NO_MATCHING_SKILLS` for names the source publishes.
+- Windows: the Antigravity installer's `%LOCALAPPDATA%\agy\bin` directory is added to the user PATH before the module verifies `agy`.
+- Windows: the gentle-ai pi check runs `pi list` instead of a bare `pi`. pi 1.x opens its TUI and never returns without a terminal, so the check always hit its 120 second timeout on a fresh profile.
+- Windows: the gentle-ai configurator refuses a user profile path containing a quote, apostrophe or space, because Git bash drops that character and the install fails with exit 127.
+- Windows: en-US and it-IT input languages stay available, so typing keeps working on a machine whose default layout is neither.
+- Core and `--all` runs now execute `gentle-ai` after its agent CLIs but before Linux `dotenv`, so `setup_env.sh` can link the package-owned `gentle-ai` skill; `dotenv` remains before LazyVim, extra Pi packages, and Pi workflows.
+- Fedora, RHEL, and other unsupported dotenv distributions now log a warning and skip only the upstream dotenv module instead of aborting the full setup; the remaining setup-ai modules continue using their existing package-manager support.
+- The Linux `dotenv` module now disables dotenv's independent shared-skill manifest because setup-ai owns canonical shared-skill installation through the `skills` module; selecting `--only dotenv` no longer fails on missing third-party canonical entries.
+
+## [4.0.12] - 2026-12-04
+
+### Fixed
+
+- Linux `dotenv` now skips its competing shared-skill manifest because setup-ai owns canonical shared-skill installation through the `skills` module; `--only dotenv` no longer fails on missing third-party canonical entries.
+
+## [4.0.11] - 2026-12-03
+
+### Fixed
+
+- Reissued the 4.0.10 runtime contents under a new patch version after npm retained an inaccessible staged-version reservation.
+
+### Fixed
+
+- Graphify and LLMLingua now provision the official `uv` runtime when an optional context module is selected on a machine that does not already have it.
+
+## [4.0.9] - 2026-12-03
+
+### Fixed
+
+- Windows launcher and TOON context-tool tests now use native Windows command execution instead of spawning `.cmd` shims directly, so the published package test suite passes on Windows.
+
+## [4.0.8] - 2026-12-03
+
+### Fixed
+
+- Dry-run planning no longer reports a false `gentle-ai` installer read-back failure after the installer download is only planned.
+
+## [4.0.7] - 2026-12-03
+
+### Fixed
+
+- Dry-run planning no longer reports false installer or package read-back failures for `pi`, `pi-workflows`, `herdr`, `codex`, or `antigravity`; a pre-install Node.js version below the post-install minimum is reported as pending instead of fatal.
+
+## [4.0.6] - 2026-11-07
+
+### Removed
+
+- The `sqz` module. It never installed anything: it required an existing `sqz` binary and accepted only the exact string `sqz 1.9.0`, and no `sqz` package exists in the npm registry, so the module could only fail on a machine that did not already have that binary. Registered module order, descriptions, optional set, launcher entry, docs and tests are updated together.
+
+## [4.0.5] - 2026-10-30
+
+### Fixed
+
+- Windows now mirrors the Bash dotenv workflow path: `Mod-PiWorkflows` installs and version-verifies `pi-extensible-workflows` inside the dotenv extensions directory, the transient-rename retry probe covers that root too, and `Link-DotenvWorkflowExtensions` repoints a stale extension or barrel symlink instead of leaving it in place (`tests/powershell-dotenv-workflows.ps1`). Native Windows runtime verification is pending.
+
+## [4.0.4] - 2026-10-30
+
+### Changed
+
+- The launcher menu frame now follows the terminal width (`clamp(18, 70, columns - 3)`) and centres its title from the title length, so the box stays closed in narrow panes instead of losing its right border; preset rows show how many modules each preset installs, and the action rows use ASCII marks so legacy console fonts render them. No installer or module behavior changed.
+
+## [4.0.3] - 2026-10-19
+
+### Fixed
+
+- Reissued the 4.0.2 runtime contents under a new patch version after npm retained an inaccessible staged-version reservation for 4.0.2.
+- Added a dependency-free `npm test` entrypoint and shipped its tests in the package for artifact-level verification.
+
+## [4.0.2] - 2026-10-19
+
+### Added
+
+- Added a cross-platform `Gentle AI` installer preset selecting only `base`, `node`, `pi`, `pi-workflows`, and `gentle-ai`, with matching Node, Bash, PowerShell, and parity coverage ([#143](https://github.com/darkrei08/setup-ai/issues/143)).
+
+### Documentation
+
+- Documented the preset and recorded that role allowlists, bounded concurrency, and provider/model context-token safeguards remain runtime requirements of `pi-extensible-workflows` tracked by #143.
 
 ### Fixed
 

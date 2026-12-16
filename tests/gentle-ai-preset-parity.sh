@@ -25,5 +25,16 @@ for (const file of [sh, ps]) {
     throw new Error('gentle-ai registry entry is missing');
   }
 }
+const bashOrder = parse(sh.match(/MODULE_ORDER=\(([^)]+)\)/)?.[1] ?? '');
+const powershellOrder = ps.match(/\$ModuleOrder = @\(([^)]+)\)/)?.[1]
+  .split(',').map((item) => item.replaceAll("'", '').trim()) ?? [];
+const nodeNames = [...fs.readFileSync(path.join(root, 'bin/setup-ai.mjs'), 'utf8')
+  .matchAll(/name: "([^"]+)"/g)].map((match) => match[1]);
+for (const [label, registry] of [['bash', bashOrder], ['powershell', powershellOrder], ['node', nodeNames]]) {
+  const missing = expected.filter((name) => !registry.includes(name));
+  if (missing.length) {
+    throw new Error(`${label} registry is missing Gentle AI preset modules: ${missing.join(', ')}`);
+  }
+}
 console.log('Gentle AI preset parity passed');
 NODE

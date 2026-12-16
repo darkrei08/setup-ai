@@ -71,6 +71,38 @@ logic, verification) **must be mirrored** in both `setup-ai.sh` and
   review, and only then move on; see
   [rdd-review-troubleshooting.md](docs/rdd-review-troubleshooting.md#operational-rule-do-not-switch-branches-during-a-review).
 
+## Deferred publication
+
+Local commit staging and remote publication are separate phases.
+
+- Start each independent work unit in a clean worktree on one reviewable branch
+  from `origin/dev` (see the branch and release-ownership rules in
+  `CONTRIBUTING.md`). No unrelated changes in the worktree.
+- Run the required checks, pass the GGA pre-commit gate (initial review, at most
+  2 correction rounds, never `--no-verify`), and commit locally with a
+  Conventional Commit message. A successful local commit is only `staged-local`:
+  a **local commit never implies authorization to push, open a PR, merge, or
+  publish a release**.
+- Record for every work unit: branch, worktree path, commit SHA, issue/PR
+  reference, the exact checks with host/image, commands and exit codes, and the
+  publication state. Keep the branch and worktree intact so this inventory stays
+  recoverable later; do not squash, rewrite, or delete a `staged-local` unit.
+- Publication advances one state at a time, only on an explicit decision for
+  that exact commit: `staged-local` (clean worktree, committed locally, checks
+  recorded) -> `pushed-branch` -> `pr-open` -> `merged` (into `dev`) -> `release`
+  (`main`, annotated `vX.Y.Z` tag, npm gate). Push, PR, merge, and release are
+  separate explicit actions; none follows automatically from the previous one.
+- A commit is publishable only with recorded evidence: the release gate
+  (`bash tests/release-gate.sh`) plus the native CI results for the `gate` job
+  and the `platform` jobs (`windows-latest`, `macos-latest` in
+  `.github/workflows/ci.yml`), each with its run id and outcome. A platform that
+  could not be exercised is recorded as unverified, never assumed passing.
+- At `release`, the `publish.yml` workflow runs the same release gate on an
+  annotated tag on `main`. If npm stages the version instead of publishing it,
+  the package owner must approve or reject it with 2FA; a staged version is not
+  published, and the GitHub Release is created only after the public artifact is
+  verified. Re-dispatch the workflow for the same tag to finalize after approval.
+
 ## Commits
 
 - Every commit goes through `gga run` (the pre-commit hook). **Never** use

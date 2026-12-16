@@ -1,3 +1,8 @@
+Status: done
+Updated: 2026-12-11
+Evidence: merged 70484cd; #37/#44/#57/#1/#12/#36 closed
+Owner: maintainer
+
 # Fresh-machine hardening: setup-ai + dotenv
 
 - **Status:** implemented and merged to `main` (`70484cd`); `dotenv` merged to `master` (`a2a6e50`)

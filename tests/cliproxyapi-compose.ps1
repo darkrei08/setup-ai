@@ -177,9 +177,118 @@ try {
     }
     if (-not ($script:Events -match '^stack_not_running\|')) { throw 'Stopped services were not reported' }
     if ($script:Events -match '^stack_started\|') { throw 'Stopped services were reported as started' }
-    Write-Host 'PASS: PowerShell configured, missing-config, missing-Docker/Compose, and stopped-service behavior'
+    # --- CLIPROXYAPI_MODE ---------------------------------------------------
+    # The default is the local stack; the other modes never touch Docker or seed
+    # templates, and remote only rewrites baseUrl in the Pi provider file.
+    $PiAgentDir = Join-Path $TestDir 'pi-agent'
+    $DryRun = $false
+    New-Item -ItemType Directory -Path $PiAgentDir | Out-Null
+    function Invoke-WebRequest { throw 'offline in tests' }
+    $script:Calls = @()
+    $script:Events = @()
+    $env:CLIPROXYAPI_MODE = 'disabled'
+    Mod-Cliproxyapi
+    if (-not ($script:Events -match '^module_disabled\|')) { throw 'Disabled mode was not logged' }
+    if ($script:Calls.Count -ne 0) { throw 'Disabled mode invoked Docker' }
+
+    $env:CLIPROXYAPI_MODE = 'bogus'
+    try { Mod-Cliproxyapi; throw 'Invalid mode was accepted' } catch {
+        if ($_.Exception.Message -eq 'Invalid mode was accepted') { throw }
+    }
+    if (-not ($script:Events -match '^mode_invalid\|')) { throw 'Invalid mode was not logged' }
+
+    $env:CLIPROXYAPI_MODE = 'remote'
+    Remove-Item Env:CLIPROXYAPI_BASE_URL -ErrorAction SilentlyContinue
+    try { Mod-Cliproxyapi; throw 'Remote mode without a URL was accepted' } catch {
+        if ($_.Exception.Message -eq 'Remote mode without a URL was accepted') { throw }
+    }
+    if (-not ($script:Events -match '^remote_url_missing\|')) { throw 'Missing remote URL was not logged' }
+
+    # No provider file: warn and install nothing.
+    $script:Events = @()
+    $env:CLIPROXYAPI_BASE_URL = 'http://10.0.0.5:8317'
+    Mod-Cliproxyapi
+    if (-not ($script:Events -match '^client_config_missing\|')) { throw 'Missing client file was not logged' }
+    if ($script:Calls.Count -ne 0) { throw 'Remote mode invoked Docker' }
+
+    # Existing provider file: baseUrl changes, apiKey survives.
+    $clientFile = Join-Path $PiAgentDir 'cliproxyapi.json'
+    Set-Content -LiteralPath $clientFile -Value '{"baseUrl":"http://127.0.0.1:8317","apiKey":"private-client-key"}'
+    $script:Events = @()
+    Mod-Cliproxyapi
+    if (-not ($script:Events -match '^client_configured\|')) { throw 'Remote configuration was not logged' }
+    $saved = Get-Content -LiteralPath $clientFile -Raw | ConvertFrom-Json
+    if ($saved.baseUrl -ne 'http://10.0.0.5:8317') { throw 'baseUrl was not updated' }
+    if ($saved.apiKey -ne 'private-client-key') { throw 'apiKey changed' }
+    if (-not ($script:Events -match '^remote_unreachable\|')) { throw 'Unreachable remote was not reported' }
+    # The JSON edit validates the whole document, normalizes the URL and keeps unrelated values.
+    $env:CLIPROXYAPI_BASE_URL = 'https://10.0.0.5:8317/'
+    Set-Content -LiteralPath $clientFile -Value '{"baseUrl":"http://127.0.0.1:8317","apiKey":"private-client-key","nested":{"list":[1,{"keep":true}]}}'
+    Mod-Cliproxyapi
+    $saved = Get-Content -LiteralPath $clientFile -Raw | ConvertFrom-Json
+    if ($saved.baseUrl -ne 'https://10.0.0.5:8317') { throw 'baseUrl was not normalized' }
+    if ($saved.apiKey -ne 'private-client-key') { throw 'apiKey changed' }
+    if ($saved.nested.list[1].keep -ne $true) { throw 'unrelated values changed' }
+    $cases = @(
+        @{ Raw = '{"baseUrl": '; Name = 'malformed JSON' },
+        @{ Raw = '{"baseUrl":"http://a","apiKey":""}'; Name = 'an empty apiKey' },
+        @{ Raw = '{"baseUrl":"http://a","apiKey":42}'; Name = 'a non-string apiKey' },
+        @{ Raw = '{"apiKey":"k"}'; Name = 'a missing baseUrl' },
+        @{ Raw = '{"baseUrl":"http://a","baseUrl":"http://b","apiKey":"k"}'; Name = 'a duplicate baseUrl' },
+        @{ Raw = '{"baseUrl":"http://a","apiKey":"k","n":{"baseUrl":"http://b"}}'; Name = 'a nested baseUrl' }
+    )
+    foreach ($case in $cases) {
+        Set-Content -LiteralPath $clientFile -Value $case.Raw -NoNewline
+        $before = Get-Content -LiteralPath $clientFile -Raw
+        try { Mod-Cliproxyapi; throw "Accepted $($case.Name)" } catch {
+            if ($_.Exception.Message -eq "Accepted $($case.Name)") { throw }
+        }
+        if ((Get-Content -LiteralPath $clientFile -Raw) -ne $before) { throw "$($case.Name) rewrote the file" }
+    }
+    # An escaped spelling of a key is the same key, and a parser error must not echo the key.
+    Set-Content -LiteralPath $clientFile -Value '{"\u0062aseUrl":"http://a","baseUrl":"http://b","apiKey":"k"}'
+    try { Mod-Cliproxyapi; throw 'Accepted an escaped duplicate' } catch {
+        if ($_.Exception.Message -eq 'Accepted an escaped duplicate') { throw }
+    }
+    Set-Content -LiteralPath $clientFile -Value '{"apiKey":"SENTINEL-SECRET-123", ' -NoNewline
+    try { Mod-Cliproxyapi; throw 'Accepted malformed JSON' } catch {
+        if ($_.Exception.Message -eq 'Accepted malformed JSON') { throw }
+        if ($_.Exception.Message -match 'SENTINEL') { throw 'the apiKey leaked into the message' }
+    }
+    # The URL is validated before the informational paths (dry-run, missing file).
+    $DryRun = $true
+    foreach ($path in 'file', 'missing') {
+        if ($path -eq 'missing') { Remove-Item -LiteralPath $clientFile -Force }
+        $env:CLIPROXYAPI_BASE_URL = 'ftp://10.0.0.5:8317'
+        try { Mod-Cliproxyapi; throw "Accepted an ftp URL ($path)" } catch {
+            if ($_.Exception.Message -eq "Accepted an ftp URL ($path)") { throw }
+        }
+    }
+    $DryRun = $false
+    Set-Content -LiteralPath $clientFile -Value '{"baseUrl":"http://a","apiKey":"k"}'
+    foreach ($url in 'ftp://10.0.0.5:8317', 'http://user:pass@10.0.0.5:8317') {
+        $env:CLIPROXYAPI_BASE_URL = $url
+        Set-Content -LiteralPath $clientFile -Value '{"baseUrl":"http://a","apiKey":"k"}'
+        try { Mod-Cliproxyapi; throw "Accepted $url" } catch { if ($_.Exception.Message -eq "Accepted $url") { throw } }
+    }
+    # SEC-08: plain http to a public host is rejected; private http and public https pass.
+    foreach ($url in 'http://8.8.8.8:8317', 'http://example.com:8317', 'http://100.128.0.1:8317', 'http://10.attacker.example:8317', 'http://localhost.attacker.example:8317', 'http://999.10.0.1:8317') {
+        $env:CLIPROXYAPI_BASE_URL = $url
+        try { Mod-Cliproxyapi; throw "SEC-08 accepted public http $url" } catch { if ($_.Exception.Message -eq "SEC-08 accepted public http $url") { throw } }
+        if (-not ($script:Events -match '^remote_url_insecure_http\|')) { throw "SEC-08 insecure_http not logged for $url" }
+    }
+    foreach ($url in 'http://127.0.0.1:8317', 'http://100.95.65.95:8317', 'https://example.com:8317', 'http://[::1]:8317') {
+        $env:CLIPROXYAPI_BASE_URL = $url
+        try { Mod-Cliproxyapi } catch { throw "SEC-08 rejected $url : $($_.Exception.Message)" }
+    }
+    $env:CLIPROXYAPI_BASE_URL = 'http://10.0.0.5:8317'
+    Remove-Item Env:CLIPROXYAPI_MODE -ErrorAction SilentlyContinue
+    Remove-Item Env:CLIPROXYAPI_BASE_URL -ErrorAction SilentlyContinue
+    Write-Host 'PASS: PowerShell configured, missing-config, missing-Docker/Compose, stopped-service and mode behavior'
 } finally {
     Remove-Item -LiteralPath $TestDir -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item Env:CLIPROXYAPI_DIR -ErrorAction SilentlyContinue
     Remove-Item Env:CLIPROXYAPI_STORAGE -ErrorAction SilentlyContinue
+    Remove-Item Env:CLIPROXYAPI_MODE -ErrorAction SilentlyContinue
+    Remove-Item Env:CLIPROXYAPI_BASE_URL -ErrorAction SilentlyContinue
 }

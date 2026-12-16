@@ -65,7 +65,15 @@ for f in docker-compose.yml config.yaml keeper.env; do
     [[ -f "${CLIPROXYAPI_DIR}/${f}" ]] || { echo "FAIL: ${f} was not seeded" >&2; exit 1; }
 done
 command grep -q 'REPLACE_WITH' "${CLIPROXYAPI_DIR}/config.yaml" "${CLIPROXYAPI_DIR}/keeper.env" || { echo 'FAIL: seeded files lost their placeholders' >&2; exit 1; }
-[[ "$(stat -c %a "${CLIPROXYAPI_DIR}/config.yaml" 2>/dev/null || stat -f %Lp "${CLIPROXYAPI_DIR}/config.yaml")" == 600 ]] || { echo 'FAIL: seeded config is not private' >&2; exit 1; }
+case "$(uname -s)" in
+    MINGW* | MSYS* | CYGWIN*)
+        # NTFS has ACLs, not Unix modes, so chmod 600 still reads back 644 here.
+        echo 'SKIP: private file mode is emulated on Windows (the PowerShell path covers ACLs)'
+        ;;
+    *)
+        [[ "$(stat -c %a "${CLIPROXYAPI_DIR}/config.yaml" 2>/dev/null || stat -f %Lp "${CLIPROXYAPI_DIR}/config.yaml")" == 600 ]] || { echo 'FAIL: seeded config is not private' >&2; exit 1; }
+        ;;
+esac
 printf 'edited\n' > "${CLIPROXYAPI_DIR}/config.yaml"
 : > "${HUMAN_LOG}"
 mod_cliproxyapi
@@ -154,6 +162,11 @@ WORKING_DIRS="${CLIPROXYAPI_DIR}"
 RUNNING_SERVICES=$'cli-proxy-api\ncpa-usage-keeper'
 : > "${HUMAN_LOG}"
 mod_cliproxyapi || { echo 'FAIL: own Compose project was refused' >&2; exit 1; }
+# The same directory spelled with duplicate slashes is still ours (Docker
+# reports the directory as typed; macOS runners hand us // segments).
+WORKING_DIRS="${CLIPROXYAPI_DIR}//"
+: > "${HUMAN_LOG}"
+mod_cliproxyapi || { echo 'FAIL: own Compose project with duplicate slashes was refused' >&2; exit 1; }
 PROJECT_IDS=""
 WORKING_DIRS=""
 
@@ -205,3 +218,160 @@ if grep -q 'stack_started' "${HUMAN_LOG}"; then
     exit 1
 fi
 printf 'PASS: configured, missing-config, and dry-run Compose behavior\n'
+
+# --- CLIPROXYAPI_MODE -------------------------------------------------------
+# The default is the local stack; the other two modes must never touch Docker or
+# seed templates, and remote mode only rewrites baseUrl in the Pi provider file.
+PI_AGENT_DIR="${TEST_DIR}/pi-agent"
+mkdir -p "${PI_AGENT_DIR}"
+rm -rf "${CLIPROXYAPI_DIR}"; mkdir -p "${CLIPROXYAPI_DIR}"
+: > "${DOCKER_CALLS}"; : > "${HUMAN_LOG}"
+CLIPROXYAPI_MODE=disabled mod_cliproxyapi || { echo 'FAIL: disabled mode failed' >&2; exit 1; }
+grep -q 'module_disabled' "${HUMAN_LOG}" || { echo 'FAIL: disabled mode was not logged' >&2; exit 1; }
+# Glob instead of find: minimal container images (opensuse/leap) may not ship findutils (#193).
+seeded=""
+for entry in "${CLIPROXYAPI_DIR}"/* "${CLIPROXYAPI_DIR}"/.[!.]* "${CLIPROXYAPI_DIR}"/..?*; do
+    if [[ -e "${entry}" || -L "${entry}" ]]; then seeded="${entry}"; break; fi
+done
+[[ -z "${seeded}" ]] || { echo 'FAIL: disabled mode seeded files' >&2; exit 1; }
+[[ ! -s "${DOCKER_CALLS}" ]] || { echo 'FAIL: disabled mode invoked Docker' >&2; exit 1; }
+
+if CLIPROXYAPI_MODE=bogus mod_cliproxyapi; then echo 'FAIL: invalid mode was accepted' >&2; exit 1; fi
+grep -q 'mode_invalid' "${HUMAN_LOG}" || { echo 'FAIL: invalid mode was not logged' >&2; exit 1; }
+
+if CLIPROXYAPI_MODE=remote mod_cliproxyapi; then echo 'FAIL: remote mode without a URL was accepted' >&2; exit 1; fi
+grep -q 'remote_url_missing' "${HUMAN_LOG}" || { echo 'FAIL: missing remote URL was not logged' >&2; exit 1; }
+
+# No provider file: warn, propose the content, install nothing.
+: > "${HUMAN_LOG}"
+CLIPROXYAPI_MODE=remote CLIPROXYAPI_BASE_URL='http://10.0.0.5:8317' mod_cliproxyapi || { echo 'FAIL: remote mode without the client file failed' >&2; exit 1; }
+grep -q 'client_config_missing' "${HUMAN_LOG}" || { echo 'FAIL: missing client file was not logged' >&2; exit 1; }
+[[ ! -s "${DOCKER_CALLS}" ]] || { echo 'FAIL: remote mode invoked Docker' >&2; exit 1; }
+
+# The JSON edit needs node (the installer's own JSON runtime); the other container
+# rows have no node, so they skip these fixtures and the node row covers them.
+if ! command -v node >/dev/null 2>&1; then
+    echo 'SKIP: remote JSON fixtures need node (covered by the node:22-bookworm row)'
+else
+    client="${PI_AGENT_DIR}/cliproxyapi.json"
+    assert_json() { # file, expression over c, message
+        node -e 'const fs=require("node:fs");const c=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));if(!eval(process.argv[2]))process.exit(1)' "$1" "$2" || { echo "FAIL: $3" >&2; exit 1; }
+    }
+    run_remote() { CLIPROXYAPI_MODE=remote CLIPROXYAPI_BASE_URL="$1" mod_cliproxyapi; }
+    file_mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+    no_temp() {
+        local leftovers="" candidate
+        for candidate in "$(dirname "$1")"/.*.tmp; do
+            if [[ -e "${candidate}" || -L "${candidate}" ]]; then leftovers="${candidate}"; break; fi
+        done
+        [[ -z "${leftovers}" ]] || { echo "FAIL: temporary file left next to $1" >&2; exit 1; }
+    }
+    assert_mode() { # file, mode: NTFS does not keep Unix modes, so only assert them on Unix
+        case "$(uname -s)" in
+            MINGW* | MSYS* | CYGWIN*) return 0 ;;
+        esac
+        [[ "$(file_mode "$1")" == "$2" ]] || { echo "FAIL: $1 mode changed from $2" >&2; exit 1; }
+    }
+
+    # Formatted JSON: only baseUrl changes (normalized, trailing slash dropped), mode is kept.
+    printf '{\n  "baseUrl": "http://127.0.0.1:8317",\n  "apiKey": "private-client-key",\n  "nested": {\n    "list": [1, {\n      "keep": true\n    }],\n    "value": "x\\"y"\n  }\n}\n' > "${client}"
+    chmod 640 "${client}"
+    : > "${HUMAN_LOG}"
+    run_remote 'https://10.0.0.5:8317/' || { echo 'FAIL: remote mode failed' >&2; exit 1; }
+    grep -q 'client_configured' "${HUMAN_LOG}" || { echo 'FAIL: remote configuration was not logged' >&2; exit 1; }
+    assert_json "${client}" 'c.baseUrl==="https://10.0.0.5:8317"' 'baseUrl was not updated and normalized'
+    assert_json "${client}" 'c.apiKey==="private-client-key"' 'apiKey changed'
+    assert_json "${client}" 'c.nested.list[1].keep===true && c.nested.value==="x\"y"' 'unrelated values changed'
+    assert_mode "${client}" 640
+    [[ ! -s "${DOCKER_CALLS}" ]] || { echo 'FAIL: remote mode invoked Docker' >&2; exit 1; }
+    no_temp "${client}"
+
+    # Compact JSON stays compact, repeated runs are idempotent.
+    printf '{"apiKey":"k","baseUrl":"http://127.0.0.1:8317"}' > "${client}"
+    run_remote 'http://10.0.0.5:8317' || { echo 'FAIL: compact JSON failed' >&2; exit 1; }
+    grep -q '^{"apiKey"' "${client}" || { echo 'FAIL: compact JSON was reformatted' >&2; exit 1; }
+    first="$(cat "${client}")"
+    run_remote 'http://10.0.0.5:8317' || { echo 'FAIL: repeated run failed' >&2; exit 1; }
+    [[ "$(cat "${client}")" == "${first}" ]] || { echo 'FAIL: repeated run changed the file' >&2; exit 1; }
+
+    # Every rejection leaves the file untouched.
+    expect_reject() { # file-content, url, message
+        printf '%s' "$1" > "${client}"
+        local before
+        before="$(cat "${client}")"
+        if run_remote "$2"; then echo "FAIL: accepted $3" >&2; exit 1; fi
+        [[ "$(cat "${client}")" == "$before" ]] || { echo "FAIL: $3 rewrote the file" >&2; exit 1; }
+        no_temp "${client}"
+    }
+    expect_reject '{"baseUrl": ' 'http://10.0.0.5:8317' 'malformed JSON'
+    expect_reject '{"apiKey": "k"}' 'http://10.0.0.5:8317' 'a file without baseUrl'
+    expect_reject '{"baseUrl": "http://a", "apiKey": ""}' 'http://10.0.0.5:8317' 'an empty apiKey'
+    expect_reject '{"baseUrl": "http://a", "apiKey": 42}' 'http://10.0.0.5:8317' 'a non-string apiKey'
+    expect_reject '{"baseUrl": "http://a", "baseUrl": "http://b", "apiKey": "k"}' 'http://10.0.0.5:8317' 'duplicate baseUrl'
+    expect_reject '{"apiKey": "k", "nested": {"baseUrl": "http://b"}}' 'http://10.0.0.5:8317' 'a nested baseUrl'
+    expect_reject '{"baseUrl": "http://a", "apiKey": "k"}' 'ftp://10.0.0.5:8317' 'an ftp URL'
+    expect_reject '{"baseUrl": "http://a", "apiKey": "k"}' 'http://user:pass@10.0.0.5:8317' 'a URL with credentials'
+    expect_reject '{"baseUrl": "http://a", "apiKey": "k"}' 'http://10.0.0.5:8317/?x=1' 'a URL with a query'
+    expect_reject '[1, 2]' 'http://10.0.0.5:8317' 'a JSON array'
+    expect_reject '{"baseUrl":"http://a","apiKey":"k"}' 'http://10.attacker.example:8317' 'a hostname-prefix bypass'
+
+    # SEC-08: plain http to a public host is rejected and leaves the file untouched.
+    for pub in 'http://8.8.8.8:8317' 'http://example.com:8317' 'http://100.128.0.1:8317' 'http://172.32.0.1:8317' 'http://10.attacker.example:8317' 'http://localhost.attacker.example:8317' 'http://999.10.0.1:8317' 'http://010.0.0.1:8317'; do
+        if run_remote "$pub"; then echo "FAIL: SEC-08 accepted public http $pub" >&2; exit 1; fi
+    done
+    # SEC-08: private/tailnet http and public https stay accepted.
+    printf '%s' '{"baseUrl":"http://127.0.0.1:8317","apiKey":"k"}' > "${client}"
+    for ok in 'http://127.0.0.1:8317' 'http://10.0.0.5:8317' 'http://100.95.65.95:8317' 'https://example.com:8317' 'http://[::1]:8317'; do
+        run_remote "$ok" || { echo "FAIL: SEC-08 rejected $ok" >&2; exit 1; }
+    done
+
+    # An escaped spelling of a key is the same key: the duplicate check must decode it.
+    expect_reject '{"\u0062aseUrl": "http://a", "baseUrl": "http://b", "apiKey": "k"}' 'http://10.0.0.5:8317' 'an escaped duplicate baseUrl'
+
+    # A malformed file that contains a key must not print it in the diagnostic.
+    printf '{"apiKey": "SENTINEL-SECRET-123", ' > "${client}"
+    if leak_out="$(run_remote 'http://10.0.0.5:8317' 2>&1)"; then echo 'FAIL: malformed JSON was accepted' >&2; exit 1; fi
+    [[ "${leak_out}" != *SENTINEL-SECRET-123* ]] || { echo 'FAIL: the apiKey leaked into the diagnostic' >&2; exit 1; }
+
+    # The URL is validated before the informational paths (dry-run, missing file), like PowerShell.
+    DRY_RUN=1
+    if run_remote 'ftp://10.0.0.5:8317'; then DRY_RUN=0; echo 'FAIL: dry-run accepted an ftp URL' >&2; exit 1; fi
+    DRY_RUN=0
+    rm -f "${client}"
+    if run_remote 'ftp://10.0.0.5:8317'; then echo 'FAIL: a missing file accepted an ftp URL' >&2; exit 1; fi
+
+    # A read-only file is refused, not replaced through the directory.
+    printf '{"baseUrl": "http://a", "apiKey": "k"}\n' > "${client}"
+    chmod 400 "${client}"
+    if run_remote 'http://10.0.0.5:8317'; then chmod 600 "${client}"; echo 'FAIL: read-only file was rewritten' >&2; exit 1; fi
+    chmod 600 "${client}"
+    assert_json "${client}" 'c.baseUrl==="http://a"' 'read-only file changed'
+
+    # A symlinked configuration is updated through the link, and the link survives.
+    # Git Bash on Windows without symlink privilege silently copies instead of
+    # linking; there the link premise cannot be established, so skip honestly
+    # (the PowerShell path covers link behavior on Windows).
+    mkdir -p "${TEST_DIR}/dotenv"; printf '{"baseUrl": "http://a", "apiKey": "k"}\n' > "${TEST_DIR}/dotenv/cliproxyapi.json"
+    ln -sf "${TEST_DIR}/dotenv/cliproxyapi.json" "${client}"
+    if [[ -L "${client}" ]]; then
+        run_remote 'http://10.0.0.5:8317' || { echo 'FAIL: symlinked file failed' >&2; exit 1; }
+        [[ -L "${client}" ]] || { echo 'FAIL: the symlink was replaced' >&2; exit 1; }
+        assert_json "${TEST_DIR}/dotenv/cliproxyapi.json" 'c.baseUrl==="http://10.0.0.5:8317"' 'the symlink target was not updated'
+    else
+        case "$(uname -s 2>/dev/null)" in
+            MSYS*|CYGWIN*|MINGW*)
+                echo 'SKIP: symlink not created on this Windows host (no symlink privilege); target-update assertion skipped' >&2
+                ;;
+            *)
+                echo 'FAIL: the symlink was replaced' >&2; exit 1
+                ;;
+        esac
+    fi
+
+    # Custom PI_CODING_AGENT_DIR is honored.
+    PI_AGENT_DIR="${TEST_DIR}/custom-agent"; mkdir -p "${PI_AGENT_DIR}"
+    printf '{"baseUrl": "http://a", "apiKey": "k"}\n' > "${PI_AGENT_DIR}/cliproxyapi.json"
+    run_remote 'http://10.0.0.5:8317' || { echo 'FAIL: custom PI_CODING_AGENT_DIR failed' >&2; exit 1; }
+    assert_json "${PI_AGENT_DIR}/cliproxyapi.json" 'c.baseUrl==="http://10.0.0.5:8317"' 'custom directory was not updated'
+fi
+printf 'PASS: cliproxyapi modes (local, remote, disabled)\n'

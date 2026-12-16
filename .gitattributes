@@ -1,0 +1,21 @@
+# Keep line endings out of the diff and out of cross-platform breakage.
+#
+# A repository that claims to work on Windows, Linux and macOS must not store the
+# line endings of the machine that happened to commit first. Text is stored with LF
+# and checked out with LF; the two Windows-only script formats need CRLF or the
+# shell refuses to run them.
+* text=auto eol=lf
+
+# PowerShell runs LF fine and the Bash tests parse these files with sed, so keep
+# them LF; only the formats a Windows shell refuses without CRLF are pinned.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary formats must never be normalised.
+*.docx binary
+*.doc binary
+*.pdf binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.xlsx binary
