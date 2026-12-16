@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync, chmod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { collectLifecycle, packageIdentity, parseVersion } from "../bin/lifecycle.mjs";
+import { collectLifecycle, packageIdentity, parseVersion, planActions } from "../bin/lifecycle.mjs";
 import { initState, reduce, view } from "../bin/menu.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -508,6 +508,162 @@ assert.equal(packageIdentity("git:github.com/x/y"), "git:github.com/x/y");
   const full = collectLifecycle({ env: { ...process.env, ...fx.env }, home: fx.env.HOME, probeVersion });
   assert.ok(calls > 0, "default collect still probes");
   assert.ok(full.components.some((c) => c.id === "gentle-ai"), "default collect keeps probe-backed components");
+}
+
+// --- plan actions: observed state drives the proposed operation -----------
+{
+  const byId = planActions([
+    { id: "ok-mod", core: true, state: "ok", evidence: "component readback" },
+    { id: "gone-mod", core: true, state: "missing", evidence: null },
+    { id: "drift-mod", core: false, state: "drift", evidence: "component readback" },
+    { id: "blocked-mod", core: false, state: "conflict", evidence: "component readback" },
+    { id: "hist-mod", core: true, state: "last-run-ok", evidence: "historical run outcome, not a live readback (x.jsonl)" },
+    { id: "never-mod", core: false, state: "NOT_RUN", evidence: null },
+  ]);
+  assert.equal(byId["ok-mod"].operation, "KEEP");
+  assert.equal(byId["ok-mod"].observedState, "ok");
+  assert.equal(byId["gone-mod"].operation, "INSTALL");
+  assert.equal(byId["drift-mod"].operation, "UPDATE");
+  assert.equal(byId["blocked-mod"].operation, "BLOCKED");
+  assert.equal(byId["hist-mod"].operation, "NOT_RUN", "historical outcomes are never a live-evidence action");
+  assert.equal(byId["hist-mod"].verification, "none until live evidence exists");
+  assert.equal(byId["never-mod"].operation, "NOT_RUN");
+  assert.equal(byId["never-mod"].evidence, null);
+  assert.ok(byId["gone-mod"].risk.includes("medium"), "install risk is stated");
+  assert.ok(byId["ok-mod"].rollback.includes("n/a"), "keep needs no rollback");
+  // Component-aware mapping: drift with no executable is an install;
+  // a stale gentle-ai CLI conflict has a proven installer remedy.
+  const withComps = planActions(
+    [
+      { id: "pi", core: true, state: "drift", evidence: "component readback" },
+      { id: "gentle-ai", core: true, state: "conflict", evidence: "component readback" },
+    ],
+    [
+      { id: "pi", executable: null, conflict: null },
+      { id: "gentle-ai", executable: "/x/gentle-ai", conflict: "stale-cli" },
+    ],
+  );
+  assert.equal(withComps.pi.operation, "INSTALL", "drift without an executable installs, never updates");
+  assert.equal(withComps["gentle-ai"].operation, "UPDATE", "stale CLI refresh is a proven installer action, not a block");
+  // Package components carry no executable by construction: drift updates.
+  const pewDriftOnly = planActions(
+    [{ id: "pi-workflows", core: true, state: "drift", evidence: "component readback" }],
+    [{ id: "pi-extensible-workflows", executable: null, conflict: "version-drift", installed: "pi npm root=6.2.2, pi extensions root=6.4.0", registered: "npm:pi-extensible-workflows" }],
+  );
+  assert.equal(pewDriftOnly["pi-workflows"].operation, "UPDATE", "package drift updates even though the component has no executable");
+  const pewNoCopy = planActions(
+    [{ id: "pi-workflows", core: true, state: "drift", evidence: "component readback" }],
+    [{ id: "pi-extensible-workflows", executable: null, conflict: null, installed: null, registered: "npm:pi-extensible-workflows" }],
+  );
+  assert.equal(pewNoCopy["pi-workflows"].operation, "INSTALL", "no installed copy installs");
+  const pewManagedMissing = planActions(
+    [{ id: "pi-workflows", core: true, state: "drift", evidence: "component readback" }],
+    [{ id: "pi-extensible-workflows", executable: null, conflict: null, installed: "pi extensions root=6.4.0", registered: "npm:pi-extensible-workflows" }],
+  );
+  assert.equal(pewManagedMissing["pi-workflows"].operation, "INSTALL", "managed root missing installs into that root");
+  const pewUnownedPin = planActions(
+    [{ id: "pi-workflows", core: true, state: "drift", evidence: "component readback" }],
+    [{ id: "pi-extensible-workflows", executable: null, conflict: null, installed: "pi npm root=6.4.0", registered: "npm:pi-extensible-workflows@6.3.0" }],
+    { status: "ok" },
+    [],
+  );
+  assert.equal(pewUnownedPin["pi-workflows"].operation, "BLOCKED", "unowned pin is a user decision, not an update");
+  const pewOwnedPin = planActions(
+    [{ id: "pi-workflows", core: true, state: "drift", evidence: "component readback" }],
+    [{ id: "pi-extensible-workflows", executable: null, conflict: null, installed: "pi npm root=6.4.0", registered: "npm:pi-extensible-workflows@6.3.0" }],
+    { status: "ok" },
+    [{ identity: "npm:pi-extensible-workflows", live: true }],
+  );
+  assert.equal(pewOwnedPin["pi-workflows"].operation, "UPDATE", "owned stale pin reconciles by rerun");
+  // A stale CLI beside another conflicting readback blocks: the module
+  // refresh cannot fix settings/registration conflicts.
+  const gentleBlocked = planActions(
+    [{ id: "gentle-ai", core: true, state: "conflict", evidence: "component readback" }],
+    [
+      { id: "gentle-ai", executable: "/x/gentle-ai", conflict: "stale-cli" },
+      { id: "engram-mcp", executable: null, conflict: "config-drift", state: "conflict" },
+    ],
+    { status: "ok" },
+  );
+  assert.equal(gentleBlocked["gentle-ai"].operation, "BLOCKED", "stale CLI plus a sibling conflict blocks");
+  const gentleInvalidSettings = planActions(
+    [{ id: "gentle-ai", core: true, state: "conflict", evidence: "component readback" }],
+    [{ id: "gentle-ai", executable: "/x/gentle-ai", conflict: "shadowed-binary" }],
+    { status: "invalid" },
+  );
+  assert.equal(gentleInvalidSettings["gentle-ai"].operation, "BLOCKED", "stale CLI beside invalid settings blocks");
+  // gentle-ai drift from an absent gentle-pi package installs; drift from
+  // an unverified version policy blocks (no target version established).
+  const gentlePkgAbsent = planActions(
+    [{ id: "gentle-ai", core: true, state: "drift", evidence: "component readback" }],
+    [
+      { id: "gentle-ai", executable: "/x/gentle-ai", conflict: null, desired: "minimum-compatible v5.3.0" },
+      { id: "gentle-pi", executable: null, conflict: null, installed: null },
+    ],
+    { status: "ok" },
+  );
+  assert.equal(gentlePkgAbsent["gentle-ai"].operation, "INSTALL", "absent gentle-pi package installs");
+  const gentleUnverified = planActions(
+    [{ id: "gentle-ai", core: true, state: "drift", evidence: "component readback" }],
+    [
+      { id: "gentle-ai", executable: "/x/gentle-ai", conflict: null, desired: "unverified (no parseable GENTLE_AI_REF policy)" },
+      { id: "gentle-pi", executable: null, conflict: null, installed: "package+binary" },
+    ],
+    { status: "ok" },
+  );
+  assert.equal(gentleUnverified["gentle-ai"].operation, "BLOCKED", "unverified policy blocks the update proposal");
+  // Stale CLI beside an absent gentle-pi package installs (the rerun must
+  // do both); a retired adapter sibling does not block the refresh.
+  const gentleStaleAbsentPkg = planActions(
+    [{ id: "gentle-ai", core: true, state: "conflict", evidence: "component readback" }],
+    [
+      { id: "gentle-ai", executable: "/x/gentle-ai", conflict: "stale-cli" },
+      { id: "gentle-pi", executable: null, conflict: null, installed: null, state: "drift" },
+    ],
+    { status: "ok" },
+  );
+  assert.equal(gentleStaleAbsentPkg["gentle-ai"].operation, "INSTALL", "refresh plus absent package installs");
+  const gentleRetiredAdapter = planActions(
+    [{ id: "gentle-ai", core: true, state: "conflict", evidence: "component readback" }],
+    [
+      { id: "gentle-ai", executable: "/x/gentle-ai", conflict: "stale-cli" },
+      { id: "gentle-pi", executable: null, conflict: null, installed: "package+binary", state: "ok" },
+      { id: "pi-mcp-adapter", executable: null, conflict: "retired-present", state: "conflict" },
+    ],
+    { status: "ok" },
+  );
+  assert.equal(gentleRetiredAdapter["gentle-ai"].operation, "UPDATE", "prunable retired adapter does not block the refresh");
+  // pi-workflows conflict: explicit env-pin mismatch reconciles by rerun;
+  // an owned stale pin without an env pin is a user decision.
+  const pewPinMismatch = planActions(
+    [{ id: "pi-workflows", core: true, state: "conflict", evidence: "component readback" }],
+    [{ id: "pi-extensible-workflows", executable: null, conflict: "stale-pin", installed: "pi npm root=6.4.0", registered: "npm:pi-extensible-workflows@6.3.0" }],
+    { status: "ok" },
+    [],
+    "6.4.0",
+  );
+  assert.equal(pewPinMismatch["pi-workflows"].operation, "UPDATE", "explicit pin mismatch reconciles by rerun");
+  const pewOwnedStale = planActions(
+    [{ id: "pi-workflows", core: true, state: "conflict", evidence: "component readback" }],
+    [{ id: "pi-extensible-workflows", executable: null, conflict: "stale-pin", installed: "pi npm root=6.4.0", registered: "npm:pi-extensible-workflows@6.3.0" }],
+    { status: "ok" },
+    [{ identity: "npm:pi-extensible-workflows", live: true }],
+    null,
+  );
+  assert.equal(pewOwnedStale["pi-workflows"].operation, "BLOCKED", "owned stale pin without env pin blocks");
+}
+
+// --- launcher plan rows carry the reconciliation preview, unverified ------
+{
+  const fx = fixture({ settings: { packages: ["npm:gentle-engram"] }, gentleVersion: "v5.3.0" });
+  const p = json(fx, ["plan", "--json", "--only", "pi,base"]);
+  assert.equal(p.r.status, 0);
+  assert.equal(p.body.verified, false, "plan never claims verified actions");
+  const pi = p.body.modules.find((m) => m.name === "pi");
+  assert.ok("operation" in pi && "observedState" in pi && "evidence" in pi && "risk" in pi, "plan row carries the reconciliation fields");
+  assert.equal(pi.action, "selected", "selection marker kept for existing consumers");
+  const base = p.body.modules.find((m) => m.name === "base");
+  assert.equal(base.operation, "NOT_RUN", "historical-only module state plans as NOT_RUN");
 }
 
 console.log("ok: lifecycle read-only commands (status/doctor/versions/ownership/report/plan), disabled mutations, menu screen (#282)");
