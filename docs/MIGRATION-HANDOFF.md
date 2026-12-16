@@ -131,7 +131,8 @@ Toolchain: node v22.23.4, npm 12.2.3, pwsh 7.6.6, shellcheck present.
 
 Not run, and therefore not claimed:
 
-- Windows and macOS native jobs of `ci.yml` (they run on GitHub-hosted runners only).
+- Windows and macOS native jobs of `ci.yml` locally: they only run on GitHub-hosted
+  runners. CI runs them on this pull request, and their result is the evidence.
 - `tests/container-matrix.sh`: the full distribution matrix runs on `main` pushes;
   it is out of scope for a `dev` consolidation and Docker is intentionally stopped
   on this host.
@@ -143,7 +144,9 @@ Not run, and therefore not claimed:
 - Non-Git, machine-local state that is **not** on GitHub and has no authorized
   secure destination configured on this host:
   - `~/.pi/agent` (Pi configuration, `auth.json`, sessions, extension registry).
-  - Engram's local database and the CLIProxyAPI config `/root/git/cliproxyapi/config.yaml`.
+  - Engram's local database (`/root/.engram`, about 145 MB) and the CLIProxyAPI
+    checkout under `/root/git/personale/cliproxy` (config and gitstore in
+    `cliproxy-stack/data/cliproxy`).
   - `~/.claude`, `~/.agents/skills`, `~/.herdr` worktree metadata.
   - `/root/git/personale/pi.dev/pi-dotenv`, the dotfiles repository this installer
     clones; it has its own remote and its own emergency round.
