@@ -1,0 +1,507 @@
+{
+  "schema": "setup-ai/recovery-manifest/1",
+  "generatedAt": "2026-12-16T17:26:05+01:00",
+  "repository": {
+    "name": "@darkrei08/setup-ai",
+    "remote": "https://github.com/darkrei08/setup-ai.git",
+    "account": "darkrei08",
+    "version": "4.4.0"
+  },
+  "refs": {
+    "main": {
+      "sha": "827a43c13b10c51e0d42760d838fd38dbfffc5d8",
+      "tag": "v4.4.0"
+    },
+    "dev": {
+      "sha": "f87d17b5d1bb88e9cc860df0da10f1a5eaa38694",
+      "note": "integration baseline; 4.4.0 plus PR #298"
+    },
+    "consolidation": {
+      "branch": "prestaged/dev-20261216-152634",
+      "baseBranch": "dev",
+      "baseSha": "f87d17b5d1bb88e9cc860df0da10f1a5eaa38694",
+      "shaNote": "resolve with: git ls-remote origin refs/heads/prestaged/dev-20261216-152634"
+    }
+  },
+  "recoveryBranches": [
+    {
+      "remoteRef": "prestaged/recovery/audit-setup-ai-directives-20261216-152634",
+      "sha": "8aa9c44b4254694b0514a613ea0bc679e7a6fda3",
+      "originalLocalBranch": "audit/setup-ai-directives",
+      "workstream": "agent and installer guidance alignment",
+      "merged": false,
+      "publicationState": "recovery-only",
+      "issueOrPr": null,
+      "checks": "NOT RUN",
+      "reviewed": false,
+      "note": "Preserved only. Not integrated, not reviewed, not a candidate for dev.",
+      "worktreePath": null,
+      "worktreeNote": "no worktree: the branch was only a ref in the main clone; nothing was checked out on top of it"
+    },
+    {
+      "remoteRef": "prestaged/recovery/backup-dev-odd-tasks-20261214-20261216-152634",
+      "sha": "bfc369ba5051076cd6be77c46283db06ceb4e7d4",
+      "originalLocalBranch": "backup/dev-odd-tasks-20261214",
+      "workstream": "ODD lifecycle task tracking",
+      "merged": false,
+      "publicationState": "recovery-only",
+      "issueOrPr": null,
+      "checks": "NOT RUN",
+      "reviewed": false,
+      "note": "Preserved only. Not integrated, not reviewed, not a candidate for dev.",
+      "worktreePath": null,
+      "worktreeNote": "no worktree: the branch was only a ref in the main clone; nothing was checked out on top of it"
+    },
+    {
+      "remoteRef": "prestaged/recovery/backup-main-checkout-20261208-20261216-152634",
+      "sha": "938daaad5b045aaefd9e17fb5a314d557e1a65fe",
+      "originalLocalBranch": "backup/main-checkout-20261208",
+      "workstream": "contribution policy and dotenv clone source",
+      "merged": false,
+      "publicationState": "recovery-only",
+      "issueOrPr": null,
+      "checks": "NOT RUN",
+      "reviewed": false,
+      "note": "Preserved only. Not integrated, not reviewed, not a candidate for dev.",
+      "worktreePath": null,
+      "worktreeNote": "no worktree: the branch was only a ref in the main clone; nothing was checked out on top of it"
+    },
+    {
+      "remoteRef": "prestaged/recovery/backup-main-unpublished-20261208-20261216-152634",
+      "sha": "0a47bf6e162ae7c99aa182925cba73267343561f",
+      "originalLocalBranch": "backup/main-unpublished-20261208",
+      "workstream": "dotenv clone source and contribution policy (subset, kept for history)",
+      "merged": false,
+      "publicationState": "recovery-only",
+      "issueOrPr": null,
+      "checks": "NOT RUN",
+      "reviewed": false,
+      "note": "Preserved only. Not integrated, not reviewed, not a candidate for dev.",
+      "worktreePath": null,
+      "worktreeNote": "no worktree: the branch was only a ref in the main clone; nothing was checked out on top of it"
+    },
+    {
+      "remoteRef": "prestaged/recovery/backup-setup-ai-release-confidence-20261005-20261216-152634",
+      "sha": "4cddd40d02994074c5e5c27a5e7ea16e1c4f3a3d",
+      "originalLocalBranch": "backup/setup-ai-release-confidence-20261005",
+      "workstream": "ai-memory module and GGA provider routing",
+      "merged": false,
+      "publicationState": "recovery-only",
+      "issueOrPr": null,
+      "checks": "NOT RUN",
+      "reviewed": false,
+      "note": "Preserved only. Not integrated, not reviewed, not a candidate for dev.",
+      "worktreePath": null,
+      "worktreeNote": "no worktree: the branch was only a ref in the main clone; nothing was checked out on top of it"
+    },
+    {
+      "remoteRef": "prestaged/recovery/chore-branch-reconciliation-20261216-152634",
+      "sha": "aa9dc99027415f559e59d388f766036205a44174",
+      "originalLocalBranch": "chore/branch-reconciliation",
+      "workstream": "branch reconciliation notes",
+      "merged": false,
+      "publicationState": "recovery-only",
+      "issueOrPr": null,
+      "checks": "NOT RUN",
+      "reviewed": false,
+      "note": "Preserved only. Not integrated, not reviewed, not a candidate for dev.",
+      "worktreePath": null,
+      "worktreeNote": "no worktree: the branch was only a ref in the main clone; nothing was checked out on top of it"
+    },
+    {
+      "remoteRef": "prestaged/recovery/docs-deferred-publication-20261216-152634",
+      "sha": "889572498b0159430f81e8b38915982c5ee77ea3",
+      "originalLocalBranch": "docs/deferred-publication",
+      "workstream": "deferred publication policy",
+      "merged": false,
+      "publicationState": "recovery-only",
+      "issueOrPr": null,
+      "checks": "NOT RUN",
+      "reviewed": false,
+      "note": "Preserved only. Not integrated, not reviewed, not a candidate for dev.",
+      "worktreePath": null,
+      "worktreeNote": "no worktree: the branch was only a ref in the main clone; nothing was checked out on top of it"
+    },
+    {
+      "remoteRef": "prestaged/recovery/feat-ai-memory-module-20261216-152634",
+      "sha": "b5fd99624f313f6a762d83c932fbff01c883166b",
+      "originalLocalBranch": "feat/ai-memory-module",
+      "workstream": "ai-memory skill install with pinned CLI",
+      "merged": false,
+      "publicationState": "recovery-only",
+      "issueOrPr": null,
+      "checks": "NOT RUN",
+      "reviewed": false,
+      "note": "Preserved only. Not integrated, not reviewed, not a candidate for dev.",
+      "worktreePath": null,
+      "worktreeNote": "no worktree: the branch was only a ref in the main clone; nothing was checked out on top of it"
+    },
+    {
+      "remoteRef": "prestaged/recovery/feat-context-tools-20261216-152634",
+      "sha": "b1c25e837dc428aec2a028d67a7272f31e7c260a",
+      "originalLocalBranch": "feat/context-tools",
+      "workstream": "TOON, LEA, sqz, LLMLingua modules",
+      "merged": false,
+      "publicationState": "recovery-only",
+      "issueOrPr": null,
+      "checks": "NOT RUN",
+      "reviewed": false,
+      "note": "Preserved only. Not integrated, not reviewed, not a candidate for dev.",
+      "worktreePath": null,
+      "worktreeNote": "no worktree: the branch was only a ref in the main clone; nothing was checked out on top of it"
+    },
+    {
+      "remoteRef": "prestaged/recovery/feat-setup-ai-95-ai-memory-20261216-152634",
+      "sha": "ac1d70f8af57dee9bea7b55a0bbc22b0b3d06756",
+      "originalLocalBranch": "feat/setup-ai-95-ai-memory",
+      "workstream": "first ai-memory module attempt (kept for history)",
+      "merged": false,
+      "publicationState": "recovery-only",
+      "issueOrPr": null,
+      "checks": "NOT RUN",
+      "reviewed": false,
+      "note": "Preserved only. Not integrated, not reviewed, not a candidate for dev.",
+      "worktreePath": null,
+      "worktreeNote": "no worktree: the branch was only a ref in the main clone; nothing was checked out on top of it"
+    },
+    {
+      "remoteRef": "prestaged/recovery/fix-windows-dotenv-workflow-defects-20261216-152634",
+      "sha": "f922db61b1a6ab6ab95a8610ef30a3cdef000f57",
+      "originalLocalBranch": "fix/windows-dotenv-workflow-defects",
+      "workstream": "Windows dotenv workflow link repair",
+      "merged": false,
+      "publicationState": "recovery-only",
+      "issueOrPr": null,
+      "checks": "NOT RUN",
+      "reviewed": false,
+      "note": "Preserved only. Not integrated, not reviewed, not a candidate for dev.",
+      "worktreePath": null,
+      "worktreeNote": "no worktree: the branch was only a ref in the main clone; nothing was checked out on top of it"
+    },
+    {
+      "remoteRef": "prestaged/recovery/fix-winget-expected-exit-logging-20261216-152634",
+      "sha": "fa4f72c5477b44fbb3bde8feab0307b3e4d37f6a",
+      "originalLocalBranch": "fix/winget-expected-exit-logging",
+      "workstream": "WinGet expected exit log level",
+      "merged": false,
+      "publicationState": "recovery-only",
+      "issueOrPr": null,
+      "checks": "NOT RUN",
+      "reviewed": false,
+      "note": "Preserved only. Not integrated, not reviewed, not a candidate for dev.",
+      "worktreePath": null,
+      "worktreeNote": "no worktree: the branch was only a ref in the main clone; nothing was checked out on top of it"
+    },
+    {
+      "remoteRef": "prestaged/recovery/perf-fast-anything-integration-20261216-152634",
+      "sha": "4890fdeb1a88ca4c4ef84146a62ae65380e88afa",
+      "originalLocalBranch": "perf/fast-anything-integration",
+      "workstream": "read-only fast-anything profiling",
+      "merged": false,
+      "publicationState": "recovery-only",
+      "issueOrPr": null,
+      "checks": "NOT RUN",
+      "reviewed": false,
+      "note": "Preserved only. Not integrated, not reviewed, not a candidate for dev.",
+      "worktreePath": null,
+      "worktreeNote": "no worktree: the branch was only a ref in the main clone; nothing was checked out on top of it"
+    }
+  ],
+  "earlierEmergencyRefs": [
+    {
+      "remoteRef": "prestaged/recovery/setup-ai--20261216-154200",
+      "sha": "b5ff848a13a5e0fbb2e13c9111628d379f646c71",
+      "kind": "then-local dev integration state"
+    },
+    {
+      "remoteRef": "prestaged/stash/setup-ai--0-20261216-154500",
+      "sha": "5d592a6f2a193987709adb6ee63524b7305725d4",
+      "kind": "stash 0: feat/anythingllm-clean anythingllm-port-to-current-main"
+    },
+    {
+      "remoteRef": "prestaged/stash/setup-ai--1-20261216-154500",
+      "sha": "8f8d195e30aad125bcecd363eba4619a55cbba05",
+      "kind": "stash 1: release confidence pre-alignment dirty candidate 2026-10-05"
+    },
+    {
+      "remoteRef": "prestaged/stash/setup-ai--2-20261216-154500",
+      "sha": "5d6bc8fb505c5b0c2664bf6155ce5d986803f8ee",
+      "kind": "stash 2: unrelated ai-memory work for apt-basilicata task"
+    },
+    {
+      "remoteRef": "prestaged/worktree/setup-ai-g03-20261216-160000",
+      "sha": "eee746a088fcd005c4bb1cd4171c183b7b4999a1",
+      "kind": "G03 plan/actions staged checkpoint",
+      "treeSha": "9d5a9d931e503174474dc7855b8a6eb515be4a38",
+      "duplicateOf": "prestaged/worktree/-root-.herdr-worktrees-setup-ai-g03-20261216-163000",
+      "identityEvidence": "same tree SHA, same parent, and an empty `git diff` between the two commits"
+    },
+    {
+      "remoteRef": "prestaged/worktree/-root-.herdr-worktrees-setup-ai-g03-20261216-163000",
+      "sha": "3697550963feed011da610b227bc26b77dd30cf8",
+      "kind": "duplicate of the G03 checkpoint, identical content",
+      "treeSha": "9d5a9d931e503174474dc7855b8a6eb515be4a38",
+      "duplicateOf": "prestaged/worktree/setup-ai-g03-20261216-160000",
+      "identityEvidence": "same tree SHA, same parent, and an empty `git diff` between the two commits"
+    },
+    {
+      "remoteRef": "prestaged/worktree/setup-ai-cert431-20261216-160000",
+      "sha": "4cd97bad26b6432344b3b36ee4b5d6234dec9ef0",
+      "kind": "cert431 worktree test edits",
+      "treeSha": "d9289424235e126ae4301a404b5a6e73b4fa03f9",
+      "duplicateOf": "prestaged/worktree/-root-.herdr-worktrees-setup-ai-cert431-20261216-163000",
+      "identityEvidence": "same tree SHA, same parent, and an empty `git diff` between the two commits"
+    },
+    {
+      "remoteRef": "prestaged/worktree/-root-.herdr-worktrees-setup-ai-cert431-20261216-163000",
+      "sha": "d82c3ff16e892947a533a372e5849b61439a8e40",
+      "kind": "duplicate of the cert431 edits, identical content",
+      "treeSha": "d9289424235e126ae4301a404b5a6e73b4fa03f9",
+      "duplicateOf": "prestaged/worktree/setup-ai-cert431-20261216-160000",
+      "identityEvidence": "same tree SHA, same parent, and an empty `git diff` between the two commits"
+    }
+  ],
+  "worktreesOnOldServer": [
+    {
+      "path": "/root/git/personale/pi.dev/setup-ai",
+      "branch": "dev",
+      "head": "b5ff848a13a5e0fbb2e13c9111628d379f646c71",
+      "dirty": false,
+      "preservedOn": "prestaged/recovery/setup-ai--20261216-154200"
+    },
+    {
+      "path": "/root/.herdr/worktrees/setup-ai-g03",
+      "branch": "feat/lifecycle-plan-actions",
+      "head": "f87d17b5d1bb88e9cc860df0da10f1a5eaa38694",
+      "dirty": true,
+      "preservedOn": "prestaged/worktree/setup-ai-g03-20261216-160000"
+    },
+    {
+      "path": "/root/.herdr/worktrees/setup-ai/cert431",
+      "branch": null,
+      "head": "44ed8f761496884608f33457ccc0c821756088c2",
+      "dirty": true,
+      "preservedOn": "prestaged/worktree/setup-ai-cert431-20261216-160000"
+    },
+    {
+      "path": "/root/.herdr/worktrees/setup-ai/lc02",
+      "branch": "fix/dotenv-pin-v0462",
+      "head": "0f53f2c3a533bfb4675a46df1379e463a1a822d3",
+      "dirty": false,
+      "preservedOn": "origin/fix/dotenv-pin-v0462"
+    },
+    {
+      "path": "/root/.herdr/worktrees/setup-ai/lc03",
+      "branch": "fix/lc03-version-policy",
+      "head": "59808fd990e1b76d6587c6dbda2de389e4982b88",
+      "dirty": false,
+      "preservedOn": "origin/fix/lc03-version-policy"
+    },
+    {
+      "path": "/root/.herdr/worktrees/setup-ai/lc05",
+      "branch": "fix/lc05-engram-mcp-gate",
+      "head": "1bdf603cfd94f19361446eddd17c5184735cee9b",
+      "dirty": false,
+      "preservedOn": "origin/fix/lc05-engram-mcp-gate"
+    },
+    {
+      "path": "/root/.herdr/worktrees/setup-ai/lc07",
+      "branch": "fix/lc07-persistent-logs",
+      "head": "ffb1ee557748739c96bec1907cdec91878d53c31",
+      "dirty": false,
+      "preservedOn": "origin/fix/lc07-persistent-logs"
+    },
+    {
+      "path": "/root/.herdr/worktrees/setup-ai/lc08-gate",
+      "branch": "fix/release-gate-lifecycle-suites",
+      "head": "81c81e262fb7692ae46543f5b4e6ea642d495857",
+      "dirty": false,
+      "preservedOn": "origin/fix/release-gate-lifecycle-suites"
+    },
+    {
+      "path": "/root/.herdr/worktrees/setup-ai/rel431",
+      "branch": "chore/release-4.3.1",
+      "head": "57ee36202a445a188cbc47a6a44fa20b1adf4935",
+      "dirty": false,
+      "preservedOn": "origin/chore/release-4.3.1"
+    },
+    {
+      "path": "/root/.herdr/worktrees/setup-ai/round-ci",
+      "branch": "fix/container-matrix-gate",
+      "head": "9ab2ed946db6b25507847f9218a318da56a9361b",
+      "dirty": false,
+      "preservedOn": "origin/fix/container-matrix-gate"
+    },
+    {
+      "path": "/root/.herdr/worktrees/setup-ai/round-lifecycle",
+      "branch": "feat/lifecycle-cli",
+      "head": "9fd315e3b0b69ed32b4fb197aafc9dbf317058cf",
+      "dirty": false,
+      "preservedOn": "origin/feat/lifecycle-cli"
+    },
+    {
+      "path": "/root/.herdr/worktrees/setup-ai/worktree-emergency",
+      "branch": "worktree/emergency",
+      "head": "b5ff848a13a5e0fbb2e13c9111628d379f646c71",
+      "dirty": false,
+      "preservedOn": "prestaged/recovery/setup-ai--20261216-154200"
+    }
+  ],
+  "stashes": [
+    {
+      "index": 0,
+      "ref": "stash@{0}",
+      "preservedRef": "prestaged/stash/setup-ai--0-20261216-154500"
+    },
+    {
+      "index": 1,
+      "ref": "stash@{1}",
+      "preservedRef": "prestaged/stash/setup-ai--1-20261216-154500"
+    },
+    {
+      "index": 2,
+      "ref": "stash@{2}",
+      "preservedRef": "prestaged/stash/setup-ai--2-20261216-154500"
+    }
+  ],
+  "issues": [
+    {
+      "number": 275,
+      "role": "wayfinder:map",
+      "title": "Map: Installation Lifecycle, Native Compatibility & Dynamic Version Management",
+      "state": "open"
+    },
+    {
+      "number": 280,
+      "role": "wayfinder:task",
+      "title": "Audit PEW multi-root installation and loaded module instances",
+      "state": "open",
+      "blocker": "needs a disposable credential or an explicit waiver"
+    },
+    {
+      "number": 281,
+      "role": "wayfinder:task",
+      "title": "Skills module runs per-agent invocations (~36 clones)",
+      "state": "open",
+      "blocker": "pinned CLI unavailable under local npx policy for the remaining sources"
+    },
+    {
+      "number": 282,
+      "role": "wayfinder:task",
+      "title": "No lifecycle commands (doctor/status/repair/sync) and reports die in npx cache",
+      "state": "open"
+    },
+    {
+      "number": 283,
+      "role": "wayfinder:task",
+      "title": "Engram/MCP ownership conflicts are not reconciled on Windows (mcp.json migration)",
+      "state": "open",
+      "blocker": "needs the Windows guest"
+    },
+    {
+      "number": 295,
+      "role": "wayfinder:task",
+      "title": "Windows: npx aborts with spawn cmd.exe ENOENT before the launcher starts",
+      "state": "open",
+      "blocker": "needs the Windows guest"
+    },
+    {
+      "number": 238,
+      "role": "wayfinder:research",
+      "title": "Diff-only GGA hooks are not rolled out beyond pi-dotenv profiles",
+      "state": "open",
+      "blocker": "provider decision for the second-brain trio"
+    }
+  ],
+  "pullRequests": {
+    "open": [],
+    "mergeTarget": "dev",
+    "history": [
+      {
+        "number": 297,
+        "title": "promote dev to main for 4.4.0",
+        "state": "merged"
+      },
+      {
+        "number": 298,
+        "title": "lifecycle selective probes",
+        "state": "merged"
+      }
+    ]
+  },
+  "verification": {
+    "host": {
+      "os": "Debian GNU/Linux 13 (trixie)",
+      "arch": "x86_64",
+      "kernel": "7.0.14-30-pve",
+      "node": "v22.23.4",
+      "npm": "12.2.3",
+      "pwsh": "7.6.6",
+      "shellcheck": "present"
+    },
+    "results": [
+      {
+        "check": "bash tests/release-gate.sh on origin/dev f87d17b",
+        "outcome": "PASS",
+        "exitCode": 0
+      },
+      {
+        "check": "secret scan of 585931 bytes of candidate diffs",
+        "outcome": "PASS",
+        "detail": "no credentials found"
+      },
+      {
+        "check": "patch-id equality for g03 and cert431 preserved refs",
+        "outcome": "PASS",
+        "detail": "exact match"
+      },
+      {
+        "check": "git ls-remote for every preserved ref",
+        "outcome": "PASS",
+        "detail": "refs and SHAs verified"
+      },
+      {
+        "check": "tree identity of the duplicated preservation refs",
+        "outcome": "PASS",
+        "detail": "g03 pair shares tree 9d5a9d93 and cert431 pair shares tree d9289424; each pair has the same parent and an empty git diff"
+      }
+    ],
+    "notRun": [
+      "ci.yml native windows and macos jobs (GitHub-hosted runners only)",
+      "tests/container-matrix.sh (runs on main pushes; Docker stopped on host)",
+      "Windows guest checks for #283 and #295 (VM136 unreachable from session policy)"
+    ],
+    "scope": "release gate executed on the dev baseline f87d17b in a clean worktree; the recovery commits were not gated, reviewed or merged",
+    "perUnitRecords": "each recoveryBranches entry carries its own publicationState, checks and issueOrPr; a null issueOrPr means the branch has no issue or PR"
+  },
+  "backups": {
+    "gitRemote": "all refs preserved on GitHub origin",
+    "offHostNonGitBackup": "not available in this environment",
+    "localOnlyData": [
+      "~/.pi/agent",
+      "~/.agents/skills",
+      "~/.claude",
+      "~/.herdr",
+      "Engram local database",
+      "/root/git/cliproxyapi/config.yaml",
+      "/root/git/personale/pi.dev/pi-dotenv (own repository and remote)"
+    ]
+  },
+  "submodules": [],
+  "gitLfs": false,
+  "blockers": [
+    "publication of any release after 4.4.0 requires a new explicit authorization",
+    "VM136 Windows guest access for #283 and #295",
+    "disposable credential for #280 or an explicit waiver",
+    "provider decision for #238",
+    "G03 plan/actions not merged: six GGA rounds without convergence, preserved on prestaged/worktree refs"
+  ],
+  "nextActions": [
+    "Work on #295 and #283 when a Windows guest is reachable",
+    "Extend the #281 skills batching benchmark to the remaining sources with a pinned CLI",
+    "Resolve #280 with a disposable credential or close it on the written matrix",
+    "Land the GGA_MODE-aware bridge in pi-dotenv before rolling out #238",
+    "Restart G03 plan/actions from prestaged/worktree/setup-ai-g03-20261216-160000, deriving ops from Doctor finding ids"
+  ],
+  "timestampNote": "The `-152634` suffixes on this round's refs record 16:26:34 CET expressed as UTC; the earlier emergency refs of the same day (154200, 154500, 160000, 163000) use local CET. All of them are real pushes that happened before this manifest was generated."
+}
