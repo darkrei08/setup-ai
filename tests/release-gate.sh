@@ -101,6 +101,23 @@ bash tests/sec07-token-restore.sh
 step 'Dotenv workflows link'
 bash tests/dotenv-workflows-link.sh
 
+step 'Lifecycle regressions (dotenv boundary, gentle-ai resolution)'
+bash tests/dotenv-platform-boundary.sh
+bash tests/gentle-ai-cli-resolution.sh
+bash tests/gentle-ai-cli-resolution-pwsh.sh
+
+# These suites existed but no runner named them, so a regression in them was
+# invisible. They are host-only: extras-* asserts on console output that differs
+# inside the matrix containers, so they run here and not in container-matrix.sh.
+step 'Ownership, uninstall and venv regressions'
+bash tests/pi-ownership.sh
+bash tests/extras-dry-run.sh
+bash tests/extras-uninstall.sh
+bash tests/llmlingua-venv.sh
+
+step 'Gentle AI configurator retry behavior'
+bash tests/configurator-retry-check.sh
+
 step 'CLIProxyAPI configuration and Compose (bash)'
 bash tests/cliproxyapi-compose.sh
 
@@ -113,6 +130,8 @@ pwsh -NoProfile -File tests/powershell-pi-workflows-retry.ps1
 pwsh -NoProfile -File tests/powershell-pi-package-id.ps1
 pwsh -NoProfile -File tests/powershell-graphify-lookup.ps1
 pwsh -NoProfile -File tests/powershell-path-after-installer.ps1
+pwsh -NoProfile -File tests/powershell-llmlingua-venv.ps1
+pwsh -NoProfile -File tests/rotator-task-receipts.ps1
 pwsh -NoProfile -File tests/powershell-dotenv-config-sync.ps1
 pwsh -NoProfile -File tests/powershell-pew-policy.ps1
 pwsh -NoProfile -File tests/powershell-engram-mcp-gate.ps1
