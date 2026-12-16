@@ -7,7 +7,11 @@ if ($parseErrors.Count -ne 0) { throw "setup-ai.ps1 has parse errors: $($parseEr
 
 $functionNames = @(
     'Add-LineIfMissing', 'Enable-NpmRemoteSources',
-    'Link-DotenvWorkflowExtensions', 'Mod-PiWorkflows', 'Verify-PiWorkflowsRetry'
+    'Link-DotenvWorkflowExtensions', 'Mod-PiWorkflows', 'Verify-PiWorkflowsRetry',
+    # Mod-PiWorkflows proves the PEW registration policy through these two helpers;
+    # without them the extracted-module fixture dies on an unknown command and the
+    # workflow assertions never run.
+    'Get-PiPackageIdentity', 'Sync-PiWorkflowRegistrationPolicy'
 )
 $functions = @($ast.FindAll({ param($node)
     $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -in $functionNames
