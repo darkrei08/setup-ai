@@ -61,6 +61,16 @@ same tree SHA (`9d5a9d93` for g03, `d9289424` for cert431), same parent, and an
 empty `git diff` between each pair. Keeping both costs two refs and removes any
 doubt about which snapshot survived.
 
+### Unreachable objects
+
+`git fsck --unreachable --no-reflogs` found 103 commits that no ref reached: the
+leftovers of branches that were reconciled, rebased or merged earlier, dated between
+2026-09-21 and 2026-12-12. They are preserved anyway on
+`prestaged/recovery/unreachable-commits-20261216-152634` (`168bb1b`), a
+preservation-only commit that lists all 103 as parents and carries the `dev` tree.
+It is not a candidate to merge; it exists so one remote ref keeps every one of those
+commits reachable on GitHub, where a single-ref check can prove they survived.
+
 ## The G03 checkpoint (unmerged feature work)
 
 `feat/lifecycle-plan-actions` never got past the GGA gate: six review rounds kept

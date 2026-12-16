@@ -259,6 +259,12 @@
       "treeSha": "d9289424235e126ae4301a404b5a6e73b4fa03f9",
       "duplicateOf": "prestaged/worktree/setup-ai-cert431-20261216-160000",
       "identityEvidence": "same tree SHA, same parent, and an empty `git diff` between the two commits"
+    },
+    {
+      "remoteRef": "prestaged/recovery/unreachable-commits-20261216-152634",
+      "sha": "168bb1be96200b0308aba85b7b2e16c6decbe6bf",
+      "kind": "preservation-only commit with 103 parents, one per unreachable commit found by git fsck",
+      "identityEvidence": "git fsck listed 103 unreachable commits, all dated 2026-09-21..2026-12-12; the ref makes each reachable and GitHub reports the commit with 103 parents"
     }
   ],
   "worktreesOnOldServer": [
@@ -464,6 +470,11 @@
         "check": "tree identity of the duplicated preservation refs",
         "outcome": "PASS",
         "detail": "g03 pair shares tree 9d5a9d93 and cert431 pair shares tree d9289424; each pair has the same parent and an empty git diff"
+      },
+      {
+        "check": "unreachable object audit (git fsck --unreachable --no-reflogs)",
+        "outcome": "PASS",
+        "detail": "103 unreachable commits found and made reachable from one preserved ref; verified with the GitHub API (commit 168bb1b, 103 parents)"
       }
     ],
     "notRun": [
